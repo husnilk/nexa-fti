@@ -7,7 +7,6 @@ use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
-use Illuminate\Database\Eloquent\Relations\HasMany;
 
 #[Fillable(['id', 'academic_rank', 'functional_position_id', 'nuptk', 'expertise'])]
 class Lecturer extends Model
@@ -43,13 +42,5 @@ class Lecturer extends Model
     public function functionalPosition(): BelongsTo
     {
         return $this->belongsTo(FunctionalPosition::class);
-    }
-
-    /**
-     * Get the functional position histories for the lecturer.
-     */
-    public function functionalPositionHistories(): HasMany
-    {
-        return $this->hasMany(PositionFunctionalHistory::class)->latest('start_date');
     }
 }

@@ -22,7 +22,6 @@ class EmploymentTypeFactory extends Factory
         return [
             'employee_type_id' => EmployeeType::factory(),
             'employment_contract_id' => EmploymentContract::factory(),
-            'remun_status' => fake()->randomElement(['Status A', 'Status B', 'Status C']),
         ];
     }
 }

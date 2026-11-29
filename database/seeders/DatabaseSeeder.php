@@ -35,6 +35,7 @@ class DatabaseSeeder extends Seeder
             LecturerSeeder::class,
             StaffSeeder::class,
             EmployeeRankHistorySeeder::class,
+            AccountSeeder::class,
             EmployeeCertificationSeeder::class,
             TrainingSeeder::class,
             StudentSeeder::class,
@@ -47,9 +48,6 @@ class DatabaseSeeder extends Seeder
             EquipmentCategorySeeder::class,
             BookSeeder::class,
             RoomSeeder::class,
-            PeriodSeeder::class,
-            RubricSeeder::class,
-            ActivitySeeder::class,
         ]);
 
         $viewDashboard = Permission::findOrCreate('dashboard.view', 'web');

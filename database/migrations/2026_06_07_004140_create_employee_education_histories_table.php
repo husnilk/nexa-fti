@@ -14,14 +14,19 @@ return new class extends Migration
         Schema::create('employee_education_histories', function (Blueprint $table) {
             $table->uuid('id')->primary();
             $table->uuid('employee_id');
-            $table->enum('degree', ['S3', 'S2', 'S1', 'D4', 'D3', 'D1', 'SLTA', 'SMP', 'SD', 'TK']);
+            $table->string('degree', 50);
             $table->string('institution');
             $table->string('major')->nullable();
-            $table->integer('start_year');
-            $table->integer('end_year');
+            $table->string('academic_decree')->nullable();
+            $table->integer('start_year')->nullable();
+            $table->integer('end_year')->nullable();
             $table->decimal('gpa', 4, 2)->nullable();
             $table->string('certificate_file')->nullable();
+            $table->string('source', 50)->nullable();
+            $table->string('source_id')->nullable();
             $table->timestamps();
+
+            $table->index(['source', 'source_id']);
 
             $table->foreign('employee_id')->references('id')->on('employees')->onDelete('cascade');
         });

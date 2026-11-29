@@ -43,6 +43,7 @@ export type EmployeeFormData = {
     join_date: string;
     employment_type_id: string;
     supervisor_id: string | null;
+    organization_id: string | null;
     status: number;
     specialization: 'lecturer' | 'staff';
     academic_rank: string;
@@ -78,6 +79,7 @@ export function toEmployeeFormData(
         join_date: employee?.join_date ? employee.join_date.split('T')[0] : '',
         employment_type_id: employee?.employment_type_id || '',
         supervisor_id: employee?.supervisor_id || null,
+        organization_id: employee?.organization_id || null,
         status: employee?.status !== undefined ? Number(employee.status) : 1,
         specialization,
         academic_rank: employee?.lecturer?.academic_rank || '',
@@ -108,6 +110,7 @@ interface EmployeeFormModalProps {
     functionalPositions: any[];
     positions: any[];
     supervisors: any[];
+    organizations?: { id: string; name: string }[];
     onSuccess?: () => void;
 }
 
@@ -119,6 +122,7 @@ export function EmployeeFormModal({
     functionalPositions,
     positions,
     supervisors,
+    organizations = [],
     onSuccess,
 }: EmployeeFormModalProps) {
     const isEdit = !!employee?.id;
@@ -147,7 +151,7 @@ export function EmployeeFormModal({
         }
 
         return supervisors.filter((s) => s.id !== employee.id);
-    }, [supervisors, isEdit, employee?.id]);
+    }, [supervisors, isEdit, employee]);
 
     function handleSubmit(e: FormEvent) {
         e.preventDefault();
@@ -561,6 +565,46 @@ export function EmployeeFormModal({
                                     />
                                 </div>
                                 <div className="space-y-1.5">
+                                    <Label htmlFor="employee-organization">
+                                        {__('Organization')}
+                                    </Label>
+                                    <Select
+                                        value={data.organization_id || 'none'}
+                                        onValueChange={(v) =>
+                                            setData(
+                                                'organization_id',
+                                                v === 'none' ? null : v,
+                                            )
+                                        }
+                                    >
+                                        <SelectTrigger id="employee-organization">
+                                            <SelectValue
+                                                placeholder={__(
+                                                    'Select organization',
+                                                )}
+                                            />
+                                        </SelectTrigger>
+                                        <SelectContent>
+                                            <SelectItem value="none">
+                                                {__('None')}
+                                            </SelectItem>
+                                            {organizations.map(
+                                                (organization) => (
+                                                    <SelectItem
+                                                        key={organization.id}
+                                                        value={organization.id}
+                                                    >
+                                                        {organization.name}
+                                                    </SelectItem>
+                                                ),
+                                            )}
+                                        </SelectContent>
+                                    </Select>
+                                    <InputError
+                                        message={errors.organization_id}
+                                    />
+                                </div>
+                                <div className="space-y-1.5">
                                     <Label htmlFor="employee-status">
                                         {__('Status')}{' '}
                                         <span className="text-destructive">
@@ -831,11 +875,7 @@ export function EmployeeFormModal({
                         >
                             {__('Cancel')}
                         </Button>
-                        <Button
-                            type="submit"
-                            disabled={processing}
-                            className="bg-gradient-to-r from-violet-600 to-indigo-600 font-medium text-white shadow-xs hover:from-violet-700 hover:to-indigo-700"
-                        >
+                        <Button type="submit" disabled={processing}>
                             {processing
                                 ? isEdit
                                     ? __('Saving Changes...')

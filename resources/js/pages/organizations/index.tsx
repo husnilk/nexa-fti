@@ -53,7 +53,6 @@ type Organization = {
     name: string;
     code: string;
     is_active: boolean;
-    has_pagu: boolean;
     description: string | null;
     parent?: Organization | null;
     organization_type?: {
@@ -70,7 +69,6 @@ type OrganizationForm = {
     name: string;
     code: string;
     is_active: boolean;
-    has_pagu: boolean;
     description: string | null;
 };
 
@@ -99,7 +97,6 @@ function toOrganizationFormData(
         name: organization?.name || '',
         code: organization?.code || '',
         is_active: organization?.is_active ?? true,
-        has_pagu: organization?.has_pagu ?? false,
         description: organization?.description || '',
     };
 }
@@ -183,7 +180,6 @@ export default function OrganizationsIndex({
         name: '',
         code: '',
         is_active: true,
-        has_pagu: false,
         description: '',
     });
 
@@ -463,11 +459,6 @@ export default function OrganizationsIndex({
                                                         ? __('Active')
                                                         : __('Inactive')}
                                                 </span>
-                                                {organization.has_pagu && (
-                                                    <span className="ml-1.5 inline-flex items-center rounded-full bg-violet-50 px-2.5 py-1 text-xs font-semibold tracking-wide text-violet-700 uppercase dark:bg-violet-950/35 dark:text-violet-400">
-                                                        Pagu
-                                                    </span>
-                                                )}
                                             </td>
                                             <td className="px-6 py-4 text-zinc-700 dark:text-zinc-300">
                                                 {dateFormatter.format(
@@ -688,27 +679,6 @@ export default function OrganizationsIndex({
                             <InputError message={createForm.errors.is_active} />
                         </div>
 
-                        <div className="flex items-center gap-3 rounded-xl border bg-zinc-50 px-4 py-3 dark:border-zinc-800 dark:bg-zinc-950/30">
-                            <Switch
-                                id="create_has_pagu"
-                                checked={createForm.data.has_pagu}
-                                onCheckedChange={(checked) =>
-                                    createForm.setData('has_pagu', checked)
-                                }
-                            />
-                            <div>
-                                <Label htmlFor="create_has_pagu">
-                                    {__('Has Pagu')}
-                                </Label>
-                                <p className="text-xs text-muted-foreground">
-                                    {__(
-                                        'Budget-holding unit that appears in remuneration periods.',
-                                    )}
-                                </p>
-                            </div>
-                            <InputError message={createForm.errors.has_pagu} />
-                        </div>
-
                         <div className="grid gap-2">
                             <Label htmlFor="create_description">
                                 {__('Description')}
@@ -889,27 +859,6 @@ export default function OrganizationsIndex({
                                 {__('Active')}
                             </Label>
                             <InputError message={editForm.errors.is_active} />
-                        </div>
-
-                        <div className="flex items-center gap-3 rounded-xl border bg-zinc-50 px-4 py-3 dark:border-zinc-800 dark:bg-zinc-950/30">
-                            <Switch
-                                id="edit_has_pagu"
-                                checked={editForm.data.has_pagu}
-                                onCheckedChange={(checked) =>
-                                    editForm.setData('has_pagu', checked)
-                                }
-                            />
-                            <div>
-                                <Label htmlFor="edit_has_pagu">
-                                    {__('Has Pagu')}
-                                </Label>
-                                <p className="text-xs text-muted-foreground">
-                                    {__(
-                                        'Budget-holding unit that appears in remuneration periods.',
-                                    )}
-                                </p>
-                            </div>
-                            <InputError message={editForm.errors.has_pagu} />
                         </div>
 
                         <div className="grid gap-2">

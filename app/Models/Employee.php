@@ -14,12 +14,14 @@ use Illuminate\Database\Eloquent\Relations\HasOne;
 #[Fillable([
     'id', 'emp_number', 'id_card_number', 'tax_id_number', 'name', 'birth_place',
     'birth_date', 'gender', 'religion', 'marital_status', 'address', 'phone',
-    'email', 'join_date', 'employment_type_id', 'supervisor_id', 'status',
+    'email', 'join_date', 'employment_type_id', 'supervisor_id', 'organization_id', 'status',
 ])]
 class Employee extends Model
 {
     /** @use HasFactory<EmployeeFactory> */
     use HasFactory;
+
+    public const STATUS_ACTIVE = 1;
 
     /**
      * The data type of the primary key.
@@ -122,6 +124,41 @@ class Employee extends Model
     public function familyMembers(): HasMany
     {
         return $this->hasMany(EmployeeFamilyMember::class)->orderBy('relationship')->orderBy('name');
+    }
+
+    /**
+     * Get the organization the employee belongs to.
+     */
+    public function organization(): BelongsTo
+    {
+        return $this->belongsTo(Organization::class);
+    }
+
+    /**
+     * Transfer (mutasi) requests for this employee.
+     */
+    public function transfers(): HasMany
+    {
+        return $this->hasMany(EmployeeTransfer::class);
+    }
+
+    /**
+     * Get the functional position histories.
+     */
+    public function functionalHistories(): HasMany
+    {
+        return $this->hasMany(EmployeeFunctionalHistory::class)->latest('start_date');
+    }
+
+    /**
+     * The accounts the employee holds, with their id in each.
+     */
+    public function accounts(): BelongsToMany
+    {
+        return $this->belongsToMany(Account::class, 'employee_account')
+            ->using(EmployeeAccount::class)
+            ->withPivot(['id', 'employee_account_id'])
+            ->withTimestamps();
     }
 
     /**

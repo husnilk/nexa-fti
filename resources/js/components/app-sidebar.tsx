@@ -1,15 +1,12 @@
 import { Link, usePage } from '@inertiajs/react';
 import {
-    Activity,
+    ArrowRightLeft,
     Award,
-    BadgeCheck,
     BookOpen,
     Briefcase,
     Building2,
     Calendar,
-    CalendarRange,
     ClipboardCheck,
-    ClipboardList,
     Clock,
     FileText,
     GraduationCap,
@@ -24,7 +21,6 @@ import {
     ShieldCheck,
     ShoppingCart,
     Tags,
-    Target,
     Users,
     Wrench,
 } from 'lucide-react';
@@ -32,7 +28,6 @@ import { Fragment } from 'react';
 import AppLogo from '@/components/app-logo';
 import { NavFooter } from '@/components/nav-footer';
 import { NavMain } from '@/components/nav-main';
-import { NavUser } from '@/components/nav-user';
 import {
     Sidebar,
     SidebarContent,
@@ -45,17 +40,15 @@ import {
 } from '@/components/ui/sidebar';
 import { __ } from '@/lib/i18n';
 import { dashboard } from '@/routes';
-import { index as activitiesIndex } from '@/routes/activities';
 import { index as assignmentsIndex } from '@/routes/assignments';
-import { index as monthlyAttendanceIndex } from '@/routes/attendances';
 import { index as booksIndex } from '@/routes/books';
 import { index as certificationsIndex } from '@/routes/certifications';
 import { index as committeesIndex } from '@/routes/committees';
 import { index as communityServiceIndex } from '@/routes/community-services';
 import { index as documentsIndex } from '@/routes/documents';
 import { index as attendanceIndex } from '@/routes/employee-attendances';
+import { index as employeeTransfersIndex } from '@/routes/employee-transfers';
 import { index as employeesIndex } from '@/routes/employees';
-import { index as eptIndex } from '@/routes/epts';
 import { index as equipmentIndex } from '@/routes/equipment';
 import { index as equipmentDistributionsIndex } from '@/routes/equipment-distributions';
 import { index as equipmentMaintenanceRequestsIndex } from '@/routes/equipment-maintenance-requests';
@@ -73,8 +66,6 @@ import { index as meetingsIndex } from '@/routes/meetings';
 import { index as organizationsIndex } from '@/routes/organizations';
 import { index as overtimeApprovalsIndex } from '@/routes/overtime-approvals';
 import { index as overtimeRequestsIndex } from '@/routes/overtime-requests';
-import { index as verificationsIndex } from '@/routes/performance-verifications';
-import { index as periodsIndex } from '@/routes/periods';
 import { index as personalLeaveRequestsIndex } from '@/routes/personal-leave-requests';
 import { index as personalOvertimeRequestsIndex } from '@/routes/personal-overtime-requests';
 import { index as positionsIndex } from '@/routes/positions';
@@ -83,11 +74,9 @@ import { index as researchIndex } from '@/routes/research';
 import { index as maintenanceRequestsIndex } from '@/routes/room-maintenance-requests';
 import { index as roomUsagesIndex } from '@/routes/room-usages';
 import { index as roomsIndex } from '@/routes/rooms';
-import { index as rubricsIndex } from '@/routes/rubrics';
 import { index as studentsIndex } from '@/routes/students';
 import { index as trainingsIndex } from '@/routes/trainings';
 import { index as usersIndex } from '@/routes/users';
-import { index as validatorsIndex } from '@/routes/validators';
 import type { Auth, NavItem } from '@/types';
 
 type PageProps = {
@@ -133,6 +122,12 @@ const navGroups: NavGroup[] = [
                 permissions: ['hr.view'],
             },
             {
+                title: __('Employee Transfers'),
+                href: employeeTransfersIndex(),
+                icon: ArrowRightLeft,
+                permissions: ['hr.manage'],
+            },
+            {
                 title: __('Attendance'),
                 href: attendanceIndex(),
                 icon: ClipboardCheck,
@@ -167,53 +162,6 @@ const navGroups: NavGroup[] = [
                 href: certificationsIndex(),
                 icon: Award,
                 permissions: ['certification.manage'],
-            },
-        ],
-    },
-    {
-        label: __('Remuneration'),
-        items: [
-            {
-                title: __('Periods'),
-                href: periodsIndex(),
-                icon: CalendarRange,
-                permissions: ['period.manage'],
-            },
-            {
-                title: __('Rubrics'),
-                href: rubricsIndex(),
-                icon: ClipboardList,
-                permissions: ['rubric.view', 'rubric.manage'],
-            },
-            {
-                title: __('Monthly Attendance'),
-                href: monthlyAttendanceIndex(),
-                icon: ClipboardCheck,
-                permissions: ['attendance.view', 'attendance.manage'],
-            },
-            {
-                title: __('Performance Targets'),
-                href: eptIndex(),
-                icon: Target,
-                permissions: ['ept.view', 'ept.manage'],
-            },
-            {
-                title: __('Activities'),
-                href: activitiesIndex(),
-                icon: Activity,
-                permissions: ['activity.view', 'activity.manage'],
-            },
-            {
-                title: __('Validators'),
-                href: validatorsIndex(),
-                icon: ShieldCheck,
-                permissions: ['validator.manage'],
-            },
-            {
-                title: __('Verification'),
-                href: verificationsIndex(),
-                icon: BadgeCheck,
-                visible: (auth) => auth.is_verifier === true,
             },
         ],
     },
@@ -486,7 +434,6 @@ export function AppSidebar() {
 
             <SidebarFooter>
                 <NavFooter items={footerNavItems} className="mt-auto" />
-                <NavUser />
             </SidebarFooter>
         </Sidebar>
     );

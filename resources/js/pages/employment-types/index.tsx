@@ -1,36 +1,22 @@
-import { Head, Link, router, useForm, usePage } from '@inertiajs/react';
-import {
-    ArrowLeft,
-    ChevronDown,
-    Pencil,
-    Plus,
-    Search,
-    Settings,
-    Trash2,
-} from 'lucide-react';
+import { Head, router, useForm, usePage } from '@inertiajs/react';
+import { Layers, Plus } from 'lucide-react';
 import type { FormEvent } from 'react';
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import EmploymentTypeController from '@/actions/App/Http/Controllers/Acl/EmploymentTypeController';
-import Heading from '@/components/heading';
-import InputError from '@/components/input-error';
+import {
+    ConfirmDeleteDialog,
+    FormDialog,
+    FormField,
+} from '@/components/hr-config/config-dialogs';
+import type { Column } from '@/components/hr-config/config-table';
+import { ConfigTable, RowActions } from '@/components/hr-config/config-table';
+import {
+    can,
+    HrConfigPage,
+    useSearchFilter,
+} from '@/components/hr-config/hr-config-page';
+import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import {
-    Dialog,
-    DialogContent,
-    DialogFooter,
-    DialogHeader,
-    DialogTitle,
-} from '@/components/ui/dialog';
-import {
-    DropdownMenu,
-    DropdownMenuContent,
-    DropdownMenuItem,
-    DropdownMenuLabel,
-    DropdownMenuSeparator,
-    DropdownMenuTrigger,
-} from '@/components/ui/dropdown-menu';
-import { Input } from '@/components/ui/input';
-import { Label } from '@/components/ui/label';
 import {
     Select,
     SelectContent,
@@ -38,60 +24,41 @@ import {
     SelectTrigger,
     SelectValue,
 } from '@/components/ui/select';
-import { useDebounce } from '@/hooks/use-debounce';
-import { __, intlLocale } from '@/lib/i18n';
-import { index as employeeRanksIndex } from '@/routes/employee-ranks';
-import { index as employeeTypesIndex } from '@/routes/employee-types';
+import { __ } from '@/lib/i18n';
 import { index as employeesIndex } from '@/routes/employees';
-import { index as employmentContractsIndex } from '@/routes/employment-contracts';
 import { index as employmentTypesIndex } from '@/routes/employment-types';
 import type { Auth } from '@/types';
 
-type EmployeeType = {
-    id: string;
-    name: string;
-};
-
-type EmploymentContract = {
-    id: number;
-    name: string;
-};
+type Option<TId> = { id: TId; name: string };
 
 type EmploymentType = {
     id: string;
     employee_type_id: string;
     employment_contract_id: number;
-    remun_status: string;
-    employee_type?: EmployeeType;
-    employment_contract?: EmploymentContract;
-    created_at: string;
+    employee_type?: Option<string>;
+    employment_contract?: Option<number>;
+    employees_count: number;
 };
 
 type EmploymentTypeForm = {
     employee_type_id: string;
     employment_contract_id: string;
-    remun_status: string;
 };
 
 type PageProps = {
     auth: Auth;
     employmentTypes: EmploymentType[];
-    employeeTypes: EmployeeType[];
-    employmentContracts: EmploymentContract[];
-    filters: {
-        search?: string;
-    };
+    employeeTypes: Option<string>[];
+    employmentContracts: Option<number>[];
+    filters: { search?: string | null };
 };
 
-const dateFormatter = new Intl.DateTimeFormat(intlLocale(), {
-    dateStyle: 'medium',
-    timeStyle: 'short',
-});
+function label(type: EmploymentType | null): string {
+    if (!type) {
+        return '';
+    }
 
-function can(auth: Auth, ability: string): boolean {
-    return (
-        auth.roles.includes('super-admin') || auth.permissions.includes(ability)
-    );
+    return `${type.employee_type?.name ?? '?'} · ${type.employment_contract?.name ?? '?'}`;
 }
 
 export default function EmploymentTypeIndex({
@@ -101,480 +68,244 @@ export default function EmploymentTypeIndex({
     filters,
 }: PageProps) {
     const { auth } = usePage<PageProps>().props;
-    const [isCreating, setIsCreating] = useState<boolean>(false);
-    const [editingType, setEditingType] = useState<EmploymentType | null>(null);
-    const [deletingType, setDeletingType] = useState<EmploymentType | null>(
-        null,
+    const mayManage = can(auth, 'employment.manage');
+    const { search, setSearch } = useSearchFilter(
+        employmentTypesIndex().url,
+        filters.search,
     );
 
-    const [search, setSearch] = useState(filters.search || '');
-    const debouncedSearch = useDebounce(search, 500);
+    const [formOpen, setFormOpen] = useState(false);
+    const [editing, setEditing] = useState<EmploymentType | null>(null);
+    const [deleting, setDeleting] = useState<EmploymentType | null>(null);
+    const [deleteProcessing, setDeleteProcessing] = useState(false);
 
-    useEffect(() => {
-        if (debouncedSearch !== (filters.search || '')) {
-            router.get(
-                employmentTypesIndex(),
-                { search: debouncedSearch },
-                {
-                    preserveState: true,
-                    preserveScroll: true,
-                    replace: true,
-                },
-            );
-        }
-    }, [debouncedSearch]);
-
-    const createForm = useForm<EmploymentTypeForm>({
+    const form = useForm<EmploymentTypeForm>({
         employee_type_id: '',
         employment_contract_id: '',
-        remun_status: '',
     });
 
-    const editForm = useForm<EmploymentTypeForm>({
-        employee_type_id: '',
-        employment_contract_id: '',
-        remun_status: '',
-    });
+    function openCreate(): void {
+        setEditing(null);
+        form.reset();
+        form.clearErrors();
+        setFormOpen(true);
+    }
 
-    const mayCreate = can(auth, 'employment.manage');
+    function openEdit(type: EmploymentType): void {
+        setEditing(type);
+        form.setData({
+            employee_type_id: type.employee_type_id,
+            employment_contract_id: String(type.employment_contract_id),
+        });
+        form.clearErrors();
+        setFormOpen(true);
+    }
 
-    function submitCreate(event: FormEvent<HTMLFormElement>): void {
+    function submit(event: FormEvent<HTMLFormElement>): void {
         event.preventDefault();
-        createForm.post(EmploymentTypeController.store.url(), {
+        const options = {
             preserveScroll: true,
-            onSuccess: () => {
-                setIsCreating(false);
-                createForm.reset();
+            onSuccess: () => setFormOpen(false),
+        };
+
+        if (editing) {
+            form.patch(
+                EmploymentTypeController.update.url(editing.id),
+                options,
+            );
+        } else {
+            form.post(EmploymentTypeController.store.url(), options);
+        }
+    }
+
+    function confirmDelete(): void {
+        if (!deleting) {
+            return;
+        }
+
+        router.delete(EmploymentTypeController.destroy.url(deleting.id), {
+            preserveScroll: true,
+            onStart: () => setDeleteProcessing(true),
+            onFinish: () => {
+                setDeleteProcessing(false);
+                setDeleting(null);
             },
         });
     }
 
-    function openEditDialog(type: EmploymentType): void {
-        setEditingType(type);
-        editForm.setData({
-            employee_type_id: type.employee_type_id,
-            employment_contract_id: type.employment_contract_id.toString(),
-            remun_status: type.remun_status,
-        });
-        editForm.clearErrors();
-    }
-
-    function submitEdit(event: FormEvent<HTMLFormElement>): void {
-        event.preventDefault();
-
-        if (!editingType) {
-            return;
-        }
-
-        editForm.patch(EmploymentTypeController.update.url(editingType.id), {
-            preserveScroll: true,
-            onSuccess: () => setEditingType(null),
-        });
-    }
-
-    function destroyType(): void {
-        if (!deletingType) {
-            return;
-        }
-
-        router.delete(EmploymentTypeController.destroy.url(deletingType.id), {
-            preserveScroll: true,
-            onSuccess: () => setDeletingType(null),
-        });
-    }
+    const columns: Column<EmploymentType>[] = [
+        {
+            key: 'employee_type',
+            header: __('Employee Type'),
+            className: 'min-w-48',
+            cell: (type) => (
+                <span className="font-medium">
+                    {type.employee_type?.name ?? __('Unknown')}
+                </span>
+            ),
+        },
+        {
+            key: 'contract',
+            header: __('Employment Contract'),
+            className: 'min-w-48',
+            cell: (type) => (
+                <Badge variant="outline">
+                    {type.employment_contract?.name ?? __('Unknown')}
+                </Badge>
+            ),
+        },
+        {
+            key: 'employees',
+            header: __('Employees'),
+            className: 'w-32',
+            cell: (type) => (
+                <Badge variant="secondary" className="tabular-nums">
+                    {type.employees_count}
+                </Badge>
+            ),
+        },
+    ];
 
     return (
         <>
             <Head title={__('Employment Types')} />
-            <div className="flex h-full flex-1 flex-col gap-6 overflow-x-auto p-4">
-                <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
-                    <div className="flex items-center gap-3">
-                        <Link href={employeesIndex()}>
-                            <Button
-                                variant="ghost"
-                                size="icon"
-                                className="cursor-pointer"
-                                title={__('Back to Employees')}
-                            >
-                                <ArrowLeft className="h-4 w-4" />
-                            </Button>
-                        </Link>
-                        <Heading
-                            title={__('Employment Types')}
-                            description={__(
-                                'Standardized combinations of employee types and contracts',
-                            )}
-                        />
-                    </div>
-                    <div className="flex items-center gap-3">
-                        <DropdownMenu>
-                            <DropdownMenuTrigger asChild>
-                                <Button
-                                    variant="outline"
-                                    className="cursor-pointer gap-2"
-                                >
-                                    <Settings className="h-4 w-4" />
-                                    {__('Settings')}
-                                    <ChevronDown className="h-4 w-4 opacity-50" />
+            <HrConfigPage
+                title={__('Employment Types')}
+                description={__(
+                    'Combinations of employee type and contract that can be assigned to an employee.',
+                )}
+                search={search}
+                onSearchChange={setSearch}
+                searchPlaceholder={__('Search employee type or contract...')}
+                actionLabel={mayManage ? __('Add Employment Type') : undefined}
+                onAction={openCreate}
+            >
+                <ConfigTable
+                    columns={columns}
+                    rows={employmentTypes}
+                    rowKey={(type) => type.id}
+                    actions={
+                        mayManage
+                            ? (type) => (
+                                  <RowActions
+                                      onEdit={() => openEdit(type)}
+                                      onDelete={() => setDeleting(type)}
+                                      deleteBlockedReason={
+                                          type.employees_count > 0
+                                              ? __('Assigned to employees')
+                                              : null
+                                      }
+                                  />
+                              )
+                            : undefined
+                    }
+                    empty={{
+                        icon: Layers,
+                        title: search
+                            ? __('No matching employment types')
+                            : __('No employment types yet'),
+                        description: search
+                            ? __('Try a different search term.')
+                            : __(
+                                  'Combine an employee type with a contract to create an employment type.',
+                              ),
+                        action:
+                            !search && mayManage ? (
+                                <Button onClick={openCreate}>
+                                    <Plus />
+                                    {__('Add Employment Type')}
                                 </Button>
-                            </DropdownMenuTrigger>
-                            <DropdownMenuContent align="end" className="w-52">
-                                <DropdownMenuLabel className="text-xs font-medium text-muted-foreground">
-                                    {__('HR Configuration')}
-                                </DropdownMenuLabel>
-                                <DropdownMenuSeparator />
-                                <DropdownMenuItem asChild>
-                                    <Link
-                                        href={employeeTypesIndex()}
-                                        className="w-full cursor-pointer"
-                                    >
-                                        {__('Employee Types')}
-                                    </Link>
-                                </DropdownMenuItem>
-                                <DropdownMenuItem asChild>
-                                    <Link
-                                        href={employmentContractsIndex()}
-                                        className="w-full cursor-pointer"
-                                    >
-                                        {__('Employment Contracts')}
-                                    </Link>
-                                </DropdownMenuItem>
-                                <DropdownMenuItem asChild>
-                                    <Link
-                                        href={employeeRanksIndex()}
-                                        className="w-full cursor-pointer"
-                                    >
-                                        {__('Employee Ranks')}
-                                    </Link>
-                                </DropdownMenuItem>
-                            </DropdownMenuContent>
-                        </DropdownMenu>
+                            ) : undefined,
+                    }}
+                />
+            </HrConfigPage>
 
-                        <div className="relative w-full max-w-sm">
-                            <Search className="absolute top-2.5 left-2.5 size-4 text-muted-foreground" />
-                            <Input
-                                type="search"
-                                placeholder={__('Search...')}
-                                className="pr-10 pl-8"
-                                value={search}
-                                onChange={(e) => setSearch(e.target.value)}
+            <FormDialog
+                open={formOpen}
+                onOpenChange={setFormOpen}
+                title={
+                    editing
+                        ? __('Edit Employment Type')
+                        : __('Add Employment Type')
+                }
+                description={__(
+                    'Pick the employee type and contract this employment type combines.',
+                )}
+                submitLabel={editing ? __('Save Changes') : __('Create')}
+                processing={form.processing}
+                onSubmit={submit}
+            >
+                <FormField
+                    id="employee_type_id"
+                    label={__('Employee Type')}
+                    required
+                    error={form.errors.employee_type_id}
+                >
+                    <Select
+                        value={form.data.employee_type_id}
+                        onValueChange={(value) =>
+                            form.setData('employee_type_id', value)
+                        }
+                    >
+                        <SelectTrigger id="employee_type_id">
+                            <SelectValue
+                                placeholder={__('Select employee type')}
                             />
-                        </div>
-                        {mayCreate && (
-                            <Button
-                                type="button"
-                                onClick={() => setIsCreating(true)}
-                            >
-                                <Plus /> {__('Add Combination')}
-                            </Button>
-                        )}
-                    </div>
-                </div>
-
-                <div className="overflow-hidden rounded-lg border border-sidebar-border/70 dark:border-sidebar-border">
-                    <div className="grid min-w-[700px] grid-cols-[1fr_1fr_1fr_140px_100px] gap-4 border-b bg-muted/40 px-4 py-3 text-sm font-medium text-muted-foreground">
-                        <span>{__('Employee Type')}</span>
-                        <span>{__('Contract')}</span>
-                        <span>{__('Remun Status')}</span>
-                        <span>{__('Created')}</span>
-                        <span className="text-right">{__('Actions')}</span>
-                    </div>
-                    {employmentTypes.length === 0 ? (
-                        <div className="px-4 py-10 text-center text-sm text-muted-foreground">
-                            {__('No employment types defined.')}
-                        </div>
-                    ) : (
-                        <div className="min-w-[700px] divide-y">
-                            {employmentTypes.map((type) => (
-                                <div
-                                    key={type.id}
-                                    className="grid grid-cols-[1fr_1fr_1fr_140px_100px] items-center gap-4 px-4 py-3"
-                                >
-                                    <span className="font-medium">
-                                        {type.employee_type?.name ||
-                                            __('Unknown')}
-                                    </span>
-                                    <span className="text-sm">
-                                        {type.employment_contract?.name ||
-                                            __('Unknown')}
-                                    </span>
-                                    <span className="text-sm italic">
-                                        {type.remun_status}
-                                    </span>
-                                    <span className="text-sm text-muted-foreground">
-                                        {dateFormatter.format(
-                                            new Date(type.created_at),
-                                        )}
-                                    </span>
-                                    <div className="flex justify-end gap-1">
-                                        <Button
-                                            type="button"
-                                            variant="ghost"
-                                            size="icon"
-                                            onClick={() => openEditDialog(type)}
-                                        >
-                                            <Pencil />
-                                        </Button>
-                                        <Button
-                                            type="button"
-                                            variant="ghost"
-                                            size="icon"
-                                            onClick={() =>
-                                                setDeletingType(type)
-                                            }
-                                        >
-                                            <Trash2 />
-                                        </Button>
-                                    </div>
-                                </div>
+                        </SelectTrigger>
+                        <SelectContent>
+                            {employeeTypes.map((type) => (
+                                <SelectItem key={type.id} value={type.id}>
+                                    {type.name}
+                                </SelectItem>
                             ))}
-                        </div>
-                    )}
-                </div>
-            </div>
+                        </SelectContent>
+                    </Select>
+                </FormField>
+                <FormField
+                    id="employment_contract_id"
+                    label={__('Employment Contract')}
+                    required
+                    error={form.errors.employment_contract_id}
+                >
+                    <Select
+                        value={form.data.employment_contract_id}
+                        onValueChange={(value) =>
+                            form.setData('employment_contract_id', value)
+                        }
+                    >
+                        <SelectTrigger id="employment_contract_id">
+                            <SelectValue placeholder={__('Select contract')} />
+                        </SelectTrigger>
+                        <SelectContent>
+                            {employmentContracts.map((contract) => (
+                                <SelectItem
+                                    key={contract.id}
+                                    value={String(contract.id)}
+                                >
+                                    {contract.name}
+                                </SelectItem>
+                            ))}
+                        </SelectContent>
+                    </Select>
+                </FormField>
+            </FormDialog>
 
-            <Dialog open={isCreating} onOpenChange={setIsCreating}>
-                <DialogContent>
-                    <DialogHeader>
-                        <DialogTitle>
-                            {__('Create Employment Type')}
-                        </DialogTitle>
-                    </DialogHeader>
-                    <form onSubmit={submitCreate} className="grid gap-4">
-                        <div className="grid gap-2">
-                            <Label htmlFor="employee_type">
-                                {__('Employee Type')}
-                            </Label>
-                            <Select
-                                value={createForm.data.employee_type_id}
-                                onValueChange={(val) =>
-                                    createForm.setData('employee_type_id', val)
-                                }
-                            >
-                                <SelectTrigger id="employee_type">
-                                    <SelectValue
-                                        placeholder={__('Select type')}
-                                    />
-                                </SelectTrigger>
-                                <SelectContent>
-                                    {employeeTypes.map((t) => (
-                                        <SelectItem key={t.id} value={t.id}>
-                                            {t.name}
-                                        </SelectItem>
-                                    ))}
-                                </SelectContent>
-                            </Select>
-                            <InputError
-                                message={createForm.errors.employee_type_id}
-                            />
-                        </div>
-                        <div className="grid gap-2">
-                            <Label htmlFor="contract">{__('Contract')}</Label>
-                            <Select
-                                value={createForm.data.employment_contract_id}
-                                onValueChange={(val) =>
-                                    createForm.setData(
-                                        'employment_contract_id',
-                                        val,
-                                    )
-                                }
-                            >
-                                <SelectTrigger id="contract">
-                                    <SelectValue
-                                        placeholder={__('Select contract')}
-                                    />
-                                </SelectTrigger>
-                                <SelectContent>
-                                    {employmentContracts.map((c) => (
-                                        <SelectItem
-                                            key={c.id}
-                                            value={c.id.toString()}
-                                        >
-                                            {c.name}
-                                        </SelectItem>
-                                    ))}
-                                </SelectContent>
-                            </Select>
-                            <InputError
-                                message={
-                                    createForm.errors.employment_contract_id
-                                }
-                            />
-                        </div>
-                        <div className="grid gap-2">
-                            <Label htmlFor="remun">{__('Remun Status')}</Label>
-                            <Input
-                                id="remun"
-                                value={createForm.data.remun_status}
-                                onChange={(e) =>
-                                    createForm.setData(
-                                        'remun_status',
-                                        e.target.value,
-                                    )
-                                }
-                            />
-                            <InputError
-                                message={createForm.errors.remun_status}
-                            />
-                        </div>
-                        <DialogFooter>
-                            <Button
-                                type="button"
-                                variant="outline"
-                                onClick={() => setIsCreating(false)}
-                            >
-                                {__('Cancel')}
-                            </Button>
-                            <Button
-                                type="submit"
-                                disabled={createForm.processing}
-                            >
-                                {__('Save')}
-                            </Button>
-                        </DialogFooter>
-                    </form>
-                </DialogContent>
-            </Dialog>
-
-            <Dialog
-                open={editingType !== null}
-                onOpenChange={(open) => !open && setEditingType(null)}
-            >
-                <DialogContent>
-                    <DialogHeader>
-                        <DialogTitle>{__('Edit Employment Type')}</DialogTitle>
-                    </DialogHeader>
-                    <form onSubmit={submitEdit} className="grid gap-4">
-                        <div className="grid gap-2">
-                            <Label htmlFor="edit_employee_type">
-                                {__('Employee Type')}
-                            </Label>
-                            <Select
-                                value={editForm.data.employee_type_id}
-                                onValueChange={(val) =>
-                                    editForm.setData('employee_type_id', val)
-                                }
-                            >
-                                <SelectTrigger id="edit_employee_type">
-                                    <SelectValue
-                                        placeholder={__('Select type')}
-                                    />
-                                </SelectTrigger>
-                                <SelectContent>
-                                    {employeeTypes.map((t) => (
-                                        <SelectItem key={t.id} value={t.id}>
-                                            {t.name}
-                                        </SelectItem>
-                                    ))}
-                                </SelectContent>
-                            </Select>
-                            <InputError
-                                message={editForm.errors.employee_type_id}
-                            />
-                        </div>
-                        <div className="grid gap-2">
-                            <Label htmlFor="edit_contract">
-                                {__('Contract')}
-                            </Label>
-                            <Select
-                                value={editForm.data.employment_contract_id}
-                                onValueChange={(val) =>
-                                    editForm.setData(
-                                        'employment_contract_id',
-                                        val,
-                                    )
-                                }
-                            >
-                                <SelectTrigger id="edit_contract">
-                                    <SelectValue
-                                        placeholder={__('Select contract')}
-                                    />
-                                </SelectTrigger>
-                                <SelectContent>
-                                    {employmentContracts.map((c) => (
-                                        <SelectItem
-                                            key={c.id}
-                                            value={c.id.toString()}
-                                        >
-                                            {c.name}
-                                        </SelectItem>
-                                    ))}
-                                </SelectContent>
-                            </Select>
-                            <InputError
-                                message={editForm.errors.employment_contract_id}
-                            />
-                        </div>
-                        <div className="grid gap-2">
-                            <Label htmlFor="edit_remun">
-                                {__('Remun Status')}
-                            </Label>
-                            <Input
-                                id="edit_remun"
-                                value={editForm.data.remun_status}
-                                onChange={(e) =>
-                                    editForm.setData(
-                                        'remun_status',
-                                        e.target.value,
-                                    )
-                                }
-                            />
-                            <InputError
-                                message={editForm.errors.remun_status}
-                            />
-                        </div>
-                        <DialogFooter>
-                            <Button
-                                type="button"
-                                variant="outline"
-                                onClick={() => setEditingType(null)}
-                            >
-                                {__('Cancel')}
-                            </Button>
-                            <Button
-                                type="submit"
-                                disabled={editForm.processing}
-                            >
-                                {__('Save')}
-                            </Button>
-                        </DialogFooter>
-                    </form>
-                </DialogContent>
-            </Dialog>
-
-            <Dialog
-                open={deletingType !== null}
-                onOpenChange={(open) => !open && setDeletingType(null)}
-            >
-                <DialogContent>
-                    <DialogHeader>
-                        <DialogTitle>
-                            {__('Delete Employment Type')}
-                        </DialogTitle>
-                    </DialogHeader>
-                    <div className="text-sm">
-                        {__(
-                            'Are you sure you want to delete this combination?',
-                        )}
-                    </div>
-                    <DialogFooter>
-                        <Button
-                            type="button"
-                            variant="outline"
-                            onClick={() => setDeletingType(null)}
-                        >
-                            {__('Cancel')}
-                        </Button>
-                        <Button
-                            type="button"
-                            variant="destructive"
-                            onClick={destroyType}
-                        >
-                            {__('Delete')}
-                        </Button>
-                    </DialogFooter>
-                </DialogContent>
-            </Dialog>
+            <ConfirmDeleteDialog
+                open={deleting !== null}
+                onOpenChange={(open) => !open && setDeleting(null)}
+                title={__('Delete Employment Type')}
+                itemName={label(deleting)}
+                processing={deleteProcessing}
+                onConfirm={confirmDelete}
+            />
         </>
     );
 }
+
+EmploymentTypeIndex.layout = {
+    breadcrumbs: [
+        { title: __('HR'), href: '#' },
+        { title: __('Employees'), href: employeesIndex() },
+        { title: __('Employment Types'), href: employmentTypesIndex() },
+    ],
+};

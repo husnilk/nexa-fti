@@ -23,6 +23,8 @@ class EmployeeRankHistory extends Model
         'decree_date',
         'decree_file',
         'remarks',
+        'source',
+        'source_id',
     ];
 
     protected $casts = [

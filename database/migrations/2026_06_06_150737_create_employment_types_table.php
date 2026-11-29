@@ -15,7 +15,6 @@ return new class extends Migration
             $table->uuid('id')->primary();
             $table->uuid('employee_type_id');
             $table->unsignedBigInteger('employment_contract_id');
-            $table->string('remun_status');
             $table->timestamps();
 
             $table->foreign('employee_type_id')->references('id')->on('employee_types')->onDelete('cascade');

@@ -24,10 +24,14 @@ class EmployeeTypeController extends Controller
 
         return Inertia::render('employee-types/index', [
             'employeeTypes' => EmployeeType::query()
+                ->withCount('employmentTypes')
                 ->when($search, function ($query, $search) {
-                    $query->where('name', 'like', "%{$search}%");
+                    $query->where(function ($query) use ($search) {
+                        $query->where('name', 'like', "%{$search}%")
+                            ->orWhere('description', 'like', "%{$search}%");
+                    });
                 })
-                ->latest()
+                ->orderBy('name')
                 ->get(),
             'filters' => ['search' => $search],
         ]);
@@ -37,6 +41,8 @@ class EmployeeTypeController extends Controller
     {
         EmployeeType::create($request->validated());
 
+        Inertia::flash('toast', ['type' => 'success', 'message' => __('Employee type created.')]);
+
         return redirect()->route('employee-types.index');
     }
 
@@ -44,12 +50,22 @@ class EmployeeTypeController extends Controller
     {
         $employeeType->update($request->validated());
 
+        Inertia::flash('toast', ['type' => 'success', 'message' => __('Employee type updated.')]);
+
         return redirect()->route('employee-types.index');
     }
 
     public function destroy(EmployeeType $employeeType): RedirectResponse
     {
+        if ($employeeType->employmentTypes()->exists()) {
+            Inertia::flash('toast', ['type' => 'error', 'message' => __('This employee type is used by one or more employment types and cannot be deleted.')]);
+
+            return redirect()->route('employee-types.index');
+        }
+
         $employeeType->delete();
+
+        Inertia::flash('toast', ['type' => 'success', 'message' => __('Employee type deleted.')]);
 
         return redirect()->route('employee-types.index');
     }

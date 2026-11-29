@@ -9,7 +9,7 @@ use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
-#[Fillable(['employee_id', 'degree', 'institution', 'major', 'start_year', 'end_year', 'gpa', 'certificate_file'])]
+#[Fillable(['employee_id', 'degree', 'institution', 'major', 'academic_decree', 'start_year', 'end_year', 'gpa', 'certificate_file', 'source', 'source_id'])]
 class EmployeeEducationHistory extends Model
 {
     /** @use HasFactory<EmployeeEducationHistoryFactory> */

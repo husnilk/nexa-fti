@@ -28,6 +28,7 @@ return new class extends Migration
             $table->date('join_date');
             $table->uuid('employment_type_id');
             $table->uuid('supervisor_id')->nullable();
+            $table->foreignUuid('organization_id')->nullable()->constrained('organizations')->nullOnDelete();
             $table->integer('status')->default(1);
             $table->timestamps();
 

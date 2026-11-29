@@ -86,28 +86,27 @@ test('authorized user can manage employment types', function () {
         ->postJson(route('employment-types.store'), [
             'employee_type_id' => $eType->id,
             'employment_contract_id' => $contract->id,
-            'remun_status' => 'Standard',
         ])
         ->assertRedirect();
 
     $this->assertDatabaseHas('employment_types', [
         'employee_type_id' => $eType->id,
         'employment_contract_id' => $contract->id,
-        'remun_status' => 'Standard',
     ]);
 
     $empType = EmploymentType::first();
 
     // Update
+    $newContract = EmploymentContract::factory()->create();
+
     actingAs($this->admin)
         ->patchJson(route('employment-types.update', $empType), [
             'employee_type_id' => $eType->id,
-            'employment_contract_id' => $contract->id,
-            'remun_status' => 'High',
+            'employment_contract_id' => $newContract->id,
         ])
         ->assertRedirect();
 
-    $this->assertDatabaseHas('employment_types', ['id' => $empType->id, 'remun_status' => 'High']);
+    $this->assertDatabaseHas('employment_types', ['id' => $empType->id, 'employment_contract_id' => $newContract->id]);
 
     // Delete
     actingAs($this->admin)

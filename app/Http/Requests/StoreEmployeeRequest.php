@@ -41,6 +41,7 @@ class StoreEmployeeRequest extends FormRequest
             'join_date' => ['required', 'date'],
             'employment_type_id' => ['required', 'uuid', 'exists:employment_types,id'],
             'supervisor_id' => ['nullable', 'uuid', 'exists:employees,id'],
+            'organization_id' => ['nullable', 'uuid', 'exists:organizations,id'],
             'status' => ['required', 'integer'],
 
             // Specialized data
@@ -65,6 +66,7 @@ class StoreEmployeeRequest extends FormRequest
     {
         $this->merge([
             'supervisor_id' => ($this->supervisor_id === '' || $this->supervisor_id === 'none') ? null : $this->supervisor_id,
+            'organization_id' => ($this->organization_id === '' || $this->organization_id === 'none') ? null : $this->organization_id,
             'functional_position_id' => ($this->functional_position_id === '' || $this->functional_position_id === 'none') ? null : $this->functional_position_id,
             'position_id' => ($this->position_id === '' || $this->position_id === 'none') ? null : $this->position_id,
         ]);
