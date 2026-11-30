@@ -1,59 +1,38 @@
-import { Head, router, useForm, usePage } from '@inertiajs/react';
-import { Layers, Plus } from 'lucide-react';
-import type { FormEvent } from 'react';
+import { Head, router, usePage } from '@inertiajs/react';
+import { CircleOff, Layers, Plus, Users } from 'lucide-react';
 import { useState } from 'react';
 import EmploymentTypeController from '@/actions/App/Http/Controllers/Acl/EmploymentTypeController';
 import {
-    ConfirmDeleteDialog,
-    FormDialog,
-    FormField,
-} from '@/components/hr-config/config-dialogs';
-import type { Column } from '@/components/hr-config/config-table';
-import { ConfigTable, RowActions } from '@/components/hr-config/config-table';
-import {
-    can,
-    HrConfigPage,
-    useSearchFilter,
-} from '@/components/hr-config/hr-config-page';
+    EmptyState,
+    PageHeader,
+    SearchInput,
+    Stat,
+    StatGroup,
+    TableCard,
+    tableHeadRowClass,
+    tableRowClass,
+} from '@/components/management-ui';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import {
-    Select,
-    SelectContent,
-    SelectItem,
-    SelectTrigger,
-    SelectValue,
-} from '@/components/ui/select';
 import { __ } from '@/lib/i18n';
+import { can } from '@/pages/employees/components/employee-utils';
+import { HrConfigurationMenu } from '@/pages/employees/components/hr-configuration-menu';
+import { MasterDataRowActions } from '@/pages/employees/components/master-data-row-actions';
+import { ConfirmDeleteDialog } from '@/pages/employees/components/record-ui';
 import { index as employeesIndex } from '@/routes/employees';
 import { index as employmentTypesIndex } from '@/routes/employment-types';
 import type { Auth } from '@/types';
-
-type Option<TId> = { id: TId; name: string };
-
-type EmploymentType = {
-    id: string;
-    employee_type_id: string;
-    employment_contract_id: number;
-    employee_type?: Option<string>;
-    employment_contract?: Option<number>;
-    employees_count: number;
-};
-
-type EmploymentTypeForm = {
-    employee_type_id: string;
-    employment_contract_id: string;
-};
+import type { EmploymentTypeRow } from '@/types/hr';
+import { EmploymentTypeFormModal } from './components/employment-type-form-modal';
 
 type PageProps = {
     auth: Auth;
-    employmentTypes: EmploymentType[];
-    employeeTypes: Option<string>[];
-    employmentContracts: Option<number>[];
-    filters: { search?: string | null };
+    employmentTypes: EmploymentTypeRow[];
+    employeeTypes: { id: string; name: string }[];
+    employmentContracts: { id: number; name: string }[];
 };
 
-function label(type: EmploymentType | null): string {
+function employmentTypeLabel(type: EmploymentTypeRow | null): string {
     if (!type) {
         return '';
     }
@@ -65,60 +44,37 @@ export default function EmploymentTypeIndex({
     employmentTypes,
     employeeTypes,
     employmentContracts,
-    filters,
 }: PageProps) {
     const { auth } = usePage<PageProps>().props;
     const mayManage = can(auth, 'employment.manage');
-    const { search, setSearch } = useSearchFilter(
-        employmentTypesIndex().url,
-        filters.search,
-    );
 
+    const [search, setSearch] = useState('');
     const [formOpen, setFormOpen] = useState(false);
-    const [editing, setEditing] = useState<EmploymentType | null>(null);
-    const [deleting, setDeleting] = useState<EmploymentType | null>(null);
+    const [formKey, setFormKey] = useState(0);
+    const [editing, setEditing] = useState<EmploymentTypeRow | null>(null);
+    const [deleting, setDeleting] = useState<EmploymentTypeRow | null>(null);
     const [deleteProcessing, setDeleteProcessing] = useState(false);
 
-    const form = useForm<EmploymentTypeForm>({
-        employee_type_id: '',
-        employment_contract_id: '',
-    });
+    const term = search.trim().toLowerCase();
+    const visible = employmentTypes.filter((type) =>
+        employmentTypeLabel(type).toLowerCase().includes(term),
+    );
+    const employeeCount = employmentTypes.reduce(
+        (sum, type) => sum + type.employees_count,
+        0,
+    );
+    const unusedCount = employmentTypes.filter(
+        (type) => type.employees_count === 0,
+    ).length;
+    const columnCount = mayManage ? 4 : 3;
 
-    function openCreate(): void {
-        setEditing(null);
-        form.reset();
-        form.clearErrors();
-        setFormOpen(true);
-    }
-
-    function openEdit(type: EmploymentType): void {
+    function openForm(type: EmploymentTypeRow | null): void {
         setEditing(type);
-        form.setData({
-            employee_type_id: type.employee_type_id,
-            employment_contract_id: String(type.employment_contract_id),
-        });
-        form.clearErrors();
+        setFormKey((key) => key + 1);
         setFormOpen(true);
     }
 
-    function submit(event: FormEvent<HTMLFormElement>): void {
-        event.preventDefault();
-        const options = {
-            preserveScroll: true,
-            onSuccess: () => setFormOpen(false),
-        };
-
-        if (editing) {
-            form.patch(
-                EmploymentTypeController.update.url(editing.id),
-                options,
-            );
-        } else {
-            form.post(EmploymentTypeController.store.url(), options);
-        }
-    }
-
-    function confirmDelete(): void {
+    function destroyType(): void {
         if (!deleting) {
             return;
         }
@@ -133,170 +89,211 @@ export default function EmploymentTypeIndex({
         });
     }
 
-    const columns: Column<EmploymentType>[] = [
-        {
-            key: 'employee_type',
-            header: __('Employee Type'),
-            className: 'min-w-48',
-            cell: (type) => (
-                <span className="font-medium">
-                    {type.employee_type?.name ?? __('Unknown')}
-                </span>
-            ),
-        },
-        {
-            key: 'contract',
-            header: __('Employment Contract'),
-            className: 'min-w-48',
-            cell: (type) => (
-                <Badge variant="outline">
-                    {type.employment_contract?.name ?? __('Unknown')}
-                </Badge>
-            ),
-        },
-        {
-            key: 'employees',
-            header: __('Employees'),
-            className: 'w-32',
-            cell: (type) => (
-                <Badge variant="secondary" className="tabular-nums">
-                    {type.employees_count}
-                </Badge>
-            ),
-        },
-    ];
-
     return (
         <>
             <Head title={__('Employment Types')} />
-            <HrConfigPage
-                title={__('Employment Types')}
-                description={__(
-                    'Combinations of employee type and contract that can be assigned to an employee.',
-                )}
-                search={search}
-                onSearchChange={setSearch}
-                searchPlaceholder={__('Search employee type or contract...')}
-                actionLabel={mayManage ? __('Add Employment Type') : undefined}
-                onAction={openCreate}
-            >
-                <ConfigTable
-                    columns={columns}
-                    rows={employmentTypes}
-                    rowKey={(type) => type.id}
+
+            <div className="container mx-auto max-w-7xl space-y-6 px-4 py-8">
+                <PageHeader
+                    title={__('Employment Types')}
+                    description={__(
+                        'Combinations of employee type and contract that can be assigned to an employee.',
+                    )}
                     actions={
-                        mayManage
-                            ? (type) => (
-                                  <RowActions
-                                      onEdit={() => openEdit(type)}
-                                      onDelete={() => setDeleting(type)}
-                                      deleteBlockedReason={
-                                          type.employees_count > 0
-                                              ? __('Assigned to employees')
-                                              : null
-                                      }
-                                  />
-                              )
-                            : undefined
-                    }
-                    empty={{
-                        icon: Layers,
-                        title: search
-                            ? __('No matching employment types')
-                            : __('No employment types yet'),
-                        description: search
-                            ? __('Try a different search term.')
-                            : __(
-                                  'Combine an employee type with a contract to create an employment type.',
-                              ),
-                        action:
-                            !search && mayManage ? (
-                                <Button onClick={openCreate}>
-                                    <Plus />
+                        <>
+                            <HrConfigurationMenu current="employment-types" />
+                            {mayManage && (
+                                <Button
+                                    onClick={() => openForm(null)}
+                                    className="cursor-pointer gap-2"
+                                >
+                                    <Plus className="size-4" />
                                     {__('Add Employment Type')}
                                 </Button>
-                            ) : undefined,
-                    }}
+                            )}
+                        </>
+                    }
                 />
-            </HrConfigPage>
 
-            <FormDialog
+                <StatGroup>
+                    <Stat
+                        label={__('Employment Types')}
+                        icon={<Layers className="size-5" />}
+                        value={employmentTypes.length}
+                    />
+                    <Stat
+                        label={__('Assigned Employees')}
+                        icon={<Users className="size-5" />}
+                        value={employeeCount}
+                        hint={__('Across all employment types')}
+                    />
+                    <Stat
+                        label={__('Not in Use')}
+                        icon={<CircleOff className="size-5" />}
+                        value={unusedCount}
+                    />
+                </StatGroup>
+
+                <TableCard
+                    toolbar={
+                        <SearchInput
+                            value={search}
+                            onChange={setSearch}
+                            placeholder={__(
+                                'Search employee type or contract...',
+                            )}
+                        />
+                    }
+                    footer={
+                        visible.length > 0 &&
+                        __('Showing :count of :total employment types', {
+                            count: visible.length,
+                            total: employmentTypes.length,
+                        })
+                    }
+                >
+                    <table className="w-full min-w-[640px] border-collapse text-left">
+                        <thead>
+                            <tr className={tableHeadRowClass}>
+                                <th className="px-6 py-3">
+                                    {__('Employee Type')}
+                                </th>
+                                <th className="px-6 py-3">
+                                    {__('Employment Contract')}
+                                </th>
+                                <th className="w-48 px-6 py-3 text-right">
+                                    {__('Employees')}
+                                </th>
+                                {mayManage && (
+                                    <th className="w-16 px-6 py-3">
+                                        <span className="sr-only">
+                                            {__('Actions')}
+                                        </span>
+                                    </th>
+                                )}
+                            </tr>
+                        </thead>
+                        <tbody className="divide-y text-sm">
+                            {visible.length === 0 ? (
+                                <tr>
+                                    <td colSpan={columnCount}>
+                                        {employmentTypes.length === 0 ? (
+                                            <EmptyState
+                                                icon={
+                                                    <Layers className="size-6" />
+                                                }
+                                                title={__(
+                                                    'No employment types yet',
+                                                )}
+                                                description={__(
+                                                    'Combine an employee type with a contract to create an employment type.',
+                                                )}
+                                                action={
+                                                    mayManage && (
+                                                        <Button
+                                                            variant="outline"
+                                                            onClick={() =>
+                                                                openForm(null)
+                                                            }
+                                                            className="cursor-pointer gap-2"
+                                                        >
+                                                            <Plus className="size-4" />
+                                                            {__(
+                                                                'Add Employment Type',
+                                                            )}
+                                                        </Button>
+                                                    )
+                                                }
+                                            />
+                                        ) : (
+                                            <EmptyState
+                                                icon={
+                                                    <Layers className="size-6" />
+                                                }
+                                                title={__(
+                                                    'No employment types match your search',
+                                                )}
+                                            />
+                                        )}
+                                    </td>
+                                </tr>
+                            ) : (
+                                visible.map((type) => (
+                                    <tr
+                                        key={type.id}
+                                        onClick={
+                                            mayManage
+                                                ? () => openForm(type)
+                                                : undefined
+                                        }
+                                        className={
+                                            mayManage ? tableRowClass : ''
+                                        }
+                                    >
+                                        <td className="px-6 py-4 font-medium text-foreground">
+                                            {type.employee_type?.name ??
+                                                __('Unknown')}
+                                        </td>
+                                        <td className="px-6 py-4">
+                                            <Badge variant="outline">
+                                                {type.employment_contract
+                                                    ?.name ?? __('Unknown')}
+                                            </Badge>
+                                        </td>
+                                        <td className="px-6 py-4 text-right font-mono text-foreground tabular-nums">
+                                            {type.employees_count}
+                                        </td>
+                                        {mayManage && (
+                                            <td
+                                                className="px-6 py-4"
+                                                onClick={(e) =>
+                                                    e.stopPropagation()
+                                                }
+                                            >
+                                                <MasterDataRowActions
+                                                    onEdit={() =>
+                                                        openForm(type)
+                                                    }
+                                                    onDelete={() =>
+                                                        setDeleting(type)
+                                                    }
+                                                    deleteBlockedReason={
+                                                        type.employees_count > 0
+                                                            ? __(
+                                                                  'Assigned to employees',
+                                                              )
+                                                            : null
+                                                    }
+                                                />
+                                            </td>
+                                        )}
+                                    </tr>
+                                ))
+                            )}
+                        </tbody>
+                    </table>
+                </TableCard>
+            </div>
+
+            <EmploymentTypeFormModal
+                key={formKey}
                 open={formOpen}
                 onOpenChange={setFormOpen}
-                title={
-                    editing
-                        ? __('Edit Employment Type')
-                        : __('Add Employment Type')
-                }
-                description={__(
-                    'Pick the employee type and contract this employment type combines.',
-                )}
-                submitLabel={editing ? __('Save Changes') : __('Create')}
-                processing={form.processing}
-                onSubmit={submit}
-            >
-                <FormField
-                    id="employee_type_id"
-                    label={__('Employee Type')}
-                    required
-                    error={form.errors.employee_type_id}
-                >
-                    <Select
-                        value={form.data.employee_type_id}
-                        onValueChange={(value) =>
-                            form.setData('employee_type_id', value)
-                        }
-                    >
-                        <SelectTrigger id="employee_type_id">
-                            <SelectValue
-                                placeholder={__('Select employee type')}
-                            />
-                        </SelectTrigger>
-                        <SelectContent>
-                            {employeeTypes.map((type) => (
-                                <SelectItem key={type.id} value={type.id}>
-                                    {type.name}
-                                </SelectItem>
-                            ))}
-                        </SelectContent>
-                    </Select>
-                </FormField>
-                <FormField
-                    id="employment_contract_id"
-                    label={__('Employment Contract')}
-                    required
-                    error={form.errors.employment_contract_id}
-                >
-                    <Select
-                        value={form.data.employment_contract_id}
-                        onValueChange={(value) =>
-                            form.setData('employment_contract_id', value)
-                        }
-                    >
-                        <SelectTrigger id="employment_contract_id">
-                            <SelectValue placeholder={__('Select contract')} />
-                        </SelectTrigger>
-                        <SelectContent>
-                            {employmentContracts.map((contract) => (
-                                <SelectItem
-                                    key={contract.id}
-                                    value={String(contract.id)}
-                                >
-                                    {contract.name}
-                                </SelectItem>
-                            ))}
-                        </SelectContent>
-                    </Select>
-                </FormField>
-            </FormDialog>
+                employmentType={editing}
+                employeeTypes={employeeTypes}
+                employmentContracts={employmentContracts}
+            />
 
             <ConfirmDeleteDialog
                 open={deleting !== null}
-                onOpenChange={(open) => !open && setDeleting(null)}
                 title={__('Delete Employment Type')}
-                itemName={label(deleting)}
+                description={__(
+                    'Delete the employment type ":name"? This cannot be undone.',
+                    { name: employmentTypeLabel(deleting) },
+                )}
                 processing={deleteProcessing}
-                onConfirm={confirmDelete}
+                onCancel={() => setDeleting(null)}
+                onConfirm={destroyType}
             />
         </>
     );

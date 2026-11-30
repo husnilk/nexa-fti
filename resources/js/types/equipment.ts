@@ -2,6 +2,7 @@ import type { Employee } from './hr';
 
 export interface EquipmentCategory {
     id: string;
+    code: string;
     name: string;
     description?: string;
     equipment_models?: EquipmentModel[];
@@ -9,34 +10,54 @@ export interface EquipmentCategory {
     updated_at: string;
 }
 
+export type EquipmentStatus =
+    | 'available'
+    | 'in_use'
+    | 'maintenance'
+    | 'disposed';
+
+export type EquipmentCondition =
+    | 'excellent'
+    | 'good'
+    | 'fair'
+    | 'damaged'
+    | 'broken';
+
+/** A model as offered in the equipment form's picker. */
+export type EquipmentModelOption = Pick<
+    EquipmentModel,
+    'id' | 'brand' | 'model_name' | 'default_useful_life'
+>;
+
 export interface EquipmentModel {
     id: string;
-    equipment_category_id: number;
-    manufacturer: string;
-    brand: string;
+    equipment_category_id: string;
+    manufacturer?: string | null;
+    brand?: string | null;
     model_name: string;
-    specification?: string;
-    image?: string;
-    default_useful_life?: number;
-    equipment_category?: EquipmentCategory;
+    specification?: string | null;
+    image?: string | null;
+    default_useful_life?: number | null;
+    equipment_category?: Pick<EquipmentCategory, 'id' | 'name'> | null;
     equipment?: Equipment[];
+    equipment_count?: number;
     created_at: string;
     updated_at: string;
 }
 
 export interface Equipment {
     id: string;
-    equipment_model_id: number;
+    equipment_model_id: string;
     equipment_number: string;
-    serial_number?: string;
-    acquisition_date: string;
-    acquisition_cost: string;
-    residual_value: string;
-    useful_life?: number;
-    condition: string;
-    status: string;
-    qr_code?: string;
-    notes?: string;
+    serial_number?: string | null;
+    acquisition_date?: string | null;
+    acquisition_cost?: string | null;
+    residual_value?: string | null;
+    useful_life?: number | null;
+    condition: EquipmentCondition;
+    status: EquipmentStatus;
+    qr_code?: string | null;
+    notes?: string | null;
     equipment_model?: EquipmentModel;
     equipment_maintenance_requests?: EquipmentMaintenanceRequest[];
     created_at: string;
@@ -50,7 +71,13 @@ export interface EquipmentProcurement {
     description?: string;
     requested_by: string;
     request_date: string;
-    status: 'draft' | 'pending' | 'approved' | 'rejected' | 'completed' | 'cancelled';
+    status:
+        | 'draft'
+        | 'pending'
+        | 'approved'
+        | 'rejected'
+        | 'completed'
+        | 'cancelled';
     approved_by?: string;
     approved_at?: string;
     requested_by_employee?: Employee;
@@ -140,7 +167,13 @@ export interface EquipmentDistribution {
     room_id?: string;
     assigned_date: string;
     returned_date?: string;
-    status: 'pending' | 'accepted' | 'rejected' | 'returned' | 'lost' | 'damaged';
+    status:
+        | 'pending'
+        | 'accepted'
+        | 'rejected'
+        | 'returned'
+        | 'lost'
+        | 'damaged';
     notes?: string;
     photo?: string;
     equipment?: Equipment;

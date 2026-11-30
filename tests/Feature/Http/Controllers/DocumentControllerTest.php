@@ -44,40 +44,25 @@ test('index displays documents for authorized user with search & filters', funct
     $response = $this->actingAs($this->user)
         ->get(route('documents.index'));
     $response->assertOk();
-    $response->assertInertia(fn ($page) => $page->component('documents/index')->has('documents', 2));
+    $response->assertInertia(fn ($page) => $page->component('documents/index')->has('documents.data', 2)->where('summary.total', 2)->where('summary.published', 1));
 
     // Test search filter
     $responseSearch = $this->actingAs($this->user)
         ->get(route('documents.index', ['search' => 'Academic']));
     $responseSearch->assertOk();
-    $responseSearch->assertInertia(fn ($page) => $page->component('documents/index')->has('documents', 1));
+    $responseSearch->assertInertia(fn ($page) => $page->component('documents/index')->has('documents.data', 1));
 
     // Test status filter
     $responseStatus = $this->actingAs($this->user)
         ->get(route('documents.index', ['status' => 'draft']));
     $responseStatus->assertOk();
-    $responseStatus->assertInertia(fn ($page) => $page->component('documents/index')->has('documents', 1));
+    $responseStatus->assertInertia(fn ($page) => $page->component('documents/index')->has('documents.data', 1));
 
     // Test type filter
     $responseType = $this->actingAs($this->user)
         ->get(route('documents.index', ['type' => $type->id]));
     $responseType->assertOk();
-    $responseType->assertInertia(fn ($page) => $page->component('documents/index')->has('documents', 1));
-});
-
-test('create displays view for authorized user with types and organizations', function () {
-    $type = DocumentType::factory()->create();
-    $org = Organization::factory()->create();
-
-    $response = $this->actingAs($this->user)
-        ->get(route('documents.create'));
-
-    $response->assertOk();
-    $response->assertInertia(fn ($page) => $page
-        ->component('documents/create')
-        ->has('documentTypes')
-        ->has('organizations')
-    );
+    $responseType->assertInertia(fn ($page) => $page->component('documents/index')->has('documents.data', 1));
 });
 
 test('store saves document and creates initial revision', function () {
@@ -89,6 +74,7 @@ test('store saves document and creates initial revision', function () {
     $docNo = 'DOC-1234';
 
     $response = $this->actingAs($this->user)
+        ->from(route('documents.index'))
         ->post(route('documents.store'), [
             'title' => $title,
             'document_no' => $docNo,
@@ -125,6 +111,14 @@ test('store saves document and creates initial revision', function () {
 
 test('show displays details for authorized user', function () {
     $document = Document::factory()->create();
+    $document->documentRevisions()->create([
+        'revision_no' => 1,
+        'revision_date' => now()->toDateString(),
+        'file_path' => 'documents/manual.pdf',
+        'uploaded_by' => $this->user->id,
+        'uploaded_by_id' => $this->user->id,
+        'uploaded_at' => now(),
+    ]);
 
     $response = $this->actingAs($this->user)
         ->get(route('documents.show', $document));
@@ -132,21 +126,29 @@ test('show displays details for authorized user', function () {
     $response->assertOk();
     $response->assertInertia(fn ($page) => $page
         ->component('documents/show')
-        ->has('document')
+        ->where('document.document_revisions.0.file_url', Storage::disk('public')->url('documents/manual.pdf'))
+        ->has('documentTypes')
+        ->has('organizations')
     );
 });
 
-test('edit displays form for authorized user', function () {
-    $document = Document::factory()->create();
+test('editing a document does not change its publish status', function () {
+    $document = Document::factory()->create(['publish_status' => 'draft']);
 
-    $response = $this->actingAs($this->user)
-        ->get(route('documents.edit', $document));
+    $this->actingAs($this->user)
+        ->from(route('documents.show', $document))
+        ->put(route('documents.update', $document), [
+            'title' => 'Renamed',
+            'document_type_id' => $document->document_type_id,
+            'organisation_id' => $document->organisation_id,
+            'publish_status' => 'published',
+        ])
+        ->assertRedirect(route('documents.show', $document));
 
-    $response->assertOk();
-    $response->assertInertia(fn ($page) => $page
-        ->component('documents/edit')
-        ->has('document')
-    );
+    expect($document->refresh())
+        ->title->toBe('Renamed')
+        ->publish_status->toBe('draft')
+        ->published_at->toBeNull();
 });
 
 test('update modifies document metadata and redirects', function () {
@@ -154,6 +156,7 @@ test('update modifies document metadata and redirects', function () {
     $newName = 'Updated Title';
 
     $response = $this->actingAs($this->user)
+        ->from(route('documents.index'))
         ->put(route('documents.update', $document), [
             'title' => $newName,
             'document_type_id' => $document->document_type_id,
@@ -206,6 +209,12 @@ test('publish modifies publish status', function () {
     $document->refresh();
     expect($document->publish_status)->toBe('published');
     expect($document->published_by)->toBe($this->user->id);
+
+    $this->actingAs($this->user)
+        ->get(route('documents.show', $document))
+        ->assertInertia(fn ($page) => $page
+            ->where('document.published_at', $document->published_at->toJSON())
+            ->where('document.published_by.id', $this->user->id));
 });
 
 test('archive modifies publish status', function () {

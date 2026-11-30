@@ -2,80 +2,68 @@
 
 namespace App\Http\Controllers;
 
+use App\Http\Controllers\Concerns\ActsAsEmployee;
 use App\Http\Requests\CommitteeDocumentStoreRequest;
 use App\Http\Requests\CommitteeDocumentUpdateRequest;
 use App\Models\CommitteeDocument;
 use Illuminate\Http\RedirectResponse;
-use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Storage;
 use Inertia\Inertia;
-use Inertia\Response;
 
 class CommitteeDocumentController extends Controller
 {
-    public function index(Request $request): Response
-    {
-        $committeeDocuments = CommitteeDocument::with(['committee', 'uploadedBy'])->get();
+    use ActsAsEmployee;
 
-        return Inertia::render('committees/documents/index', [
-            'committeeDocuments' => $committeeDocuments,
-        ]);
-    }
-
-    public function create(Request $request): Response
-    {
-        return Inertia::render('committees/documents/create');
-    }
-
+    /**
+     * Upload a document, recorded against the signed-in employee.
+     */
     public function store(CommitteeDocumentStoreRequest $request): RedirectResponse
     {
-        $committeeDocument = CommitteeDocument::create($request->validated());
+        $employeeId = $this->requireActingEmployeeId($request, 'file');
 
-        $request->session()->flash('committeeDocument.id', $committeeDocument->id);
-
-        if ($request->header('X-Inertia')) {
-            return redirect()->back()->with('success', __('Committee document created successfully.'));
-        }
-
-        return redirect()->route('committee-documents.index')->with('success', __('Committee document created successfully.'));
-    }
-
-    public function show(Request $request, CommitteeDocument $committeeDocument): Response
-    {
-        $committeeDocument->load(['committee', 'uploadedBy']);
-
-        return Inertia::render('committees/documents/show', [
-            'committeeDocument' => $committeeDocument,
+        CommitteeDocument::create([
+            ...$request->safe()->except('file'),
+            'file_path' => $request->file('file')->store('committee-documents', 'public'),
+            'uploaded_by' => $employeeId,
+            'uploaded_at' => now(),
+            // Unused column left by the scaffolding that cannot be null.
+            'uploaded_by_id' => 0,
         ]);
+
+        Inertia::flash('toast', ['type' => 'success', 'message' => __('Document uploaded successfully.')]);
+
+        return back();
     }
 
-    public function edit(Request $request, CommitteeDocument $committeeDocument): Response
-    {
-        return Inertia::render('committees/documents/edit', [
-            'committeeDocument' => $committeeDocument,
-        ]);
-    }
-
+    /**
+     * Rename or retype a document. A new file replaces the old one.
+     */
     public function update(CommitteeDocumentUpdateRequest $request, CommitteeDocument $committeeDocument): RedirectResponse
     {
-        $committeeDocument->update($request->validated());
+        $data = $request->safe()->except('file');
 
-        $request->session()->flash('committeeDocument.id', $committeeDocument->id);
+        if ($request->hasFile('file')) {
+            Storage::disk('public')->delete($committeeDocument->file_path);
 
-        if ($request->header('X-Inertia')) {
-            return redirect()->back()->with('success', __('Committee document updated successfully.'));
+            $data['file_path'] = $request->file('file')->store('committee-documents', 'public');
+            $data['uploaded_at'] = now();
         }
 
-        return redirect()->route('committee-documents.index')->with('success', __('Committee document updated successfully.'));
+        $committeeDocument->update($data);
+
+        Inertia::flash('toast', ['type' => 'success', 'message' => __('Document updated successfully.')]);
+
+        return back();
     }
 
-    public function destroy(Request $request, CommitteeDocument $committeeDocument): RedirectResponse
+    public function destroy(CommitteeDocument $committeeDocument): RedirectResponse
     {
+        Storage::disk('public')->delete($committeeDocument->file_path);
+
         $committeeDocument->delete();
 
-        if ($request->header('X-Inertia')) {
-            return redirect()->back()->with('success', __('Committee document deleted successfully.'));
-        }
+        Inertia::flash('toast', ['type' => 'success', 'message' => __('Document deleted successfully.')]);
 
-        return redirect()->route('committee-documents.index')->with('success', __('Committee document deleted successfully.'));
+        return back();
     }
 }

@@ -1,9 +1,7 @@
 import { Link, usePage } from '@inertiajs/react';
 import {
-    ArrowRightLeft,
     Award,
     BookOpen,
-    Briefcase,
     Building2,
     Calendar,
     ClipboardCheck,
@@ -17,6 +15,7 @@ import {
     MapPin,
     Microscope,
     Monitor,
+    Network,
     Share2,
     ShieldCheck,
     ShoppingCart,
@@ -47,7 +46,6 @@ import { index as committeesIndex } from '@/routes/committees';
 import { index as communityServiceIndex } from '@/routes/community-services';
 import { index as documentsIndex } from '@/routes/documents';
 import { index as attendanceIndex } from '@/routes/employee-attendances';
-import { index as employeeTransfersIndex } from '@/routes/employee-transfers';
 import { index as employeesIndex } from '@/routes/employees';
 import { index as equipmentIndex } from '@/routes/equipment';
 import { index as equipmentDistributionsIndex } from '@/routes/equipment-distributions';
@@ -63,12 +61,12 @@ import { index as requestIndex } from '@/routes/inventory-requests';
 import { index as leaveApprovalsIndex } from '@/routes/leave-approvals';
 import { index as leaveRequestsIndex } from '@/routes/leave-requests';
 import { index as meetingsIndex } from '@/routes/meetings';
-import { index as organizationsIndex } from '@/routes/organizations';
+import { index as organizationPositionsIndex } from '@/routes/organization-positions';
+import { structure as organizationsStructure } from '@/routes/organizations';
 import { index as overtimeApprovalsIndex } from '@/routes/overtime-approvals';
 import { index as overtimeRequestsIndex } from '@/routes/overtime-requests';
 import { index as personalLeaveRequestsIndex } from '@/routes/personal-leave-requests';
 import { index as personalOvertimeRequestsIndex } from '@/routes/personal-overtime-requests';
-import { index as positionsIndex } from '@/routes/positions';
 import { index as publicationIndex } from '@/routes/publications';
 import { index as researchIndex } from '@/routes/research';
 import { index as maintenanceRequestsIndex } from '@/routes/room-maintenance-requests';
@@ -120,12 +118,6 @@ const navGroups: NavGroup[] = [
                 href: employeesIndex(),
                 icon: Users,
                 permissions: ['hr.view'],
-            },
-            {
-                title: __('Employee Transfers'),
-                href: employeeTransfersIndex(),
-                icon: ArrowRightLeft,
-                permissions: ['hr.manage'],
             },
             {
                 title: __('Attendance'),
@@ -281,7 +273,7 @@ const navGroups: NavGroup[] = [
                 title: __('Distributions'),
                 href: equipmentDistributionsIndex(),
                 icon: Share2,
-                permissions: ['equipment.manage'],
+                permissions: ['equipment.view', 'equipment.manage'],
             },
             {
                 title: __('Models'),
@@ -290,11 +282,18 @@ const navGroups: NavGroup[] = [
                 permissions: ['equipment.view'],
             },
             {
-                // The route group is nested inside the `equipment.manage` group, so manage is required in practice.
+                // Anyone who uses equipment can report a problem; the list shows them their own requests.
                 title: __('Maintenance Requests'),
                 href: equipmentMaintenanceRequestsIndex(),
                 icon: Wrench,
-                permissions: ['equipment.manage'],
+                permissions: [
+                    'equipment.view',
+                    'equipment.borrow',
+                    'equipment.manage',
+                    'equipment.maintenance-request',
+                    'maintenance.view',
+                    'maintenance.manage',
+                ],
             },
             {
                 title: __('Procurements'),
@@ -367,15 +366,15 @@ const navGroups: NavGroup[] = [
         items: [
             {
                 title: __('Organizations'),
-                href: organizationsIndex(),
+                href: organizationsStructure(),
                 icon: Building2,
-                permissions: ['organization.view'],
+                permissions: ['organization.view', 'organization.manage'],
             },
             {
-                title: __('Positions'),
-                href: positionsIndex(),
-                icon: Briefcase,
-                permissions: ['organizations.view'],
+                title: __('Organization Positions'),
+                href: organizationPositionsIndex(),
+                icon: Network,
+                permissions: ['organization.view', 'organization.manage'],
             },
         ],
     },
@@ -386,7 +385,7 @@ const navGroups: NavGroup[] = [
                 title: __('Users'),
                 href: usersIndex(),
                 icon: Users,
-                permissions: ['account.view'],
+                permissions: ['account.view', 'account.manage'],
             },
         ],
     },

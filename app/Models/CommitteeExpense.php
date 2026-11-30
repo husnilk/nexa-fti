@@ -39,7 +39,7 @@ class CommitteeExpense extends Model
     {
         return [
             'expense_date' => 'date',
-            'approved_at' => 'timestamp',
+            'approved_at' => 'datetime',
             'submitted_by_id' => 'string',
             'approved_by_id' => 'string',
         ];
@@ -52,12 +52,12 @@ class CommitteeExpense extends Model
 
     public function submittedBy(): BelongsTo
     {
-        return $this->belongsTo(Employee::class);
+        return $this->belongsTo(Employee::class, 'submitted_by');
     }
 
     public function approvedBy(): BelongsTo
     {
-        return $this->belongsTo(Employee::class);
+        return $this->belongsTo(Employee::class, 'approved_by');
     }
 
     public function committeeExpenseItems(): HasMany

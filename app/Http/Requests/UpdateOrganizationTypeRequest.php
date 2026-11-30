@@ -32,7 +32,7 @@ class UpdateOrganizationTypeRequest extends FormRequest
                 'max:255',
                 Rule::unique('organization_types', 'name')->ignore($organizationType),
             ],
-            'level' => ['required', 'integer', 'min:1'],
+            'level' => ['required', 'integer', 'min:0'],
         ];
     }
 }

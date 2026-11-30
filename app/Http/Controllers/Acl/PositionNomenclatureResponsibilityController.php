@@ -6,12 +6,13 @@ use App\Http\Controllers\Controller;
 use App\Models\PositionNomenclatureResponsibility;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Inertia\Inertia;
 
 class PositionNomenclatureResponsibilityController extends Controller
 {
     public function __construct()
     {
-        $this->middleware('permission:organizations.manage')->only(['store', 'update', 'destroy']);
+        $this->middleware('permission:organization.manage')->only(['store', 'update', 'destroy']);
     }
 
     /**
@@ -26,7 +27,9 @@ class PositionNomenclatureResponsibilityController extends Controller
 
         PositionNomenclatureResponsibility::create($validated);
 
-        return redirect()->back();
+        Inertia::flash('toast', ['type' => 'success', 'message' => __('Duty added.')]);
+
+        return back();
     }
 
     /**
@@ -40,7 +43,9 @@ class PositionNomenclatureResponsibilityController extends Controller
 
         $responsibility->update($validated);
 
-        return redirect()->back();
+        Inertia::flash('toast', ['type' => 'success', 'message' => __('Duty updated.')]);
+
+        return back();
     }
 
     /**
@@ -50,6 +55,8 @@ class PositionNomenclatureResponsibilityController extends Controller
     {
         $responsibility->delete();
 
-        return redirect()->back();
+        Inertia::flash('toast', ['type' => 'success', 'message' => __('Duty removed.')]);
+
+        return back();
     }
 }

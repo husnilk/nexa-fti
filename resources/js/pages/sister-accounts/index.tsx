@@ -1,5 +1,6 @@
 import { Head, Link, router } from '@inertiajs/react';
 import {
+    ArrowLeft,
     CloudDownload,
     History,
     LoaderCircle,
@@ -29,7 +30,7 @@ import {
 import { useDebounce } from '@/hooks/use-debounce';
 import { __, intlLocale } from '@/lib/i18n';
 import { cn } from '@/lib/utils';
-import { HrConfigurationMenu } from '@/pages/employees/components/hr-configuration-menu';
+import { index as accountsIndex } from '@/routes/accounts';
 import { index as sisterAccountsIndex } from '@/routes/sister-accounts';
 import type { SisterAccount } from '@/types/account';
 
@@ -132,7 +133,6 @@ export default function SisterAccountsIndex({
                     )}
                     actions={
                         <>
-                            <HrConfigurationMenu current="sister-accounts" />
                             <Button
                                 onClick={sync}
                                 disabled={!isConfigured || syncing}
@@ -149,7 +149,15 @@ export default function SisterAccountsIndex({
                             </Button>
                         </>
                     }
-                />
+                >
+                    <Link
+                        href={accountsIndex()}
+                        className="mb-3 inline-flex items-center gap-2 text-sm text-muted-foreground transition-colors hover:text-foreground"
+                    >
+                        <ArrowLeft className="size-4" />
+                        {__('Back to Accounts')}
+                    </Link>
+                </PageHeader>
 
                 {!isConfigured && (
                     <div className="flex items-start gap-3 rounded-lg border border-destructive/30 bg-destructive/5 px-4 py-3 text-sm">
@@ -391,6 +399,7 @@ export default function SisterAccountsIndex({
 SisterAccountsIndex.layout = {
     breadcrumbs: [
         { title: __('HR'), href: '#' },
+        { title: __('Accounts'), href: accountsIndex() },
         { title: __('SISTER Accounts'), href: sisterAccountsIndex() },
     ],
 };

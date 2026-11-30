@@ -53,12 +53,66 @@ test('authorized user can view personal leave requests index', function () {
         ->assertSuccessful();
 });
 
-test('authorized user can view create personal leave request page', function () {
+test('index lists only own requests, filtered by status, with the form options', function () {
     $this->user->givePermissionTo('personal.manage');
 
+    $annual = LeaveType::factory()->create(['name' => 'Annual Leave']);
+    $approver = Employee::factory()->create();
+    $other = Employee::factory()->create();
+
+    LeaveRequest::factory()->create([
+        'employee_id' => $this->employee->id,
+        'leave_type_id' => $annual->id,
+        'status' => 'approved',
+        'start_date' => today()->startOfYear()->addDays(10),
+        'end_date' => today()->startOfYear()->addDays(12),
+        'total_days' => 3,
+    ]);
+    $pending = LeaveRequest::factory()->create([
+        'employee_id' => $this->employee->id,
+        'leave_type_id' => $annual->id,
+        'status' => 'pending',
+    ]);
+    LeaveRequest::factory()->create([
+        'employee_id' => $other->id,
+        'leave_type_id' => $annual->id,
+        'status' => 'pending',
+    ]);
+
     $this->actingAs($this->user)
-        ->get(route('personal-leave-requests.create'))
-        ->assertSuccessful();
+        ->get(route('personal-leave-requests.index', ['status' => 'pending']))
+        ->assertInertia(fn ($page) => $page
+            ->component('personal-leave-requests/index')
+            ->has('leaveRequests.data', 1)
+            ->where('leaveRequests.data.0.id', $pending->id)
+            ->where('summary.pending', 1)
+            ->where('summary.approved', 1)
+            ->where('summary.days_taken_this_year', 3)
+            ->has('leaveTypes', 1)
+            ->where('approvers', fn ($approvers) => collect($approvers)->pluck('id')->doesntContain($this->employee->id)
+                && collect($approvers)->pluck('id')->contains($approver->id)));
+});
+
+test('a leave request cannot name the requester as their own approver', function () {
+    $this->user->givePermissionTo('personal.manage');
+
+    $leaveType = LeaveType::factory()->create();
+    $approver = Employee::factory()->create();
+
+    $this->actingAs($this->user)
+        ->from(route('personal-leave-requests.index'))
+        ->post(route('personal-leave-requests.store'), [
+            'leave_type_id' => $leaveType->id,
+            'start_date' => now()->addDays(5)->format('Y-m-d'),
+            'end_date' => now()->addDays(6)->format('Y-m-d'),
+            'total_days' => 2,
+            'reason' => 'Family matters',
+            'approver_level_1_id' => $this->employee->id,
+            'approver_level_2_id' => $approver->id,
+        ])
+        ->assertSessionHasErrors('approver_level_1_id');
+
+    expect(LeaveRequest::count())->toBe(0);
 });
 
 test('authorized user can submit new personal leave request', function () {
@@ -81,6 +135,7 @@ test('authorized user can submit new personal leave request', function () {
     ];
 
     $this->actingAs($this->user)
+        ->from(route('personal-leave-requests.index'))
         ->post(route('personal-leave-requests.store'), $data)
         ->assertRedirect(route('personal-leave-requests.index'));
 

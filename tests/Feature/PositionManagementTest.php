@@ -3,11 +3,13 @@
 use App\Models\Organization;
 use App\Models\OrganizationPosition;
 use App\Models\OrganizationType;
+use App\Models\Permission;
 use App\Models\Position;
 use App\Models\PositionResponsibility;
 use App\Models\Role;
 use App\Models\User;
 use Illuminate\Foundation\Http\Middleware\PreventRequestForgery;
+use Spatie\Permission\PermissionRegistrar;
 
 use function Pest\Laravel\actingAs;
 
@@ -26,6 +28,7 @@ test('authorized user can view position list', function () {
 
 test('authorized user can create position', function () {
     actingAs($this->admin)
+        ->from(route('positions.index'))
         ->postJson(route('positions.store'), [
             'name' => 'Manager',
             'grade' => 10,
@@ -52,6 +55,7 @@ test('authorized user can update position', function () {
     $pos = Position::create(['name' => 'Old', 'grade' => 1, 'job_value' => 10, 'cg' => 1, 'skp_point' => 20, 'is_active' => 1]);
 
     actingAs($this->admin)
+        ->from(route('positions.show', $pos))
         ->patchJson(route('positions.update', $pos), [
             'name' => 'New',
             'grade' => 2,
@@ -60,7 +64,7 @@ test('authorized user can update position', function () {
             'skp_point' => 40,
             'is_active' => 0,
         ])
-        ->assertRedirect(route('positions.index'));
+        ->assertRedirect(route('positions.show', $pos));
 
     $this->assertDatabaseHas('positions', [
         'id' => $pos->id,
@@ -208,4 +212,83 @@ test('positions default cg and skp point to zero', function () {
         'cg' => 0,
         'skp_point' => 0,
     ]);
+});
+
+test('the position list filters by status and counts organizations per position', function () {
+    $assigned = Position::create(['name' => 'Assigned', 'grade' => 1, 'job_value' => 10, 'is_active' => 1]);
+    Position::create(['name' => 'Retired', 'grade' => 1, 'job_value' => 10, 'is_active' => 0]);
+    $organization = Organization::create([
+        'organization_type_id' => OrganizationType::firstOrCreate(['name' => 'Lainnya'], ['level' => 4])->id,
+        'name' => 'Finance Office',
+        'code' => 'FIN',
+        'is_active' => true,
+    ]);
+    OrganizationPosition::create(['organization_id' => $organization->id, 'position_id' => $assigned->id]);
+
+    actingAs($this->admin)
+        ->get(route('positions.index', ['status' => 'active']))
+        ->assertInertia(fn ($page) => $page
+            ->has('positions', 1)
+            ->where('positions.0.name', 'Assigned')
+            ->where('positions.0.organization_positions_count', 1)
+            ->where('summary.total', 2)
+            ->where('summary.active', 1)
+            ->where('summary.assigned', 1));
+});
+
+test('a position cannot be placed under itself or one of its sub-positions', function () {
+    $parent = Position::create(['name' => 'Dean', 'grade' => 1, 'job_value' => 10, 'is_active' => 1]);
+    $child = Position::create(['name' => 'Vice Dean', 'parent_id' => $parent->id, 'grade' => 1, 'job_value' => 10, 'is_active' => 1]);
+    $grandchild = Position::create(['name' => 'Head of Unit', 'parent_id' => $child->id, 'grade' => 1, 'job_value' => 10, 'is_active' => 1]);
+    $payload = ['name' => 'Dean', 'grade' => 1, 'job_value' => 10, 'cg' => 0, 'skp_point' => 0, 'is_active' => 1];
+
+    foreach ([$parent, $grandchild] as $newParent) {
+        actingAs($this->admin)
+            ->from(route('positions.show', $parent))
+            ->patch(route('positions.update', $parent), [...$payload, 'parent_id' => $newParent->id])
+            ->assertSessionHasErrors('parent_id');
+    }
+
+    expect($parent->refresh()->parent_id)->toBeNull();
+});
+
+test('a position assigned to an organization cannot be deleted', function () {
+    $position = Position::create(['name' => 'Assigned', 'grade' => 1, 'job_value' => 10, 'is_active' => 1]);
+    $organization = Organization::create([
+        'organization_type_id' => OrganizationType::firstOrCreate(['name' => 'Lainnya'], ['level' => 4])->id,
+        'name' => 'Finance Office',
+        'code' => 'FIN',
+        'is_active' => true,
+    ]);
+    OrganizationPosition::create(['organization_id' => $organization->id, 'position_id' => $position->id]);
+
+    actingAs($this->admin)
+        ->from(route('positions.show', $position))
+        ->delete(route('positions.destroy', $position))
+        ->assertRedirect(route('positions.show', $position));
+
+    $this->assertModelExists($position);
+    expect(OrganizationPosition::count())->toBe(1);
+});
+
+test('an unused position can be deleted', function () {
+    $position = Position::create(['name' => 'Unused', 'grade' => 1, 'job_value' => 10, 'is_active' => 1]);
+
+    actingAs($this->admin)
+        ->delete(route('positions.destroy', $position))
+        ->assertRedirect(route('positions.index'));
+
+    $this->assertModelMissing($position);
+});
+
+test('users with organization.view can browse positions but not change them', function () {
+    Permission::findOrCreate('organization.view', 'web');
+    app()[PermissionRegistrar::class]->forgetCachedPermissions();
+    $viewer = User::factory()->create();
+    $viewer->givePermissionTo('organization.view');
+
+    actingAs($viewer)->get(route('positions.index'))->assertOk();
+    actingAs($viewer)
+        ->post(route('positions.store'), ['name' => 'X', 'grade' => 1, 'job_value' => 1, 'cg' => 0, 'skp_point' => 0, 'is_active' => 1])
+        ->assertForbidden();
 });

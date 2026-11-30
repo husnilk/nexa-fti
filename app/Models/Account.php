@@ -43,6 +43,14 @@ class Account extends Model
         return Attribute::get(fn (): ?string => $this->logo ? Storage::disk('public')->url($this->logo) : null);
     }
 
+    /**
+     * Whether this is the SISTER account, whose downloaded employees have their own page.
+     */
+    public function isSister(): bool
+    {
+        return $this->name === self::SISTER;
+    }
+
     public function deleteLogo(): void
     {
         if ($this->logo) {

@@ -13,6 +13,16 @@ class CommitteeTask extends Model
     use HasFactory, HasUuids;
 
     /**
+     * @var list<string>
+     */
+    public const PRIORITIES = ['low', 'medium', 'high'];
+
+    /**
+     * @var list<string>
+     */
+    public const STATUSES = ['open', 'in_progress', 'completed', 'cancelled'];
+
+    /**
      * The attributes that are mass assignable.
      *
      * @var array
@@ -60,7 +70,7 @@ class CommitteeTask extends Model
 
     public function assignedTo(): BelongsTo
     {
-        return $this->belongsTo(CommitteeMember::class);
+        return $this->belongsTo(CommitteeMember::class, 'assigned_to');
     }
 
     public function committeeTaskProgresses(): HasMany

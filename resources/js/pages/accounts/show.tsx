@@ -1,6 +1,7 @@
 import { Head, Link, router } from '@inertiajs/react';
 import {
     ArrowLeft,
+    CloudDownload,
     KeyRound,
     Link2,
     MoreHorizontal,
@@ -44,6 +45,7 @@ import { useDebounce } from '@/hooks/use-debounce';
 import { __, intlLocale } from '@/lib/i18n';
 import { initials } from '@/pages/accounts/components/account-utils';
 import { index as accountsIndex } from '@/routes/accounts';
+import { index as sisterAccountsIndex } from '@/routes/sister-accounts';
 import type { Account, AccountHolder } from '@/types/account';
 import type { AccountEmployee } from '@/types/account';
 import { AccountFormModal } from './components/account-form-modal';
@@ -145,6 +147,18 @@ export default function AccountShow({
                     )}
                     actions={
                         <>
+                            {account.is_sister && (
+                                <Button
+                                    variant="outline"
+                                    asChild
+                                    className="cursor-pointer gap-2"
+                                >
+                                    <Link href={sisterAccountsIndex()}>
+                                        <CloudDownload className="size-4" />
+                                        {__('SISTER Data')}
+                                    </Link>
+                                </Button>
+                            )}
                             <Button
                                 variant="outline"
                                 onClick={() => {

@@ -13,6 +13,11 @@ class Committee extends Model
     use HasFactory, HasUuids;
 
     /**
+     * @var list<string>
+     */
+    public const STATUSES = ['draft', 'active', 'completed', 'cancelled'];
+
+    /**
      * The attributes that are mass assignable.
      *
      * @var array
@@ -85,5 +90,10 @@ class Committee extends Model
     public function committeeDocuments(): HasMany
     {
         return $this->hasMany(CommitteeDocument::class);
+    }
+
+    public function committeeProgresses(): HasMany
+    {
+        return $this->hasMany(CommitteeProgress::class);
     }
 }

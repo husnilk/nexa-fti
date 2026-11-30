@@ -1,19 +1,21 @@
-import { Head, Link, router, usePage, useForm } from '@inertiajs/react';
+import { Head, Link, router, useForm } from '@inertiajs/react';
 import {
     ArrowLeft,
+    ClipboardCheck,
     Clock,
     FileText,
-    History,
-    User,
-    Users,
-    Edit,
+    Hash,
+    Hourglass,
+    Pencil,
     Trash2,
-    ClipboardCheck,
+    User,
 } from 'lucide-react';
+import type { FormEvent } from 'react';
 import { useState } from 'react';
-import { Badge } from '@/components/ui/badge';
+import PersonalOvertimeRequestController from '@/actions/App/Http/Controllers/PersonalOvertimeRequestController';
+import InputError from '@/components/input-error';
+import { RequestStatusBadge } from '@/components/request-status-badge';
 import { Button } from '@/components/ui/button';
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import {
     Dialog,
     DialogContent,
@@ -25,614 +27,223 @@ import {
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
-import { __, intlLocale } from '@/lib/i18n';
+import { __ } from '@/lib/i18n';
+import { ConfirmDeleteDialog } from '@/pages/employees/components/record-ui';
 import {
-    index as personalOvertimeIndex,
+    formatDateTime,
+    formatHours,
+    OvertimeRequestDetails,
+} from '@/pages/overtime-requests/components/overtime-request-details';
+import { toDateTimeInput } from '@/pages/personal-overtime-requests/components/overtime-request-form';
+import {
     edit as personalOvertimeEdit,
-    destroy as personalOvertimeDestroy,
-    report as personalOvertimeReport,
-    myReport as personalOvertimeMyReport,
+    index as personalOvertimeIndex,
 } from '@/routes/personal-overtime-requests';
-import type { Auth } from '@/types';
-import type { OvertimeRequest, OvertimeStatus } from '@/types/overtime';
+import type { OvertimeRequest } from '@/types';
 
-interface PageProps {
-    auth: Auth;
+type PageProps = {
     overtimeRequest: OvertimeRequest;
     currentEmployeeId: string;
-}
-
-const statusColors: Record<OvertimeStatus, string> = {
-    draft: 'bg-zinc-100 text-zinc-700 dark:bg-zinc-800 dark:text-zinc-300 border-zinc-200 dark:border-zinc-750',
-    pending:
-        'bg-yellow-50 text-yellow-700 dark:bg-yellow-950/35 dark:text-yellow-400 border-yellow-200 dark:border-yellow-900',
-    approved:
-        'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/35 dark:text-emerald-400 border-emerald-200 dark:border-emerald-900',
-    rejected:
-        'bg-rose-50 text-rose-700 dark:bg-rose-950/35 dark:text-rose-400 border-rose-200 dark:border-rose-900',
-    completed:
-        'bg-blue-50 text-blue-700 dark:bg-blue-950/35 dark:text-blue-400 border-blue-200 dark:border-blue-900',
-    cancelled:
-        'bg-zinc-100 text-zinc-750 dark:bg-zinc-850 dark:text-zinc-400 border-zinc-200 dark:border-zinc-800',
-};
-
-const statusLabels: Record<string, string> = {
-    draft: __('Draft'),
-    pending: __('Pending'),
-    approved: __('Approved'),
-    rejected: __('Rejected'),
-    completed: __('Completed'),
-    cancelled: __('Cancelled'),
 };
 
 export default function PersonalOvertimeRequestShow({
     overtimeRequest,
     currentEmployeeId,
 }: PageProps) {
-    const { auth } = usePage<PageProps>().props;
-    const [cancellingRequest, setCancellingRequest] = useState(false);
-    const [isReportModalOpen, setIsReportModalOpen] = useState(false);
-    const [isViewModalOpen, setIsViewModalOpen] = useState(false);
+    const [cancelOpen, setCancelOpen] = useState(false);
+    const [isCancelling, setIsCancelling] = useState(false);
+    const [reportOpen, setReportOpen] = useState(false);
+    const [viewReportOpen, setViewReportOpen] = useState(false);
 
     const isSubmitter = currentEmployeeId === overtimeRequest.submitted_by;
-    const canModify = isSubmitter && overtimeRequest.status === 'pending';
-    const canReport = isSubmitter && overtimeRequest.status === 'approved';
-    const isCompleted = overtimeRequest.status === 'completed';
-    const isMember = overtimeRequest.members?.some(
-        (m) => m.employee_id === currentEmployeeId,
-    );
+    const isPending = overtimeRequest.status === 'pending';
+    const canModify = isSubmitter && isPending;
     const myMemberRecord = overtimeRequest.members?.find(
-        (m) => m.employee_id === currentEmployeeId,
+        (member) => member.employee_id === currentEmployeeId,
     );
+    const hasReported = !!myMemberRecord?.actual_hours;
     const canReportMyWork =
-        isMember &&
+        !!myMemberRecord &&
         overtimeRequest.status === 'approved' &&
-        !myMemberRecord?.actual_hours;
-
-    const formatDateTimeLocal = (dateStr: string) => {
-        if (!dateStr) {
-            return '';
-        }
-
-        const d = new Date(dateStr);
-        const tzOffset = d.getTimezoneOffset() * 60000;
-
-        return new Date(d.getTime() - tzOffset).toISOString().slice(0, 16);
-    };
+        !hasReported;
 
     const reportForm = useForm({
-        actual_start_time: formatDateTimeLocal(
-            overtimeRequest.planned_start_time,
-        ),
-        actual_end_time: formatDateTimeLocal(overtimeRequest.planned_end_time),
-        actual_hours:
-            typeof myMemberRecord?.planned_hours === 'string'
-                ? parseFloat(myMemberRecord.planned_hours)
-                : myMemberRecord?.planned_hours || 0.5,
+        actual_start_time: toDateTimeInput(overtimeRequest.planned_start_time),
+        actual_end_time: toDateTimeInput(overtimeRequest.planned_end_time),
+        actual_hours: String(Number(myMemberRecord?.planned_hours ?? 0.5)),
         activity: '',
         outcome: '',
     });
 
-    const handleCancel = () => {
+    function cancelRequest(): void {
         router.delete(
-            personalOvertimeDestroy.url({
-                personal_overtime_request: overtimeRequest.id,
-            }),
+            PersonalOvertimeRequestController.destroy.url(overtimeRequest.id),
             {
-                onSuccess: () => setCancellingRequest(false),
+                onStart: () => setIsCancelling(true),
+                onFinish: () => setIsCancelling(false),
             },
         );
-    };
+    }
 
-    const formatDateTime = (dateStr: string) => {
-        if (!dateStr) {
-            return __('N/A');
-        }
+    function submitReport(e: FormEvent): void {
+        e.preventDefault();
 
-        return new Date(dateStr).toLocaleString(intlLocale(), {
-            dateStyle: 'medium',
-            timeStyle: 'short',
-        });
-    };
-
-    const totalPlannedHours =
-        overtimeRequest.members?.reduce(
-            (acc, m) => acc + (parseFloat(m.planned_hours as string) || 0),
-            0,
-        ) || 0;
-    const totalActualHours =
-        overtimeRequest.members?.reduce(
-            (acc, m) => acc + (parseFloat(m.actual_hours as string) || 0),
-            0,
-        ) || 0;
+        reportForm.post(
+            PersonalOvertimeRequestController.storeMyReport.url(
+                overtimeRequest.id,
+            ),
+            {
+                preserveScroll: true,
+                onSuccess: () => setReportOpen(false),
+            },
+        );
+    }
 
     return (
-        <div className="container mx-auto space-y-6 px-4 py-8">
+        <>
             <Head
                 title={__('Overtime Request - :number', {
                     number: overtimeRequest.request_number,
                 })}
             />
 
-            <div className="flex flex-col gap-4 border-b pb-5 sm:flex-row sm:items-center sm:justify-between dark:border-zinc-800">
-                <div className="flex items-center gap-4">
-                    <Link href={personalOvertimeIndex()}>
-                        <Button
-                            variant="outline"
-                            size="icon"
-                            className="cursor-pointer"
-                        >
-                            <ArrowLeft className="h-4 w-4" />
-                        </Button>
-                    </Link>
-                    <div>
-                        <h1 className="text-3xl font-bold tracking-tight text-zinc-900 dark:text-zinc-50">
-                            {__('Overtime Request Details')}
-                        </h1>
-                        <p className="mt-1 text-muted-foreground">
-                            {overtimeRequest.request_number} &bull;{' '}
-                            {__('Submitted on :date', {
-                                date: overtimeRequest.submitted_at
-                                    ? new Date(
-                                          overtimeRequest.submitted_at,
-                                      ).toLocaleDateString(intlLocale(), {
-                                          dateStyle: 'long',
-                                      })
-                                    : __('N/A'),
-                            })}
-                        </p>
+            <div className="mx-auto flex w-full max-w-6xl flex-1 flex-col gap-6 px-4 py-6">
+                <Link
+                    href={personalOvertimeIndex()}
+                    className="inline-flex w-fit items-center gap-1.5 text-sm text-muted-foreground transition-colors hover:text-foreground"
+                >
+                    <ArrowLeft className="size-4" />
+                    {__('Back to My Overtime Requests')}
+                </Link>
+
+                <div className="flex flex-col gap-5 sm:flex-row sm:items-center">
+                    <span className="flex size-16 shrink-0 items-center justify-center rounded-full bg-muted text-muted-foreground">
+                        <Clock className="size-7" />
+                    </span>
+                    <div className="min-w-0 flex-1 space-y-2">
+                        <div className="flex flex-wrap items-center gap-2">
+                            <h1 className="text-2xl font-semibold tracking-tight">
+                                {overtimeRequest.title}
+                            </h1>
+                            <RequestStatusBadge
+                                status={overtimeRequest.status}
+                            />
+                        </div>
+                        <div className="flex flex-wrap items-center gap-x-5 gap-y-1 text-sm text-muted-foreground">
+                            <span className="inline-flex items-center gap-1.5">
+                                <Hash className="size-3.5" />
+                                <span className="font-mono">
+                                    {overtimeRequest.request_number}
+                                </span>
+                            </span>
+                            {overtimeRequest.requester && (
+                                <span className="inline-flex items-center gap-1.5">
+                                    <User className="size-3.5" />
+                                    {overtimeRequest.requester.name}
+                                </span>
+                            )}
+                            {overtimeRequest.submitted_at && (
+                                <span>
+                                    {__('Submitted :date', {
+                                        date: formatDateTime(
+                                            overtimeRequest.submitted_at,
+                                        ),
+                                    })}
+                                </span>
+                            )}
+                            {isPending && (
+                                <span className="inline-flex items-center gap-1.5 text-amber-700 dark:text-amber-400">
+                                    <Hourglass className="size-3.5" />
+                                    {__('Waiting for approval')}
+                                </span>
+                            )}
+                        </div>
                     </div>
-                </div>
-                <div className="flex items-center gap-2">
-                    <Badge
-                        variant="outline"
-                        className={`${statusColors[overtimeRequest.status]} px-4 py-1.5 text-xs font-semibold capitalize`}
-                    >
-                        {statusLabels[overtimeRequest.status] ??
-                            overtimeRequest.status}
-                    </Badge>
-                    {canModify && (
-                        <>
-                            <Link
-                                href={personalOvertimeEdit.url({
-                                    personal_overtime_request:
-                                        overtimeRequest.id,
-                                })}
-                            >
+                    {(canModify || canReportMyWork || hasReported) && (
+                        <div className="flex shrink-0 flex-wrap items-center gap-2">
+                            {hasReported && (
                                 <Button
                                     variant="outline"
+                                    onClick={() => setViewReportOpen(true)}
                                     className="cursor-pointer gap-2"
                                 >
-                                    <Edit className="h-4 w-4" /> {__('Edit')}
+                                    <FileText className="size-4" />
+                                    {__('View My Report')}
                                 </Button>
-                            </Link>
-                            <Button
-                                variant="destructive"
-                                onClick={() => setCancellingRequest(true)}
-                                className="cursor-pointer gap-2"
-                            >
-                                <Trash2 className="h-4 w-4" />{' '}
-                                {__('Cancel Request')}
-                            </Button>
-                        </>
-                    )}
-                    {canReportMyWork && (
-                        <Button
-                            onClick={() => setIsReportModalOpen(true)}
-                            className="cursor-pointer gap-2 bg-primary text-primary-foreground hover:bg-primary/90"
-                        >
-                            <ClipboardCheck className="h-4 w-4" />{' '}
-                            {__('Report My Overtime Work')}
-                        </Button>
-                    )}
-                    {isMember && myMemberRecord?.actual_hours && (
-                        <Button
-                            variant="outline"
-                            onClick={() => setIsViewModalOpen(true)}
-                            className="cursor-pointer gap-2"
-                        >
-                            <FileText className="h-4 w-4" />{' '}
-                            {__('View My Report')}
-                        </Button>
-                    )}
-                </div>
-            </div>
-
-            <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
-                <div className="space-y-6 lg:col-span-2">
-                    {/* Information Card */}
-                    <Card className="border dark:border-zinc-800">
-                        <CardHeader>
-                            <CardTitle className="text-lg font-semibold text-zinc-900 dark:text-zinc-50">
-                                {__('Information')}
-                            </CardTitle>
-                        </CardHeader>
-                        <CardContent className="grid gap-6">
-                            <div className="grid grid-cols-1 gap-6 border-b pb-6 md:grid-cols-2">
-                                <div>
-                                    <div className="mb-1 flex items-center gap-2 text-[10px] font-bold tracking-wider text-muted-foreground uppercase">
-                                        <User className="h-3.5 w-3.5" />
-                                        <Label>{__('Title / Purpose')}</Label>
-                                    </div>
-                                    <p className="mt-1 text-lg font-medium text-zinc-900 dark:text-zinc-50">
-                                        {overtimeRequest.title}
-                                    </p>
-                                </div>
-                                <div>
-                                    <div className="mb-1 flex items-center gap-2 text-[10px] font-bold tracking-wider text-muted-foreground uppercase">
-                                        <Clock className="h-3.5 w-3.5" />
-                                        <Label>{__('Planned Schedule')}</Label>
-                                    </div>
-                                    <p className="mt-1 text-sm font-medium text-zinc-900 dark:text-zinc-50">
-                                        {__(':start to :end', {
-                                            start: formatDateTime(
-                                                overtimeRequest.planned_start_time,
-                                            ),
-                                            end: formatDateTime(
-                                                overtimeRequest.planned_end_time,
-                                            ),
-                                        })}
-                                    </p>
-                                    <p className="mt-1 text-xs font-medium text-muted-foreground">
-                                        {__('Date: :date', {
-                                            date: new Date(
-                                                overtimeRequest.request_date,
-                                            ).toLocaleDateString(intlLocale(), {
-                                                dateStyle: 'medium',
-                                            }),
-                                        })}
-                                    </p>
-                                </div>
-                            </div>
-
-                            <div>
-                                <div className="mb-1 flex items-center gap-2 text-[10px] font-bold tracking-wider text-muted-foreground uppercase">
-                                    <FileText className="h-3.5 w-3.5" />
-                                    <Label>{__('Description / Reason')}</Label>
-                                </div>
-                                <p className="mt-1 text-sm whitespace-pre-wrap text-zinc-700 dark:text-zinc-300">
-                                    {overtimeRequest.description ||
-                                        __('No description provided.')}
-                                </p>
-                            </div>
-
-                            <div className="grid grid-cols-1 gap-6 border-t pt-6 md:grid-cols-2">
-                                <div>
-                                    <div className="mb-1 flex items-center gap-2 text-[10px] font-bold tracking-wider text-muted-foreground uppercase">
-                                        <User className="h-3.5 w-3.5" />
-                                        <Label>{__('Submitted By')}</Label>
-                                    </div>
-                                    <p className="mt-1 text-sm font-medium text-zinc-900 dark:text-zinc-50">
-                                        {overtimeRequest.requester?.name ||
-                                            __('Unknown')}
-                                    </p>
-                                </div>
-                                {overtimeRequest.approved_by && (
-                                    <div>
-                                        <div className="mb-1 flex items-center gap-2 text-[10px] font-bold tracking-wider text-muted-foreground uppercase">
-                                            <User className="h-3.5 w-3.5" />
-                                            <Label>{__('Approved By')}</Label>
-                                        </div>
-                                        <p className="mt-1 text-sm font-medium text-zinc-900 dark:text-zinc-50">
-                                            {overtimeRequest.approver?.name ||
-                                                __('Unknown')}
-                                        </p>
-                                    </div>
-                                )}
-                            </div>
-                        </CardContent>
-                    </Card>
-
-                    {/* Members / Report Card */}
-                    <Card className="border dark:border-zinc-800">
-                        <CardHeader className="flex flex-row items-center justify-between pb-2">
-                            <div className="flex items-center gap-2">
-                                <Users className="h-4 w-4 text-muted-foreground" />
-                                <CardTitle className="text-lg font-semibold text-zinc-900 dark:text-zinc-50">
-                                    {isCompleted
-                                        ? __('Overtime Completion Report')
-                                        : __('Team Members Involved')}
-                                </CardTitle>
-                            </div>
-                            {isCompleted && (
-                                <Badge
-                                    variant="secondary"
-                                    className="bg-blue-50 text-xs font-semibold text-blue-700 dark:bg-blue-950 dark:text-blue-300"
+                            )}
+                            {canReportMyWork && (
+                                <Button
+                                    onClick={() => setReportOpen(true)}
+                                    className="cursor-pointer gap-2"
                                 >
-                                    {__(
-                                        'Done Completely • Total: :actual / :planned hrs',
-                                        {
-                                            actual: totalActualHours,
-                                            planned: totalPlannedHours,
-                                        },
-                                    )}
-                                </Badge>
+                                    <ClipboardCheck className="size-4" />
+                                    {__('Report My Overtime Work')}
+                                </Button>
                             )}
-                        </CardHeader>
-                        <CardContent className="p-0">
-                            <div className="overflow-x-auto">
-                                <table className="w-full border-collapse text-left">
-                                    <thead>
-                                        <tr className="border-b bg-zinc-50 text-xs font-semibold tracking-wider text-muted-foreground uppercase dark:border-zinc-800 dark:bg-zinc-900">
-                                            <th className="px-6 py-3">
-                                                {__('Name')}
-                                            </th>
-                                            <th className="px-6 py-3">
-                                                {__('Role & Job Description')}
-                                            </th>
-                                            <th className="px-6 py-3 text-center">
-                                                {__('Planned Hours')}
-                                            </th>
-                                            <th className="px-6 py-3">
-                                                {__(
-                                                    'Actual Time Range & Hours',
-                                                )}
-                                            </th>
-                                            <th className="px-6 py-3">
-                                                {__('Activity & Outcome')}
-                                            </th>
-                                        </tr>
-                                    </thead>
-                                    <tbody className="divide-y divide-zinc-200 text-sm dark:divide-zinc-800">
-                                        {overtimeRequest.members &&
-                                        overtimeRequest.members.length > 0 ? (
-                                            overtimeRequest.members.map(
-                                                (member) => (
-                                                    <tr
-                                                        key={member.id}
-                                                        className="hover:bg-zinc-50/50 dark:hover:bg-zinc-900/50"
-                                                    >
-                                                        <td className="px-6 py-4 font-medium text-zinc-900 dark:text-zinc-50">
-                                                            {member.employee
-                                                                ?.name ||
-                                                                __('Unknown')}
-                                                        </td>
-                                                        <td className="text-zinc-650 px-6 py-4 dark:text-zinc-400">
-                                                            <div className="font-semibold text-zinc-900 dark:text-zinc-100">
-                                                                {member.role ||
-                                                                    '-'}
-                                                            </div>
-                                                            <div className="mt-0.5 text-xs whitespace-pre-wrap text-muted-foreground">
-                                                                {member.job_desc ||
-                                                                    '-'}
-                                                            </div>
-                                                        </td>
-                                                        <td className="px-6 py-4 text-center font-medium text-zinc-700 dark:text-zinc-300">
-                                                            {__(':hours hrs', {
-                                                                hours: member.planned_hours,
-                                                            })}
-                                                        </td>
-                                                        <td className="text-zinc-650 px-6 py-4 text-xs dark:text-zinc-400">
-                                                            {member.actual_hours ? (
-                                                                <div>
-                                                                    <span className="font-semibold text-blue-700 dark:text-blue-400">
-                                                                        {__(
-                                                                            ':hours hrs',
-                                                                            {
-                                                                                hours: member.actual_hours,
-                                                                            },
-                                                                        )}
-                                                                    </span>
-                                                                    <div className="mt-1 text-[10px] text-muted-foreground">
-                                                                        {__(
-                                                                            ':start to',
-                                                                            {
-                                                                                start: formatDateTime(
-                                                                                    member.actual_start_time ||
-                                                                                        '',
-                                                                                ),
-                                                                            },
-                                                                        )}{' '}
-                                                                        <br />
-                                                                        {formatDateTime(
-                                                                            member.actual_end_time ||
-                                                                                '',
-                                                                        )}
-                                                                    </div>
-                                                                </div>
-                                                            ) : (
-                                                                <span className="text-muted-foreground italic">
-                                                                    {__(
-                                                                        'Not reported yet',
-                                                                    )}
-                                                                </span>
-                                                            )}
-                                                        </td>
-                                                        <td className="text-zinc-650 max-w-xs px-6 py-4 text-xs dark:text-zinc-400">
-                                                            {member.actual_hours ? (
-                                                                <div className="space-y-1">
-                                                                    <div>
-                                                                        <span className="font-semibold text-zinc-800 dark:text-zinc-200">
-                                                                            {__(
-                                                                                'Activity:',
-                                                                            )}
-                                                                        </span>{' '}
-                                                                        <span className="text-zinc-650 dark:text-zinc-350">
-                                                                            {member.activity ||
-                                                                                '-'}
-                                                                        </span>
-                                                                    </div>
-                                                                    <div>
-                                                                        <span className="font-semibold text-zinc-800 dark:text-zinc-200">
-                                                                            {__(
-                                                                                'Outcome:',
-                                                                            )}
-                                                                        </span>{' '}
-                                                                        <span className="text-zinc-650 dark:text-zinc-350">
-                                                                            {member.outcome ||
-                                                                                '-'}
-                                                                        </span>
-                                                                    </div>
-                                                                </div>
-                                                            ) : (
-                                                                <span className="text-muted-foreground">
-                                                                    -
-                                                                </span>
-                                                            )}
-                                                        </td>
-                                                    </tr>
-                                                ),
-                                            )
-                                        ) : (
-                                            <tr>
-                                                <td
-                                                    colSpan={5}
-                                                    className="py-4 text-center text-muted-foreground"
-                                                >
-                                                    {__('No members listed.')}
-                                                </td>
-                                            </tr>
-                                        )}
-                                    </tbody>
-                                </table>
-                            </div>
-                        </CardContent>
-                    </Card>
+                            {canModify && (
+                                <>
+                                    <Button
+                                        variant="outline"
+                                        asChild
+                                        className="cursor-pointer gap-2"
+                                    >
+                                        <Link
+                                            href={personalOvertimeEdit(
+                                                overtimeRequest.id,
+                                            )}
+                                        >
+                                            <Pencil className="size-4" />
+                                            {__('Edit')}
+                                        </Link>
+                                    </Button>
+                                    <Button
+                                        variant="outline"
+                                        size="icon"
+                                        onClick={() => setCancelOpen(true)}
+                                        aria-label={__('Cancel Request')}
+                                        className="cursor-pointer text-destructive hover:text-destructive"
+                                    >
+                                        <Trash2 className="size-4" />
+                                    </Button>
+                                </>
+                            )}
+                        </div>
+                    )}
                 </div>
 
-                <div className="space-y-6">
-                    <Card className="border dark:border-zinc-800">
-                        <CardHeader>
-                            <div className="flex items-center gap-2">
-                                <History className="h-4 w-4 text-muted-foreground" />
-                                <CardTitle className="text-lg font-semibold text-zinc-900 dark:text-zinc-50">
-                                    {__('Approval History')}
-                                </CardTitle>
-                            </div>
-                        </CardHeader>
-                        <CardContent>
-                            {overtimeRequest.approval_logs &&
-                            overtimeRequest.approval_logs.length > 0 ? (
-                                <div className="space-y-6">
-                                    {overtimeRequest.approval_logs.map(
-                                        (log) => (
-                                            <div
-                                                key={log.id}
-                                                className="relative border-l-2 border-primary py-1 pl-4"
-                                            >
-                                                <div className="flex items-center justify-between">
-                                                    <div>
-                                                        <p className="font-semibold text-zinc-900 dark:text-zinc-50">
-                                                            {log.approver
-                                                                ?.name ||
-                                                                __('Approver')}
-                                                        </p>
-                                                    </div>
-                                                    <Badge
-                                                        variant={
-                                                            log.status ===
-                                                            'approved'
-                                                                ? 'default'
-                                                                : 'destructive'
-                                                        }
-                                                        className="h-5 text-[10px] font-semibold capitalize"
-                                                    >
-                                                        {statusLabels[
-                                                            log.status
-                                                        ] ?? log.status}
-                                                    </Badge>
-                                                </div>
-                                                {log.action_date && (
-                                                    <p className="mt-1 text-xs text-muted-foreground">
-                                                        {formatDateTime(
-                                                            log.action_date,
-                                                        )}
-                                                    </p>
-                                                )}
-                                                {log.notes && (
-                                                    <p className="text-zinc-650 mt-2 rounded border bg-zinc-50 p-2 text-sm italic dark:border-zinc-800 dark:bg-zinc-900/50 dark:text-zinc-400">
-                                                        "{log.notes}"
-                                                    </p>
-                                                )}
-                                            </div>
-                                        ),
-                                    )}
-                                </div>
-                            ) : (
-                                <div className="py-6 text-center">
-                                    <p className="text-sm text-muted-foreground">
-                                        {__('No approval actions taken yet.')}
-                                    </p>
-                                    {overtimeRequest.status === 'pending' && (
-                                        <p className="mt-2 text-xs font-medium text-yellow-600 dark:text-yellow-400">
-                                            {__('Status: Waiting for approval')}
-                                        </p>
-                                    )}
-                                </div>
-                            )}
-                        </CardContent>
-                    </Card>
-                </div>
+                <OvertimeRequestDetails
+                    overtimeRequest={overtimeRequest}
+                    currentEmployeeId={currentEmployeeId}
+                />
             </div>
 
-            {/* Cancel/Delete Request Dialog */}
-            <Dialog
-                open={cancellingRequest}
-                onOpenChange={setCancellingRequest}
-            >
-                <DialogContent>
-                    <DialogHeader>
-                        <DialogTitle>
-                            {__('Cancel Overtime Request')}
-                        </DialogTitle>
-                        <DialogDescription>
-                            {__(
-                                'Are you sure you want to cancel and delete overtime request ":title"? This action cannot be undone.',
-                                { title: overtimeRequest.title },
-                            )}
-                        </DialogDescription>
-                    </DialogHeader>
-                    <DialogFooter>
-                        <Button
-                            variant="outline"
-                            onClick={() => setCancellingRequest(false)}
-                            className="cursor-pointer"
-                        >
-                            {__('No, keep it')}
-                        </Button>
-                        <Button
-                            variant="destructive"
-                            onClick={handleCancel}
-                            className="cursor-pointer"
-                        >
-                            {__('Yes, cancel request')}
-                        </Button>
-                    </DialogFooter>
-                </DialogContent>
-            </Dialog>
+            <ConfirmDeleteDialog
+                open={cancelOpen}
+                title={__('Cancel Overtime Request')}
+                description={__(
+                    'Are you sure you want to cancel and delete overtime request ":title"? This action cannot be undone.',
+                    { title: overtimeRequest.title },
+                )}
+                processing={isCancelling}
+                onCancel={() => setCancelOpen(false)}
+                onConfirm={cancelRequest}
+            />
 
-            {/* Report Overtime Dialog */}
-            <Dialog
-                open={isReportModalOpen}
-                onOpenChange={setIsReportModalOpen}
-            >
+            <Dialog open={reportOpen} onOpenChange={setReportOpen}>
                 <DialogContent className="sm:max-w-lg">
-                    <DialogHeader>
-                        <DialogTitle>
-                            {__('Report My Overtime Work')}
-                        </DialogTitle>
-                        <DialogDescription>
-                            {__(
-                                'Please input your actual hours worked, along with the activities performed and their outcomes.',
-                            )}
-                        </DialogDescription>
-                    </DialogHeader>
-                    <form
-                        onSubmit={(e) => {
-                            e.preventDefault();
-                            reportForm.post(
-                                `/personal-overtime-requests/${overtimeRequest.id}/my-report`,
-                                {
-                                    onSuccess: () => {
-                                        setIsReportModalOpen(false);
-                                        reportForm.reset();
-                                    },
-                                },
-                            );
-                        }}
-                        className="space-y-4 pt-4"
-                    >
-                        <div className="grid grid-cols-2 gap-4">
+                    <form onSubmit={submitReport} className="space-y-6">
+                        <DialogHeader>
+                            <DialogTitle>
+                                {__('Report My Overtime Work')}
+                            </DialogTitle>
+                            <DialogDescription>
+                                {__(
+                                    'Please input your actual hours worked, along with the activities performed and their outcomes.',
+                                )}
+                            </DialogDescription>
+                        </DialogHeader>
+
+                        <div className="grid gap-6 sm:grid-cols-2">
                             <div className="grid gap-2">
                                 <Label htmlFor="actual_start_time">
                                     {__('Actual Start Time')}
@@ -649,13 +260,12 @@ export default function PersonalOvertimeRequestShow({
                                     }
                                     required
                                 />
-                                {reportForm.errors.actual_start_time && (
-                                    <p className="text-xs text-destructive">
-                                        {reportForm.errors.actual_start_time}
-                                    </p>
-                                )}
+                                <InputError
+                                    message={
+                                        reportForm.errors.actual_start_time
+                                    }
+                                />
                             </div>
-
                             <div className="grid gap-2">
                                 <Label htmlFor="actual_end_time">
                                     {__('Actual End Time')}
@@ -664,6 +274,10 @@ export default function PersonalOvertimeRequestShow({
                                     id="actual_end_time"
                                     type="datetime-local"
                                     value={reportForm.data.actual_end_time}
+                                    min={
+                                        reportForm.data.actual_start_time ||
+                                        undefined
+                                    }
                                     onChange={(e) =>
                                         reportForm.setData(
                                             'actual_end_time',
@@ -672,11 +286,9 @@ export default function PersonalOvertimeRequestShow({
                                     }
                                     required
                                 />
-                                {reportForm.errors.actual_end_time && (
-                                    <p className="text-xs text-destructive">
-                                        {reportForm.errors.actual_end_time}
-                                    </p>
-                                )}
+                                <InputError
+                                    message={reportForm.errors.actual_end_time}
+                                />
                             </div>
                         </div>
 
@@ -687,22 +299,20 @@ export default function PersonalOvertimeRequestShow({
                             <Input
                                 id="actual_hours"
                                 type="number"
-                                step="0.5"
-                                min="0.5"
+                                step={0.5}
+                                min={0.5}
                                 value={reportForm.data.actual_hours}
                                 onChange={(e) =>
                                     reportForm.setData(
                                         'actual_hours',
-                                        parseFloat(e.target.value) || 0.5,
+                                        e.target.value,
                                     )
                                 }
                                 required
                             />
-                            {reportForm.errors.actual_hours && (
-                                <p className="text-xs text-destructive">
-                                    {reportForm.errors.actual_hours}
-                                </p>
-                            )}
+                            <InputError
+                                message={reportForm.errors.actual_hours}
+                            />
                         </div>
 
                         <div className="grid gap-2">
@@ -711,6 +321,7 @@ export default function PersonalOvertimeRequestShow({
                             </Label>
                             <Textarea
                                 id="activity"
+                                rows={3}
                                 placeholder={__(
                                     'Describe what tasks you performed during this overtime session...',
                                 )}
@@ -723,17 +334,14 @@ export default function PersonalOvertimeRequestShow({
                                 }
                                 required
                             />
-                            {reportForm.errors.activity && (
-                                <p className="text-xs text-destructive">
-                                    {reportForm.errors.activity}
-                                </p>
-                            )}
+                            <InputError message={reportForm.errors.activity} />
                         </div>
 
                         <div className="grid gap-2">
                             <Label htmlFor="outcome">{__('Outcome')}</Label>
                             <Textarea
                                 id="outcome"
+                                rows={3}
                                 placeholder={__(
                                     'What was the result or outcome of the overtime work?',
                                 )}
@@ -746,18 +354,14 @@ export default function PersonalOvertimeRequestShow({
                                 }
                                 required
                             />
-                            {reportForm.errors.outcome && (
-                                <p className="text-xs text-destructive">
-                                    {reportForm.errors.outcome}
-                                </p>
-                            )}
+                            <InputError message={reportForm.errors.outcome} />
                         </div>
 
-                        <DialogFooter className="pt-4">
+                        <DialogFooter>
                             <Button
                                 type="button"
                                 variant="outline"
-                                onClick={() => setIsReportModalOpen(false)}
+                                onClick={() => setReportOpen(false)}
                                 className="cursor-pointer"
                             >
                                 {__('Cancel')}
@@ -765,8 +369,9 @@ export default function PersonalOvertimeRequestShow({
                             <Button
                                 type="submit"
                                 disabled={reportForm.processing}
-                                className="cursor-pointer"
+                                className="cursor-pointer gap-2"
                             >
+                                <ClipboardCheck className="size-4" />
                                 {__('Submit Report')}
                             </Button>
                         </DialogFooter>
@@ -774,12 +379,8 @@ export default function PersonalOvertimeRequestShow({
                 </DialogContent>
             </Dialog>
 
-            {/* View My Report Dialog */}
             {myMemberRecord && (
-                <Dialog
-                    open={isViewModalOpen}
-                    onOpenChange={setIsViewModalOpen}
-                >
+                <Dialog open={viewReportOpen} onOpenChange={setViewReportOpen}>
                     <DialogContent className="sm:max-w-lg">
                         <DialogHeader>
                             <DialogTitle>
@@ -791,67 +392,65 @@ export default function PersonalOvertimeRequestShow({
                                 )}
                             </DialogDescription>
                         </DialogHeader>
-                        <div className="space-y-4 pt-4 text-sm">
-                            <div className="grid grid-cols-2 gap-4 border-b pb-4">
-                                <div>
-                                    <span className="block text-xs font-semibold text-muted-foreground uppercase">
-                                        {__('Actual Period')}
-                                    </span>
-                                    <span className="mt-1 block font-medium">
-                                        {__(':start to', {
-                                            start: formatDateTime(
-                                                myMemberRecord.actual_start_time ||
-                                                    '',
-                                            ),
-                                        })}{' '}
-                                        <br />
-                                        {formatDateTime(
-                                            myMemberRecord.actual_end_time ||
-                                                '',
-                                        )}
-                                    </span>
-                                </div>
-                                <div>
-                                    <span className="block text-xs font-semibold text-muted-foreground uppercase">
-                                        {__('Actual Hours')}
-                                    </span>
-                                    <span className="mt-1 block text-lg font-bold text-blue-700 dark:text-blue-400">
-                                        {__(':hours hrs', {
-                                            hours: myMemberRecord.actual_hours,
-                                        })}
-                                    </span>
-                                </div>
+
+                        <dl className="grid gap-4 text-sm sm:grid-cols-2">
+                            <div>
+                                <dt className="text-xs font-medium tracking-wide text-muted-foreground uppercase">
+                                    {__('Actual Period')}
+                                </dt>
+                                <dd className="mt-1 text-foreground tabular-nums">
+                                    {myMemberRecord.actual_start_time
+                                        ? formatDateTime(
+                                              myMemberRecord.actual_start_time,
+                                          )
+                                        : '—'}
+                                    {' – '}
+                                    {myMemberRecord.actual_end_time
+                                        ? formatDateTime(
+                                              myMemberRecord.actual_end_time,
+                                          )
+                                        : '—'}
+                                </dd>
                             </div>
-                            <div className="space-y-2 border-b pb-4">
-                                <span className="block text-xs font-semibold text-muted-foreground uppercase">
+                            <div>
+                                <dt className="text-xs font-medium tracking-wide text-muted-foreground uppercase">
+                                    {__('Actual Hours')}
+                                </dt>
+                                <dd className="mt-1 text-xl font-semibold text-foreground tabular-nums">
+                                    {formatHours(myMemberRecord.actual_hours)}
+                                </dd>
+                            </div>
+                            <div className="border-t pt-4 sm:col-span-2">
+                                <dt className="text-xs font-medium tracking-wide text-muted-foreground uppercase">
                                     {__('Activity Performed')}
-                                </span>
-                                <p className="dark:text-zinc-355 whitespace-pre-wrap text-zinc-700">
-                                    {myMemberRecord.activity || '-'}
-                                </p>
+                                </dt>
+                                <dd className="mt-1 whitespace-pre-line text-foreground">
+                                    {myMemberRecord.activity || '—'}
+                                </dd>
                             </div>
-                            <div className="space-y-2">
-                                <span className="block text-xs font-semibold text-muted-foreground uppercase">
+                            <div className="border-t pt-4 sm:col-span-2">
+                                <dt className="text-xs font-medium tracking-wide text-muted-foreground uppercase">
                                     {__('Outcome / Deliverable')}
-                                </span>
-                                <p className="dark:text-zinc-355 whitespace-pre-wrap text-zinc-700">
-                                    {myMemberRecord.outcome || '-'}
-                                </p>
+                                </dt>
+                                <dd className="mt-1 whitespace-pre-line text-foreground">
+                                    {myMemberRecord.outcome || '—'}
+                                </dd>
                             </div>
-                            <DialogFooter className="pt-4">
-                                <Button
-                                    variant="outline"
-                                    onClick={() => setIsViewModalOpen(false)}
-                                    className="cursor-pointer"
-                                >
-                                    {__('Close')}
-                                </Button>
-                            </DialogFooter>
-                        </div>
+                        </dl>
+
+                        <DialogFooter>
+                            <Button
+                                variant="outline"
+                                onClick={() => setViewReportOpen(false)}
+                                className="cursor-pointer"
+                            >
+                                {__('Close')}
+                            </Button>
+                        </DialogFooter>
                     </DialogContent>
                 </Dialog>
             )}
-        </div>
+        </>
     );
 }
 
@@ -859,6 +458,6 @@ PersonalOvertimeRequestShow.layout = {
     breadcrumbs: [
         { title: __('Self-Service'), href: '#' },
         { title: __('My Overtime Requests'), href: personalOvertimeIndex() },
-        { title: __('Detail'), href: '#' },
+        { title: __('Request Details'), href: '' },
     ],
 };

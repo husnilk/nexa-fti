@@ -1,354 +1,563 @@
-import { Head, router } from '@inertiajs/react';
-import { Pencil, Plus, Trash2, XCircle } from 'lucide-react';
+import { Head, Link, router } from '@inertiajs/react';
 import {
-    destroy,
-    cancel,
-} from '@/actions/App/Http/Controllers/EquipmentProcurementController';
-import Heading from '@/components/heading';
-import { Badge } from '@/components/ui/badge';
+    ArrowLeft,
+    Ban,
+    CalendarDays,
+    CircleCheck,
+    CircleX,
+    ClipboardCheck,
+    FileText,
+    History,
+    Info,
+    ListChecks,
+    PackageCheck,
+    Pencil,
+    ShoppingBag,
+    Trash2,
+    User,
+} from 'lucide-react';
+import { useState } from 'react';
+import EquipmentProcurementController from '@/actions/App/Http/Controllers/EquipmentProcurementController';
+import type { ApprovalDecision } from '@/components/approval-decision-dialog';
+import { ApprovalDecisionDialog } from '@/components/approval-decision-dialog';
+import { Metric, SectionCard } from '@/components/management-ui';
+import { RequestStatusBadge } from '@/components/request-status-badge';
 import { Button } from '@/components/ui/button';
+import { __ } from '@/lib/i18n';
+import { formatAttendanceDate } from '@/pages/employee-attendances/components/attendance-utils';
+import { ConfirmDeleteDialog } from '@/pages/employees/components/record-ui';
+import { DecisionHistory } from '@/pages/inventory/procurements/components/decision-history';
+import { formatRupiah } from '@/pages/research/components/academic-utils';
+import { index as procurementsIndex } from '@/routes/equipment-procurements';
 import {
-    Card,
-    CardContent,
-    CardDescription,
-    CardHeader,
-    CardTitle,
-} from '@/components/ui/card';
-import { __, intlLocale } from '@/lib/i18n';
-import type { Auth, EquipmentProcurement } from '@/types';
+    create as receiptCreate,
+    show as receiptShow,
+} from '@/routes/equipment-receipts';
+import type {
+    EquipmentProcurementRecord,
+    ProcurementModelOption,
+} from '@/types';
+import { CancelProcurementDialog } from './components/cancel-procurement-dialog';
+import { ProcurementFormModal } from './components/procurement-form-modal';
+import {
+    formatDateTime,
+    formatQuantity,
+    isDeletable,
+    isEditable,
+    lineTotal,
+} from './components/procurement-utils';
 
-interface PageProps {
-    auth: Auth;
-    equipmentProcurement: EquipmentProcurement;
-}
-
-const statusColors: Record<string, string> = {
-    draft: 'bg-gray-500',
-    pending: 'bg-yellow-500',
-    approved: 'bg-green-500',
-    rejected: 'bg-red-500',
-    completed: 'bg-blue-500',
-    cancelled: 'bg-orange-500',
-};
-
-const statusLabels: Record<string, string> = {
-    draft: __('Draft'),
-    pending: __('Pending'),
-    approved: __('Approved'),
-    rejected: __('Rejected'),
-    completed: __('Completed'),
-    cancelled: __('Cancelled'),
+type PageProps = {
+    procurement: EquipmentProcurementRecord;
+    modelOptions: ProcurementModelOption[];
+    canManage: boolean;
 };
 
 export default function EquipmentProcurementShow({
-    equipmentProcurement: p,
+    procurement,
+    modelOptions,
+    canManage,
 }: PageProps) {
-    const handleDelete = () => {
-        if (!confirm(__('Are you sure you want to delete this request?'))) {
-            return;
-        }
+    const [formOpen, setFormOpen] = useState(false);
+    const [formKey, setFormKey] = useState(0);
+    const [decision, setDecision] = useState<ApprovalDecision | null>(null);
+    const [decisionKey, setDecisionKey] = useState(0);
+    const [cancelOpen, setCancelOpen] = useState(false);
+    const [isCancelling, setIsCancelling] = useState(false);
+    const [deleteOpen, setDeleteOpen] = useState(false);
+    const [isDeleting, setIsDeleting] = useState(false);
 
-        router.delete(destroy.url(p.id));
-    };
+    const lines = procurement.equipment_procurement_items ?? [];
+    const receipts = procurement.equipment_receipts ?? [];
+    const decisions = (
+        procurement.equipment_procurement_approvals ?? []
+    ).filter((approval) => approval.status !== 'pending');
+    const totalUnits = lines.reduce((sum, line) => sum + line.quantity, 0);
+    const estimatedTotal = lines.reduce(
+        (sum, line) => sum + lineTotal(line),
+        0,
+    );
 
-    const handleCancel = () => {
-        if (!confirm(__('Are you sure you want to cancel this request?'))) {
-            return;
-        }
+    const editable = canManage && isEditable(procurement);
+    const mayDecide = canManage && procurement.status === 'pending';
+    const mayReceive = canManage && procurement.status === 'approved';
+    const mayDelete =
+        canManage && isDeletable(procurement) && receipts.length === 0;
 
-        router.post(cancel.url(p.id));
-    };
+    function decide(next: ApprovalDecision): void {
+        setDecisionKey((key) => key + 1);
+        setDecision(next);
+    }
+
+    function cancelProcurement(): void {
+        router.post(
+            EquipmentProcurementController.cancel.url(procurement.id),
+            {},
+            {
+                preserveScroll: true,
+                onStart: () => setIsCancelling(true),
+                onFinish: () => {
+                    setIsCancelling(false);
+                    setCancelOpen(false);
+                },
+            },
+        );
+    }
+
+    function destroyProcurement(): void {
+        router.delete(
+            EquipmentProcurementController.destroy.url(procurement.id),
+            {
+                onStart: () => setIsDeleting(true),
+                onFinish: () => {
+                    setIsDeleting(false);
+                    setDeleteOpen(false);
+                },
+            },
+        );
+    }
 
     return (
         <>
             <Head
                 title={__('Procurement Details - :number', {
-                    number: p.procurement_number,
+                    number: procurement.procurement_number,
                 })}
             />
 
-            <div className="mx-auto flex max-w-5xl flex-col gap-6 p-4">
-                <div className="flex items-center justify-between">
-                    <Heading
-                        title={__('Procurement Request: :number', {
-                            number: p.procurement_number,
-                        })}
-                        description={__(
-                            'View details and items for this procurement request.',
-                        )}
-                    />
-                    <div className="flex gap-2">
-                        {p.status === 'approved' && (
-                            <Button
-                                size="sm"
-                                onClick={() =>
-                                    router.get(
-                                        route('equipment-receipts.create', {
-                                            equipment_procurement_id: p.id,
-                                        }),
-                                    )
-                                }
-                            >
-                                <Plus className="mr-2 h-4 w-4" />
-                                {__('Record Receipt')}
-                            </Button>
-                        )}
-                        {['draft', 'pending'].includes(p.status) && (
-                            <>
-                                <Button
-                                    variant="outline"
-                                    size="sm"
-                                    onClick={() =>
-                                        router.get(
-                                            route(
-                                                'equipment-procurements.edit',
-                                                p.id,
-                                            ),
-                                        )
-                                    }
-                                >
-                                    <Pencil className="mr-2 h-4 w-4" />
-                                    {__('Edit')}
-                                </Button>
-                                <Button
-                                    variant="outline"
-                                    size="sm"
-                                    className="text-orange-500 hover:text-orange-600"
-                                    onClick={handleCancel}
-                                >
-                                    <XCircle className="mr-2 h-4 w-4" />
-                                    {__('Cancel')}
-                                </Button>
-                                <Button
-                                    variant="destructive"
-                                    size="sm"
-                                    onClick={handleDelete}
-                                >
-                                    <Trash2 className="mr-2 h-4 w-4" />
-                                    {__('Delete')}
-                                </Button>
-                            </>
-                        )}
+            <div className="mx-auto flex w-full max-w-6xl flex-1 flex-col gap-6 px-4 py-6">
+                <Link
+                    href={procurementsIndex()}
+                    className="inline-flex w-fit items-center gap-1.5 text-sm text-muted-foreground transition-colors hover:text-foreground"
+                >
+                    <ArrowLeft className="size-4" />
+                    {__('Back to Equipment Procurements')}
+                </Link>
+
+                <div className="flex flex-col gap-5 sm:flex-row sm:items-center">
+                    <span className="flex size-16 shrink-0 items-center justify-center rounded-full bg-primary/10 text-primary">
+                        <ShoppingBag className="size-7" />
+                    </span>
+                    <div className="min-w-0 flex-1 space-y-2">
+                        <div className="flex flex-wrap items-center gap-2">
+                            <h1 className="text-2xl font-semibold tracking-tight">
+                                {procurement.title}
+                            </h1>
+                            <RequestStatusBadge status={procurement.status} />
+                        </div>
+                        <div className="flex flex-wrap items-center gap-x-5 gap-y-1 text-sm text-muted-foreground">
+                            <span className="font-mono">
+                                {procurement.procurement_number}
+                            </span>
+                            {procurement.requester && (
+                                <span className="inline-flex items-center gap-1.5">
+                                    <User className="size-3.5" />
+                                    {procurement.requester.name}
+                                </span>
+                            )}
+                            <span className="inline-flex items-center gap-1.5 tabular-nums">
+                                <CalendarDays className="size-3.5" />
+                                {formatAttendanceDate(procurement.request_date)}
+                            </span>
+                        </div>
                     </div>
+                    {canManage && (
+                        <div className="flex shrink-0 flex-wrap items-center gap-2">
+                            {mayDecide && (
+                                <>
+                                    <Button
+                                        variant="outline"
+                                        onClick={() => decide('reject')}
+                                        className="cursor-pointer gap-2 text-destructive hover:text-destructive"
+                                    >
+                                        <CircleX className="size-4" />
+                                        {__('Reject')}
+                                    </Button>
+                                    <Button
+                                        onClick={() => decide('approve')}
+                                        className="cursor-pointer gap-2"
+                                    >
+                                        <CircleCheck className="size-4" />
+                                        {__('Approve')}
+                                    </Button>
+                                </>
+                            )}
+                            {mayReceive && (
+                                <Button asChild className="gap-2">
+                                    <Link
+                                        href={receiptCreate({
+                                            query: {
+                                                equipment_procurement_id:
+                                                    procurement.id,
+                                            },
+                                        })}
+                                    >
+                                        <PackageCheck className="size-4" />
+                                        {__('Record Receipt')}
+                                    </Link>
+                                </Button>
+                            )}
+                            {editable && (
+                                <>
+                                    <Button
+                                        variant="outline"
+                                        onClick={() => {
+                                            setFormKey((key) => key + 1);
+                                            setFormOpen(true);
+                                        }}
+                                        className="cursor-pointer gap-2"
+                                    >
+                                        <Pencil className="size-4" />
+                                        {__('Edit')}
+                                    </Button>
+                                    <Button
+                                        variant="outline"
+                                        onClick={() => setCancelOpen(true)}
+                                        className="cursor-pointer gap-2"
+                                    >
+                                        <Ban className="size-4" />
+                                        {__('Cancel Procurement')}
+                                    </Button>
+                                </>
+                            )}
+                            {mayDelete && (
+                                <Button
+                                    variant="outline"
+                                    size="icon"
+                                    onClick={() => setDeleteOpen(true)}
+                                    aria-label={__('Delete')}
+                                    className="cursor-pointer text-destructive hover:text-destructive"
+                                >
+                                    <Trash2 className="size-4" />
+                                </Button>
+                            )}
+                        </div>
+                    )}
                 </div>
 
-                <div className="grid grid-cols-1 gap-6 md:grid-cols-3">
-                    <Card className="md:col-span-2">
-                        <CardHeader>
-                            <CardTitle>{p.title}</CardTitle>
-                            <CardDescription>
-                                {__('Requested on :date', {
-                                    date: new Date(
-                                        p.request_date,
-                                    ).toLocaleDateString(intlLocale()),
-                                })}
-                            </CardDescription>
-                        </CardHeader>
-                        <CardContent className="space-y-4">
-                            <div>
-                                <h4 className="text-sm font-medium text-muted-foreground">
-                                    {__('Description / Justification')}
-                                </h4>
-                                <p className="mt-1 text-sm whitespace-pre-wrap">
-                                    {p.description ||
-                                        __('No description provided.')}
-                                </p>
+                <div className="grid gap-6 lg:grid-cols-3">
+                    <div className="space-y-6 lg:col-span-2">
+                        <SectionCard
+                            title={__('Summary')}
+                            icon={<Info className="size-4" />}
+                            flush
+                        >
+                            <div className="grid grid-cols-1 gap-px bg-border sm:grid-cols-3">
+                                <Metric
+                                    label={__('Item Lines')}
+                                    value={formatQuantity(lines.length)}
+                                />
+                                <Metric
+                                    label={__('Total Units')}
+                                    value={formatQuantity(totalUnits)}
+                                />
+                                <Metric
+                                    label={__('Estimated total')}
+                                    value={
+                                        estimatedTotal > 0
+                                            ? formatRupiah(estimatedTotal)
+                                            : '—'
+                                    }
+                                />
                             </div>
+                        </SectionCard>
 
-                            <div className="overflow-hidden rounded-md border">
-                                <table className="w-full text-sm">
+                        <SectionCard
+                            title={__('Description / Justification')}
+                            icon={<FileText className="size-4" />}
+                        >
+                            <p className="text-sm leading-relaxed whitespace-pre-line text-foreground">
+                                {procurement.description ||
+                                    __('No description provided.')}
+                            </p>
+                        </SectionCard>
+
+                        <SectionCard
+                            title={__('Items (:count)', {
+                                count: lines.length,
+                            })}
+                            icon={<ListChecks className="size-4" />}
+                            flush
+                        >
+                            <div className="overflow-x-auto">
+                                <table className="w-full min-w-[560px] border-collapse text-left text-sm">
                                     <thead>
-                                        <tr className="border-b bg-muted/50">
-                                            <th className="p-3 text-left">
+                                        <tr className="border-b text-xs font-medium tracking-wide text-muted-foreground uppercase">
+                                            <th className="px-6 py-3">
                                                 {__('Item / Model')}
                                             </th>
-                                            <th className="p-3 text-center">
+                                            <th className="px-6 py-3 text-right">
                                                 {__('Qty')}
                                             </th>
-                                            <th className="p-3 text-right">
+                                            <th className="px-6 py-3 text-right">
                                                 {__('Est. Unit Price')}
                                             </th>
-                                            <th className="p-3 text-right">
+                                            <th className="px-6 py-3 text-right">
                                                 {__('Total')}
                                             </th>
                                         </tr>
                                     </thead>
-                                    <tbody>
-                                        {p.equipment_procurement_items?.map(
-                                            (item) => (
-                                                <tr
-                                                    key={item.id}
-                                                    className="border-b last:border-0"
-                                                >
-                                                    <td className="p-3">
-                                                        <div className="font-medium">
-                                                            {item
-                                                                .equipment_model
-                                                                ?.model_name ||
-                                                                item.name}
-                                                        </div>
-                                                        <div className="text-xs text-muted-foreground">
-                                                            {
-                                                                item
-                                                                    .equipment_model
-                                                                    ?.manufacturer
-                                                            }{' '}
-                                                            {
-                                                                item
-                                                                    .equipment_model
-                                                                    ?.brand
-                                                            }
-                                                        </div>
-                                                        {item.specification && (
-                                                            <div className="mt-1 text-xs text-muted-foreground italic">
-                                                                {
-                                                                    item.specification
-                                                                }
-                                                            </div>
-                                                        )}
-                                                    </td>
-                                                    <td className="p-3 text-center">
-                                                        {item.quantity}
-                                                    </td>
-                                                    <td className="p-3 text-right">
-                                                        {item.estimated_unit_price
-                                                            ? `$${parseFloat(item.estimated_unit_price).toLocaleString(intlLocale())}`
-                                                            : '-'}
-                                                    </td>
-                                                    <td className="p-3 text-right font-medium">
-                                                        {item.estimated_unit_price
-                                                            ? `$${(parseFloat(item.estimated_unit_price) * item.quantity).toLocaleString(intlLocale())}`
-                                                            : '-'}
-                                                    </td>
-                                                </tr>
-                                            ),
-                                        )}
+                                    <tbody className="divide-y">
+                                        {lines.map((line) => (
+                                            <tr key={line.id}>
+                                                <td className="px-6 py-3">
+                                                    <p className="font-medium text-foreground">
+                                                        {line.name}
+                                                    </p>
+                                                    {line.specification && (
+                                                        <p className="text-xs whitespace-pre-line text-muted-foreground">
+                                                            {line.specification}
+                                                        </p>
+                                                    )}
+                                                </td>
+                                                <td className="px-6 py-3 text-right tabular-nums">
+                                                    {formatQuantity(
+                                                        line.quantity,
+                                                    )}
+                                                </td>
+                                                <td className="px-6 py-3 text-right whitespace-nowrap tabular-nums">
+                                                    {formatRupiah(
+                                                        line.estimated_unit_price,
+                                                    )}
+                                                </td>
+                                                <td className="px-6 py-3 text-right font-medium whitespace-nowrap tabular-nums">
+                                                    {line.estimated_unit_price ===
+                                                    null
+                                                        ? '—'
+                                                        : formatRupiah(
+                                                              lineTotal(line),
+                                                          )}
+                                                </td>
+                                            </tr>
+                                        ))}
                                     </tbody>
+                                    {estimatedTotal > 0 && (
+                                        <tfoot>
+                                            <tr className="border-t bg-muted/30 font-semibold">
+                                                <td
+                                                    colSpan={3}
+                                                    className="px-6 py-3 text-right"
+                                                >
+                                                    {__('Estimated total')}
+                                                </td>
+                                                <td className="px-6 py-3 text-right whitespace-nowrap tabular-nums">
+                                                    {formatRupiah(
+                                                        estimatedTotal,
+                                                    )}
+                                                </td>
+                                            </tr>
+                                        </tfoot>
+                                    )}
                                 </table>
                             </div>
-                        </CardContent>
-                    </Card>
+                        </SectionCard>
+
+                        <SectionCard
+                            title={__('Receipts (:count)', {
+                                count: receipts.length,
+                            })}
+                            icon={<ClipboardCheck className="size-4" />}
+                            flush
+                        >
+                            {receipts.length === 0 ? (
+                                <p className="px-6 py-8 text-center text-sm text-muted-foreground">
+                                    {procurement.status === 'approved'
+                                        ? __(
+                                              'Nothing has been received for this procurement yet.',
+                                          )
+                                        : __(
+                                              'Receipts can be recorded once the procurement is approved.',
+                                          )}
+                                </p>
+                            ) : (
+                                <ul className="divide-y">
+                                    {receipts.map((receipt) => (
+                                        <li key={receipt.id}>
+                                            <Link
+                                                href={receiptShow(receipt.id)}
+                                                className="flex items-center justify-between gap-4 px-6 py-3 text-sm transition-colors hover:bg-muted/40"
+                                            >
+                                                <div className="min-w-0">
+                                                    <p className="font-mono font-medium text-foreground">
+                                                        {receipt.receipt_number}
+                                                    </p>
+                                                    <p className="truncate text-xs text-muted-foreground">
+                                                        {receipt.supplier_name ||
+                                                            __(
+                                                                'No supplier recorded',
+                                                            )}
+                                                    </p>
+                                                </div>
+                                                <div className="shrink-0 text-right text-xs text-muted-foreground tabular-nums">
+                                                    <p>
+                                                        {formatAttendanceDate(
+                                                            receipt.receipt_date,
+                                                        )}
+                                                    </p>
+                                                    <p>
+                                                        {__(':count items', {
+                                                            count:
+                                                                receipt.equipment_receipt_items_count ??
+                                                                0,
+                                                        })}
+                                                    </p>
+                                                </div>
+                                            </Link>
+                                        </li>
+                                    ))}
+                                </ul>
+                            )}
+                        </SectionCard>
+                    </div>
 
                     <div className="space-y-6">
-                        <Card>
-                            <CardHeader>
-                                <CardTitle className="text-lg">
-                                    {__('Status & Info')}
-                                </CardTitle>
-                            </CardHeader>
-                            <CardContent className="space-y-4">
-                                <div className="flex items-center justify-between">
-                                    <span className="text-sm text-muted-foreground">
-                                        {__('Current Status')}
-                                    </span>
-                                    <Badge
-                                        className={`${statusColors[p.status]} border-none text-white capitalize`}
-                                    >
-                                        {statusLabels[p.status] ?? p.status}
-                                    </Badge>
-                                </div>
-                                <div className="flex items-center justify-between">
-                                    <span className="text-sm text-muted-foreground">
+                        <SectionCard
+                            title={__('Details')}
+                            icon={<Info className="size-4" />}
+                        >
+                            <dl className="space-y-3 text-sm">
+                                <div className="flex justify-between gap-4">
+                                    <dt className="text-muted-foreground">
                                         {__('Requested By')}
-                                    </span>
-                                    <span className="text-sm font-medium">
-                                        {p.requested_by_employee?.name ||
-                                            __('Unknown')}
-                                    </span>
-                                </div>
-                                {p.approved_at && (
-                                    <div className="flex items-center justify-between">
-                                        <span className="text-sm text-muted-foreground">
-                                            {__('Approved At')}
-                                        </span>
-                                        <span className="text-sm font-medium">
-                                            {new Date(
-                                                p.approved_at,
-                                            ).toLocaleDateString(intlLocale())}
-                                        </span>
-                                    </div>
-                                )}
-                            </CardContent>
-                        </Card>
-
-                        <Card>
-                            <CardHeader>
-                                <CardTitle className="text-lg">
-                                    {__('Approval History')}
-                                </CardTitle>
-                            </CardHeader>
-                            <CardContent>
-                                {p.equipment_procurement_approvals &&
-                                p.equipment_procurement_approvals.length > 0 ? (
-                                    <div className="space-y-4">
-                                        {p.equipment_procurement_approvals.map(
-                                            (approval) => (
-                                                <div
-                                                    key={approval.id}
-                                                    className="flex gap-3 border-l-2 pb-4 pl-4 last:pb-0"
-                                                >
-                                                    <div className="space-y-1">
-                                                        <div className="flex items-center gap-2">
-                                                            <span className="text-sm font-bold capitalize">
-                                                                {statusLabels[
-                                                                    approval
-                                                                        .status
-                                                                ] ??
-                                                                    approval.status}
-                                                            </span>
-                                                            <span className="text-xs text-muted-foreground">
-                                                                {__(
-                                                                    'by :name',
-                                                                    {
-                                                                        name:
-                                                                            approval
-                                                                                .approver
-                                                                                ?.name ??
-                                                                            '',
-                                                                    },
-                                                                )}
-                                                            </span>
-                                                        </div>
-                                                        {approval.notes && (
-                                                            <p className="text-xs text-muted-foreground">
-                                                                {approval.notes}
-                                                            </p>
-                                                        )}
-                                                        <div className="text-[10px] text-muted-foreground">
-                                                            {approval.approved_at
-                                                                ? new Date(
-                                                                      approval.approved_at,
-                                                                  ).toLocaleString(
-                                                                      intlLocale(),
-                                                                  )
-                                                                : __('Pending')}
-                                                        </div>
-                                                    </div>
-                                                </div>
-                                            ),
+                                    </dt>
+                                    <dd className="text-right text-foreground">
+                                        {procurement.requester?.name ?? '—'}
+                                        {procurement.requester?.emp_number && (
+                                            <span className="block font-mono text-xs text-muted-foreground">
+                                                {
+                                                    procurement.requester
+                                                        .emp_number
+                                                }
+                                            </span>
                                         )}
+                                    </dd>
+                                </div>
+                                <div className="flex justify-between gap-4">
+                                    <dt className="text-muted-foreground">
+                                        {__('Request Date')}
+                                    </dt>
+                                    <dd className="text-foreground tabular-nums">
+                                        {formatAttendanceDate(
+                                            procurement.request_date,
+                                        )}
+                                    </dd>
+                                </div>
+                                {procurement.approver && (
+                                    <div className="flex justify-between gap-4">
+                                        <dt className="text-muted-foreground">
+                                            {__('Approved By')}
+                                        </dt>
+                                        <dd className="text-right text-foreground">
+                                            {procurement.approver.name}
+                                        </dd>
                                     </div>
-                                ) : (
-                                    <p className="py-4 text-center text-sm text-muted-foreground">
-                                        {__('No approval records yet.')}
-                                    </p>
                                 )}
-                            </CardContent>
-                        </Card>
+                                {procurement.approved_at && (
+                                    <div className="flex justify-between gap-4">
+                                        <dt className="text-muted-foreground">
+                                            {__('Approved At')}
+                                        </dt>
+                                        <dd className="text-foreground tabular-nums">
+                                            {formatDateTime(
+                                                procurement.approved_at,
+                                            )}
+                                        </dd>
+                                    </div>
+                                )}
+                            </dl>
+                        </SectionCard>
+
+                        <SectionCard
+                            title={__('Approval History')}
+                            icon={<History className="size-4" />}
+                            flush
+                        >
+                            <DecisionHistory
+                                decisions={decisions.map((approval) => ({
+                                    id: approval.id,
+                                    status:
+                                        approval.status === 'approved'
+                                            ? 'approved'
+                                            : 'rejected',
+                                    notes: approval.notes,
+                                    at: approval.approved_at,
+                                    approver: approval.approver ?? null,
+                                }))}
+                                emptyText={
+                                    procurement.status === 'draft'
+                                        ? __(
+                                              'This is still a draft and has not been submitted.',
+                                          )
+                                        : __('No decision has been made yet.')
+                                }
+                            />
+                        </SectionCard>
                     </div>
                 </div>
             </div>
+
+            {editable && (
+                <ProcurementFormModal
+                    key={formKey}
+                    open={formOpen}
+                    onOpenChange={setFormOpen}
+                    procurement={procurement}
+                    modelOptions={modelOptions}
+                />
+            )}
+
+            <ApprovalDecisionDialog
+                key={`decision-${decisionKey}`}
+                decision={decision}
+                onOpenChange={(open) => !open && setDecision(null)}
+                url={
+                    decision === 'reject'
+                        ? EquipmentProcurementController.reject.url(
+                              procurement.id,
+                          )
+                        : EquipmentProcurementController.approve.url(
+                              procurement.id,
+                          )
+                }
+                description={
+                    decision === 'reject'
+                        ? __(
+                              'Reject procurement :number? The requester will see your reason.',
+                              { number: procurement.procurement_number },
+                          )
+                        : __(
+                              'Approve procurement :number so its equipment can be bought and received.',
+                              { number: procurement.procurement_number },
+                          )
+                }
+            />
+
+            <CancelProcurementDialog
+                open={cancelOpen}
+                number={procurement.procurement_number}
+                processing={isCancelling}
+                onClose={() => setCancelOpen(false)}
+                onConfirm={cancelProcurement}
+            />
+
+            <ConfirmDeleteDialog
+                open={deleteOpen}
+                title={__('Delete Procurement')}
+                description={__(
+                    'Delete procurement :number and its item lines? This cannot be undone.',
+                    { number: procurement.procurement_number },
+                )}
+                processing={isDeleting}
+                onCancel={() => setDeleteOpen(false)}
+                onConfirm={destroyProcurement}
+            />
         </>
     );
 }
 
 EquipmentProcurementShow.layout = {
     breadcrumbs: [
-        { title: __('Equipment'), href: '#' },
-        {
-            title: __('Procurements'),
-            href: route('equipment-procurements.index'),
-        },
-        { title: __('Details'), href: '#' },
+        { title: __('Equipment Procurements'), href: procurementsIndex() },
+        { title: __('Detail'), href: '' },
     ],
 };

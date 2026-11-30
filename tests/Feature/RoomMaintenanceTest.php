@@ -32,6 +32,7 @@ test('user can submit room maintenance request', function () {
     ];
 
     $this->actingAs($this->user)
+        ->from(route('room-maintenance-requests.index'))
         ->post(route('room-maintenance-requests.store'), $data)
         ->assertRedirect(route('room-maintenance-requests.index'));
 
@@ -175,6 +176,7 @@ test('user can submit room maintenance request with photo upload', function () {
     ];
 
     $this->actingAs($this->user)
+        ->from(route('room-maintenance-requests.index'))
         ->post(route('room-maintenance-requests.store'), $data)
         ->assertRedirect(route('room-maintenance-requests.index'));
 
@@ -266,4 +268,75 @@ test('user with room.approval permission can add logs', function () {
         'id' => $request->id,
         'status' => 'in_progress',
     ]);
+});
+
+test('only newly reported requests can be accepted or rejected', function () {
+    $this->user->givePermissionTo('maintenance.manage');
+    $request = RoomMaintenanceRequest::factory()->create(['status' => 'verified']);
+
+    $this->actingAs($this->user)
+        ->post(route('room-maintenance-requests.respond', $request->id), ['status' => 'rejected']);
+
+    expect($request->refresh()->status)->toBe('verified');
+});
+
+test('the detail page tells each user what they may do next', function () {
+    $this->user->givePermissionTo(['maintenance.view', 'maintenance.manage']);
+    $reporter = User::factory()->create();
+    Employee::factory()->create(['id' => $reporter->id]);
+    $request = RoomMaintenanceRequest::factory()->create([
+        'reported_by_id' => $reporter->id,
+        'status' => 'resolved',
+    ]);
+
+    $this->actingAs($this->user)
+        ->get(route('room-maintenance-requests.show', $request))
+        ->assertInertia(fn ($page) => $page
+            ->component('room-maintenance-requests/show')
+            ->where('can.respond', false)
+            ->where('can.verify', false)
+            ->where('can.delete', true));
+
+    $this->actingAs($reporter)
+        ->get(route('room-maintenance-requests.show', $request))
+        ->assertInertia(fn ($page) => $page
+            ->where('can.verify', true)
+            ->where('can.delete', false));
+});
+
+test('deleting a request removes its uploaded photo', function () {
+    Storage::fake('public');
+    $room = Room::factory()->create();
+
+    $this->actingAs($this->user)
+        ->from(route('room-maintenance-requests.index'))
+        ->post(route('room-maintenance-requests.store'), [
+            'room_id' => $room->id,
+            'issue_description' => 'Broken window',
+            'photo' => UploadedFile::fake()->image('window.jpg'),
+        ]);
+
+    $request = RoomMaintenanceRequest::firstWhere('room_id', $room->id);
+    $path = $request->roomMaintenanceRequestFiles()->first()->file;
+    Storage::disk('public')->assertExists($path);
+
+    $this->actingAs($this->user)
+        ->delete(route('room-maintenance-requests.destroy', $request))
+        ->assertRedirect(route('room-maintenance-requests.index'));
+
+    $this->assertModelMissing($request);
+    Storage::disk('public')->assertMissing($path);
+});
+
+test('reporters see only their own requests with the summary', function () {
+    $room = Room::factory()->create();
+    RoomMaintenanceRequest::factory()->create(['reported_by_id' => $this->user->id, 'room_id' => $room->id, 'status' => 'reported']);
+    RoomMaintenanceRequest::factory()->create(['room_id' => $room->id, 'status' => 'reported']);
+
+    $this->actingAs($this->user)
+        ->get(route('room-maintenance-requests.index'))
+        ->assertInertia(fn ($page) => $page
+            ->has('requests.data', 1)
+            ->where('summary.reported', 1)
+            ->where('canSeeAll', false));
 });

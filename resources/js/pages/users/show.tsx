@@ -1,23 +1,56 @@
-import { Head, Link } from '@inertiajs/react';
-import { ArrowLeft } from 'lucide-react';
-import { Badge } from '@/components/ui/badge';
+import { Head, Link, router, usePage } from '@inertiajs/react';
+import {
+    ArrowLeft,
+    CalendarDays,
+    Fingerprint,
+    Mail,
+    MoreHorizontal,
+    Pencil,
+    ShieldCheck,
+    Trash2,
+    UserCheck,
+    UserMinus,
+    UserRound,
+} from 'lucide-react';
+import { useState } from 'react';
+import { toast } from 'sonner';
+import UserController from '@/actions/App/Http/Controllers/Acl/UserController';
+import {
+    EmptyState,
+    Metric,
+    SectionCard,
+    StatusPill,
+} from '@/components/management-ui';
 import { Button } from '@/components/ui/button';
+import {
+    Dialog,
+    DialogContent,
+    DialogDescription,
+    DialogFooter,
+    DialogHeader,
+    DialogTitle,
+} from '@/components/ui/dialog';
+import {
+    DropdownMenu,
+    DropdownMenuContent,
+    DropdownMenuItem,
+    DropdownMenuSeparator,
+    DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu';
 import { __, intlLocale } from '@/lib/i18n';
+import { UserFormModal } from '@/pages/users/components/user-form-modal';
+import type {
+    UserRole,
+    UserWithRoles,
+} from '@/pages/users/components/user-form-modal';
+import { initials } from '@/pages/users/components/user-utils';
 import { index as usersIndex } from '@/routes/users';
-import type { Auth, User } from '@/types';
-
-type Role = {
-    id: number;
-    name: string;
-};
-
-type UserWithRoles = User & {
-    roles: Role[];
-};
+import type { Auth } from '@/types';
 
 type PageProps = {
     auth: Auth;
     user: UserWithRoles;
+    roles: UserRole[];
 };
 
 const dateFormatter = new Intl.DateTimeFormat(intlLocale(), {
@@ -25,131 +58,300 @@ const dateFormatter = new Intl.DateTimeFormat(intlLocale(), {
     timeStyle: 'short',
 });
 
-export default function UserShow({ user }: PageProps) {
+const shortDateFormatter = new Intl.DateTimeFormat(intlLocale(), {
+    dateStyle: 'medium',
+});
+
+export default function UserShow({ user, roles }: PageProps) {
+    const { auth } = usePage<PageProps>().props;
+    const mayManage = auth.permissions.includes('account.manage');
+
+    const [isEditing, setIsEditing] = useState(false);
+    const [editKey, setEditKey] = useState(0);
+    const [isDeleting, setIsDeleting] = useState(false);
+
+    function openEdit(): void {
+        setEditKey((key) => key + 1);
+        setIsEditing(true);
+    }
+
+    function toggleStatus(): void {
+        router.patch(
+            UserController.toggleStatus.url(user.id),
+            {},
+            {
+                preserveScroll: true,
+                onSuccess: () =>
+                    toast.success(
+                        user.is_active
+                            ? __('User deactivated.')
+                            : __('User activated.'),
+                    ),
+            },
+        );
+    }
+
+    function destroyUser(): void {
+        router.delete(UserController.destroy.url(user.id), {
+            onSuccess: () => toast.success(__('User deleted successfully.')),
+        });
+    }
+
     return (
         <>
             <Head title={__('User: :name', { name: user.name })} />
 
-            <div className="container mx-auto space-y-6 px-4 py-8">
-                <div className="flex items-center gap-3 border-b pb-5 dark:border-zinc-800">
-                    <Link href={usersIndex()}>
-                        <Button
-                            variant="ghost"
-                            size="icon"
-                            className="cursor-pointer"
-                        >
-                            <ArrowLeft className="h-4 w-4" />
-                        </Button>
-                    </Link>
-                    <div className="min-w-0 flex-1">
-                        <div className="flex flex-wrap items-center gap-2">
-                            <h1 className="text-3xl font-bold tracking-tight text-zinc-900 dark:text-zinc-50">
-                                {user.name}
-                            </h1>
-                            <Badge
-                                variant={
-                                    user.is_active ? 'default' : 'secondary'
-                                }
-                                className="rounded-full px-3 py-1 uppercase"
-                            >
-                                {user.is_active ? __('Active') : __('Inactive')}
-                            </Badge>
-                        </div>
-                        <p className="mt-1 text-sm text-muted-foreground">
-                            {__(
-                                'User details, role assignments, and account status.',
-                            )}
-                        </p>
-                    </div>
-                </div>
+            <div className="container mx-auto max-w-7xl space-y-6 px-4 py-8">
+                <Link
+                    href={usersIndex()}
+                    className="inline-flex items-center gap-2 text-sm text-muted-foreground transition-colors hover:text-foreground"
+                >
+                    <ArrowLeft className="size-4" /> {__('Back to Users')}
+                </Link>
 
-                <div className="grid grid-cols-1 gap-6 lg:grid-cols-4">
-                    <div className="space-y-6 lg:col-span-1">
-                        <div className="space-y-4 rounded-2xl border bg-white p-6 shadow-xs dark:border-zinc-800 dark:bg-zinc-900">
-                            <h3 className="border-b pb-3 text-lg font-bold text-zinc-900 dark:border-zinc-800 dark:text-zinc-50">
-                                {__('General Information')}
-                            </h3>
-                            <div className="mt-4 grid gap-4">
-                                <div className="grid grid-cols-3 border-b pb-2">
-                                    <span className="text-sm font-medium text-muted-foreground">
-                                        ID
-                                    </span>
-                                    <span
-                                        className="col-span-2 truncate font-mono text-sm"
-                                        title={user.id}
-                                    >
-                                        {user.id}
-                                    </span>
-                                </div>
-                                <div className="grid grid-cols-3 border-b pb-2">
-                                    <span className="text-sm font-medium text-muted-foreground">
-                                        {__('Name')}
-                                    </span>
-                                    <span className="col-span-2 text-sm text-zinc-900 dark:text-zinc-50">
+                {/* Hero */}
+                <section className="overflow-hidden rounded-lg border border-t-4 border-t-primary bg-card shadow-xs">
+                    <div className="flex flex-col gap-6 p-6 lg:flex-row lg:items-start lg:justify-between">
+                        <div className="flex min-w-0 items-start gap-4">
+                            <span className="flex size-12 shrink-0 items-center justify-center rounded-md bg-primary text-base font-semibold text-primary-foreground">
+                                {initials(user.name)}
+                            </span>
+                            <div className="min-w-0 space-y-1.5">
+                                <div className="flex flex-wrap items-center gap-2">
+                                    <h1 className="text-2xl font-semibold tracking-tight text-foreground">
                                         {user.name}
-                                    </span>
+                                    </h1>
+                                    <StatusPill active={user.is_active} />
                                 </div>
-                                <div className="grid grid-cols-3 border-b pb-2">
-                                    <span className="text-sm font-medium text-muted-foreground">
-                                        {__('Email')}
-                                    </span>
-                                    <span className="col-span-2 text-sm text-zinc-900 dark:text-zinc-50">
-                                        {user.email}
-                                    </span>
-                                </div>
-                                <div className="grid grid-cols-3 border-b pb-2">
-                                    <span className="text-sm font-medium text-muted-foreground">
-                                        {__('Joined')}
-                                    </span>
-                                    <span className="col-span-2 text-sm text-zinc-900 dark:text-zinc-50">
-                                        {dateFormatter.format(
-                                            new Date(user.created_at),
-                                        )}
-                                    </span>
-                                </div>
+                                <p className="flex items-center gap-2 text-sm text-muted-foreground">
+                                    <Mail className="size-4" />
+                                    {user.email}
+                                </p>
                             </div>
                         </div>
+
+                        {mayManage && (
+                            <div className="flex shrink-0 items-center gap-2">
+                                <Button
+                                    onClick={openEdit}
+                                    className="cursor-pointer gap-2"
+                                >
+                                    <Pencil className="size-4" />
+                                    {__('Edit')}
+                                </Button>
+                                <DropdownMenu>
+                                    <DropdownMenuTrigger asChild>
+                                        <Button
+                                            variant="outline"
+                                            size="icon"
+                                            aria-label={__('More actions')}
+                                            className="cursor-pointer"
+                                        >
+                                            <MoreHorizontal className="size-4" />
+                                        </Button>
+                                    </DropdownMenuTrigger>
+                                    <DropdownMenuContent
+                                        align="end"
+                                        className="w-48"
+                                    >
+                                        <DropdownMenuItem
+                                            onSelect={toggleStatus}
+                                            className="cursor-pointer"
+                                        >
+                                            {user.is_active ? (
+                                                <UserMinus className="size-4" />
+                                            ) : (
+                                                <UserCheck className="size-4" />
+                                            )}
+                                            {user.is_active
+                                                ? __('Deactivate')
+                                                : __('Activate')}
+                                        </DropdownMenuItem>
+                                        <DropdownMenuSeparator />
+                                        <DropdownMenuItem
+                                            onSelect={() => setIsDeleting(true)}
+                                            className="cursor-pointer text-destructive focus:text-destructive"
+                                        >
+                                            <Trash2 className="size-4" />
+                                            {__('Delete User')}
+                                        </DropdownMenuItem>
+                                    </DropdownMenuContent>
+                                </DropdownMenu>
+                            </div>
+                        )}
                     </div>
 
-                    <div className="space-y-6 lg:col-span-3">
-                        <div className="rounded-2xl border bg-white p-6 shadow-xs dark:border-zinc-800 dark:bg-zinc-900">
-                            <h3 className="border-b pb-3 text-lg font-bold text-zinc-900 dark:border-zinc-800 dark:text-zinc-50">
-                                {__('Roles & Access')}
-                            </h3>
-                            <div className="mt-4 flex flex-wrap gap-2">
-                                {user.roles.length > 0 ? (
-                                    user.roles.map((role) => (
-                                        <Badge
+                    <div className="grid grid-cols-2 gap-px border-t bg-border lg:grid-cols-4">
+                        <Metric label={__('Roles')} value={user.roles.length} />
+                        <Metric
+                            label={__('Status')}
+                            value={
+                                <span className="text-base">
+                                    {user.is_active
+                                        ? __('Active')
+                                        : __('Inactive')}
+                                </span>
+                            }
+                        />
+                        <Metric
+                            label={__('Email Verified')}
+                            value={
+                                <span className="text-base">
+                                    {user.email_verified_at
+                                        ? shortDateFormatter.format(
+                                              new Date(user.email_verified_at),
+                                          )
+                                        : __('No')}
+                                </span>
+                            }
+                        />
+                        <Metric
+                            label={__('Joined')}
+                            value={
+                                <span className="text-base">
+                                    {shortDateFormatter.format(
+                                        new Date(user.created_at),
+                                    )}
+                                </span>
+                            }
+                        />
+                    </div>
+                </section>
+
+                <div className="grid gap-6 lg:grid-cols-12">
+                    <div className="lg:col-span-8">
+                        <SectionCard
+                            title={__('Roles & Access')}
+                            icon={<ShieldCheck className="size-4" />}
+                            flush
+                        >
+                            {user.roles.length === 0 ? (
+                                <EmptyState
+                                    icon={<ShieldCheck className="size-6" />}
+                                    title={__('No roles assigned.')}
+                                    description={__(
+                                        'Assign roles from Edit to grant access to modules.',
+                                    )}
+                                />
+                            ) : (
+                                <ul className="divide-y">
+                                    {user.roles.map((role) => (
+                                        <li
                                             key={role.id}
-                                            variant="secondary"
-                                            className="text-sm"
+                                            className="flex items-center gap-3 px-6 py-3.5"
                                         >
-                                            {role.name}
-                                        </Badge>
-                                    ))
-                                ) : (
-                                    <span className="text-sm text-muted-foreground">
-                                        {__('No roles assigned.')}
-                                    </span>
-                                )}
-                            </div>
-                        </div>
+                                            <span className="flex size-8 shrink-0 items-center justify-center rounded-md border border-primary/20 bg-primary/10 text-primary">
+                                                <ShieldCheck className="size-4" />
+                                            </span>
+                                            <span className="text-sm font-medium text-foreground">
+                                                {role.name}
+                                            </span>
+                                        </li>
+                                    ))}
+                                </ul>
+                            )}
+                        </SectionCard>
+                    </div>
+
+                    <div className="lg:col-span-4">
+                        <SectionCard
+                            title={__('General Information')}
+                            icon={<UserRound className="size-4" />}
+                        >
+                            <dl className="space-y-4 text-sm">
+                                <div className="flex items-start gap-3">
+                                    <Fingerprint className="mt-0.5 size-4 text-muted-foreground" />
+                                    <div className="min-w-0">
+                                        <dt className="text-xs text-muted-foreground">
+                                            ID
+                                        </dt>
+                                        <dd
+                                            className="truncate font-mono text-xs text-foreground"
+                                            title={user.id}
+                                        >
+                                            {user.id}
+                                        </dd>
+                                    </div>
+                                </div>
+                                <div className="flex items-start gap-3">
+                                    <Mail className="mt-0.5 size-4 text-muted-foreground" />
+                                    <div className="min-w-0">
+                                        <dt className="text-xs text-muted-foreground">
+                                            {__('Email')}
+                                        </dt>
+                                        <dd className="truncate font-medium text-foreground">
+                                            {user.email}
+                                        </dd>
+                                    </div>
+                                </div>
+                                <div className="flex items-start gap-3">
+                                    <CalendarDays className="mt-0.5 size-4 text-muted-foreground" />
+                                    <div>
+                                        <dt className="text-xs text-muted-foreground">
+                                            {__('Joined')}
+                                        </dt>
+                                        <dd className="font-medium text-foreground">
+                                            {dateFormatter.format(
+                                                new Date(user.created_at),
+                                            )}
+                                        </dd>
+                                    </div>
+                                </div>
+                            </dl>
+                        </SectionCard>
                     </div>
                 </div>
             </div>
+
+            {mayManage && (
+                <UserFormModal
+                    key={editKey}
+                    open={isEditing}
+                    onOpenChange={setIsEditing}
+                    user={user}
+                    roles={roles}
+                />
+            )}
+
+            <Dialog open={isDeleting} onOpenChange={setIsDeleting}>
+                <DialogContent className="sm:max-w-md">
+                    <DialogHeader>
+                        <DialogTitle>{__('Delete User')}</DialogTitle>
+                        <DialogDescription>
+                            {__(
+                                'Are you sure you want to delete :name? This action cannot be undone.',
+                                { name: user.name },
+                            )}
+                        </DialogDescription>
+                    </DialogHeader>
+                    <DialogFooter>
+                        <Button
+                            type="button"
+                            variant="outline"
+                            onClick={() => setIsDeleting(false)}
+                            className="cursor-pointer"
+                        >
+                            {__('Cancel')}
+                        </Button>
+                        <Button
+                            type="button"
+                            variant="destructive"
+                            onClick={destroyUser}
+                            className="cursor-pointer"
+                        >
+                            {__('Delete')}
+                        </Button>
+                    </DialogFooter>
+                </DialogContent>
+            </Dialog>
         </>
     );
 }
 
 UserShow.layout = {
     breadcrumbs: [
-        {
-            title: __('Users'),
-            href: usersIndex(),
-        },
-        {
-            title: __('Detail'),
-            href: '',
-        },
+        { title: __('System'), href: '#' },
+        { title: __('Users'), href: usersIndex() },
+        { title: __('Detail'), href: '' },
     ],
 };

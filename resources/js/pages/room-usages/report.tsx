@@ -1,24 +1,25 @@
-import { Head, Link, router } from '@inertiajs/react';
+import { Head, Link, router, usePage } from '@inertiajs/react';
 import {
     ArrowLeft,
-    Calendar as CalendarIcon,
+    Building2,
+    CalendarDays,
     ChevronLeft,
     ChevronRight,
-    Info,
-    MapPin,
+    Clock,
+    ExternalLink,
+    User,
     Users,
 } from 'lucide-react';
 import { useState } from 'react';
-import Heading from '@/components/heading';
+import { PageHeader, SectionCard } from '@/components/management-ui';
 import { Button } from '@/components/ui/button';
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import {
     Dialog,
     DialogContent,
+    DialogDescription,
     DialogHeader,
     DialogTitle,
 } from '@/components/ui/dialog';
-import { Label } from '@/components/ui/label';
 import {
     Select,
     SelectContent,
@@ -27,396 +28,336 @@ import {
     SelectValue,
 } from '@/components/ui/select';
 import { __, intlLocale } from '@/lib/i18n';
+import { cn } from '@/lib/utils';
+import { can } from '@/pages/employees/components/employee-utils';
 import {
     index as roomUsagesIndex,
     report as roomUsagesReport,
+    show as roomUsageShow,
 } from '@/routes/room-usages';
-
-type Room = { id: string; name: string; code: string; capacity: number };
-
-type RoomUsage = {
-    id: string;
-    room_id: string;
-    user_id: string;
-    start_time: string;
-    end_time: string;
-    purpose: string;
-    status: string;
-    user: { name: string };
-};
+import type { Auth, BookableRoom, RoomBooking } from '@/types';
+import {
+    BookingStatusBadge,
+    formatBookingDay,
+    formatBookingTime,
+} from './components/booking-utils';
 
 type PageProps = {
-    rooms: Room[];
-    selectedRoomId: string;
-    usages: RoomUsage[];
+    auth: Auth;
+    rooms: BookableRoom[];
+    selectedRoomId: string | null;
+    usages: RoomBooking[];
 };
 
-const monthNames = [
-    __('January'),
-    __('February'),
-    __('March'),
-    __('April'),
-    __('May'),
-    __('June'),
-    __('July'),
-    __('August'),
-    __('September'),
-    __('October'),
-    __('November'),
-    __('December'),
-];
+const monthFormatter = new Intl.DateTimeFormat(intlLocale(), {
+    month: 'long',
+    year: 'numeric',
+});
+const weekdayFormatter = new Intl.DateTimeFormat(intlLocale(), {
+    weekday: 'short',
+});
+const timeFormatter = new Intl.DateTimeFormat(intlLocale(), {
+    hour: '2-digit',
+    minute: '2-digit',
+});
 
-const dayNames = [
-    __('Sun'),
-    __('Mon'),
-    __('Tue'),
-    __('Wed'),
-    __('Thu'),
-    __('Fri'),
-    __('Sat'),
-];
+/** Sunday-first short weekday names in the current locale. */
+const weekdays = Array.from({ length: 7 }, (_, index) =>
+    weekdayFormatter.format(new Date(2024, 0, 7 + index)),
+);
 
+function startOfDay(date: Date): number {
+    return new Date(
+        date.getFullYear(),
+        date.getMonth(),
+        date.getDate(),
+    ).getTime();
+}
+
+/** Approved bookings of one public room, laid out on a monthly calendar. */
 export default function RoomUsageReport({
     rooms,
     selectedRoomId,
     usages,
 }: PageProps) {
-    const [currentDate, setCurrentDate] = useState(new Date());
-    const [selectedUsage, setSelectedUsage] = useState<RoomUsage | null>(null);
+    const { auth } = usePage<PageProps>().props;
+    const [currentDate, setCurrentDate] = useState(() => new Date());
+    const [selected, setSelected] = useState<RoomBooking | null>(null);
 
     const year = currentDate.getFullYear();
     const month = currentDate.getMonth();
+    const selectedRoom = rooms.find((room) => room.id === selectedRoomId);
+    const today = startOfDay(new Date());
 
-    const selectedRoom = rooms.find((r) => r.id === selectedRoomId);
-
-    const handleRoomChange = (roomId: string) => {
-        router.get(
-            roomUsagesReport.url({
-                query: { room_id: roomId },
-            }),
-            {},
-            { preserveState: true },
-        );
-    };
-
-    const nextMonth = () => {
-        setCurrentDate(new Date(year, month + 1, 1));
-    };
-
-    const prevMonth = () => {
-        setCurrentDate(new Date(year, month - 1, 1));
-    };
-
-    // Calendar generation
     const firstDayIndex = new Date(year, month, 1).getDay();
-    const totalDays = new Date(year, month + 1, 0).getDate();
-    const prevTotalDays = new Date(year, month, 0).getDate();
+    const cells = Array.from({ length: 42 }, (_, index) => {
+        const date = new Date(year, month, index - firstDayIndex + 1);
 
-    const calendarCells: { date: Date; isCurrentMonth: boolean }[] = [];
+        return { date, isCurrentMonth: date.getMonth() === month };
+    });
 
-    // Prev month padding
-    for (let i = firstDayIndex - 1; i >= 0; i--) {
-        calendarCells.push({
-            date: new Date(year, month - 1, prevTotalDays - i),
-            isCurrentMonth: false,
-        });
+    function usagesOn(date: Date): RoomBooking[] {
+        const day = startOfDay(date);
+
+        return usages
+            .filter(
+                (usage) =>
+                    day >= startOfDay(new Date(usage.start_time)) &&
+                    day <= startOfDay(new Date(usage.end_time)),
+            )
+            .sort((a, b) => a.start_time.localeCompare(b.start_time));
     }
 
-    // Current month days
-    for (let i = 1; i <= totalDays; i++) {
-        calendarCells.push({
-            date: new Date(year, month, i),
-            isCurrentMonth: true,
-        });
-    }
+    const bookingsThisMonth = usages.filter((usage) => {
+        const start = new Date(usage.start_time);
 
-    // Next month padding to fill grid
-    const remainingCells = 42 - calendarCells.length;
-
-    for (let i = 1; i <= remainingCells; i++) {
-        calendarCells.push({
-            date: new Date(year, month + 1, i),
-            isCurrentMonth: false,
-        });
-    }
-
-    const isSameDay = (d1: Date, d2: Date) => {
-        return (
-            d1.getFullYear() === d2.getFullYear() &&
-            d1.getMonth() === d2.getMonth() &&
-            d1.getDate() === d2.getDate()
-        );
-    };
-
-    const getUsagesForDate = (date: Date) => {
-        return usages.filter((usage) => {
-            const start = new Date(usage.start_time);
-            const end = new Date(usage.end_time);
-
-            // Set times to midnight to only compare dates
-            const startMidnight = new Date(
-                start.getFullYear(),
-                start.getMonth(),
-                start.getDate(),
-            );
-            const endMidnight = new Date(
-                end.getFullYear(),
-                end.getMonth(),
-                end.getDate(),
-            );
-            const currentMidnight = new Date(
-                date.getFullYear(),
-                date.getMonth(),
-                date.getDate(),
-            );
-
-            return (
-                currentMidnight >= startMidnight &&
-                currentMidnight <= endMidnight
-            );
-        });
-    };
-
-    const formatTime = (timeStr: string) => {
-        return new Date(timeStr).toLocaleTimeString(intlLocale(), {
-            hour: '2-digit',
-            minute: '2-digit',
-        });
-    };
+        return start.getFullYear() === year && start.getMonth() === month;
+    }).length;
 
     return (
         <>
             <Head title={__('Room Usage Report')} />
-            <div className="flex h-full flex-1 flex-col gap-6 p-4">
-                <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-                    <div className="flex items-center gap-4">
-                        <Button asChild variant="ghost" size="icon">
-                            <Link href={roomUsagesIndex()}>
-                                <ArrowLeft />
-                            </Link>
-                        </Button>
-                        <Heading
-                            title={__('Room Usage Report')}
-                            description={__(
-                                'Monthly calendar view of public room reservations',
-                            )}
-                        />
+
+            <div className="container mx-auto max-w-7xl space-y-6 px-4 py-8">
+                <PageHeader
+                    title={__('Room Usage Report')}
+                    description={__(
+                        'Monthly calendar view of public room reservations',
+                    )}
+                    icon={<CalendarDays />}
+                    actions={
+                        <Select
+                            value={selectedRoomId ?? undefined}
+                            onValueChange={(roomId) =>
+                                router.get(
+                                    roomUsagesReport.url({
+                                        query: { room_id: roomId },
+                                    }),
+                                    {},
+                                    { preserveState: true },
+                                )
+                            }
+                        >
+                            <SelectTrigger
+                                className="w-64 bg-background"
+                                aria-label={__('Room')}
+                            >
+                                <SelectValue
+                                    placeholder={__('Choose a room')}
+                                />
+                            </SelectTrigger>
+                            <SelectContent>
+                                {rooms.map((room) => (
+                                    <SelectItem key={room.id} value={room.id}>
+                                        {room.name}
+                                        <span className="ml-1 font-mono text-xs text-muted-foreground">
+                                            {room.code}
+                                        </span>
+                                    </SelectItem>
+                                ))}
+                            </SelectContent>
+                        </Select>
+                    }
+                >
+                    <Link
+                        href={roomUsagesIndex()}
+                        className="mb-3 inline-flex items-center gap-2 text-sm text-muted-foreground transition-colors hover:text-foreground"
+                    >
+                        <ArrowLeft className="size-4" />
+                        {__('Back to Room Usages')}
+                    </Link>
+                </PageHeader>
+
+                {selectedRoom && (
+                    <div className="flex flex-wrap items-center gap-x-6 gap-y-1 text-sm text-muted-foreground">
+                        <span className="font-medium text-foreground">
+                            {selectedRoom.name}
+                        </span>
+                        {selectedRoom.building && (
+                            <span className="inline-flex items-center gap-1.5">
+                                <Building2 className="size-3.5" />
+                                {selectedRoom.building.name}
+                            </span>
+                        )}
+                        <span className="inline-flex items-center gap-1.5">
+                            <Users className="size-3.5" />
+                            {__(':count people', {
+                                count: selectedRoom.capacity,
+                            })}
+                        </span>
+                        <span className="inline-flex items-center gap-1.5">
+                            <CalendarDays className="size-3.5" />
+                            {__(':count bookings this month', {
+                                count: bookingsThisMonth,
+                            })}
+                        </span>
                     </div>
-                </div>
+                )}
 
-                <div className="grid gap-6 md:grid-cols-4">
-                    <Card className="md:col-span-1">
-                        <CardHeader>
-                            <CardTitle className="flex items-center gap-2 text-sm font-semibold">
-                                <MapPin className="size-4 text-primary" />{' '}
-                                {__('Select Room')}
-                            </CardTitle>
-                        </CardHeader>
-                        <CardContent className="space-y-4">
-                            <div className="grid gap-2">
-                                <Label htmlFor="room_select">
-                                    {__('Room')}
-                                </Label>
-                                <Select
-                                    value={selectedRoomId}
-                                    onValueChange={handleRoomChange}
-                                >
-                                    <SelectTrigger id="room_select">
-                                        <SelectValue
-                                            placeholder={__('Choose a room')}
-                                        />
-                                    </SelectTrigger>
-                                    <SelectContent>
-                                        {rooms.map((room) => (
-                                            <SelectItem
-                                                key={room.id}
-                                                value={room.id}
-                                            >
-                                                {room.name} ({room.code})
-                                            </SelectItem>
-                                        ))}
-                                    </SelectContent>
-                                </Select>
-                            </div>
-
-                            {selectedRoom && (
-                                <div className="space-y-2 rounded-lg bg-muted/30 p-3 text-xs">
-                                    <div className="flex justify-between">
-                                        <span className="text-muted-foreground">
-                                            {__('Code:')}
-                                        </span>
-                                        <span className="font-mono font-bold">
-                                            {selectedRoom.code}
-                                        </span>
-                                    </div>
-                                    <div className="flex justify-between">
-                                        <span className="text-muted-foreground">
-                                            {__('Capacity:')}
-                                        </span>
-                                        <span className="flex items-center gap-1 font-bold">
-                                            <Users className="size-3 text-muted-foreground" />
-                                            {__(':count people', {
-                                                count: selectedRoom.capacity,
-                                            })}
-                                        </span>
-                                    </div>
-                                </div>
-                            )}
-                        </CardContent>
-                    </Card>
-
-                    <Card className="md:col-span-3">
-                        <CardHeader className="flex flex-row items-center justify-between pb-4">
-                            <CardTitle className="flex items-center gap-2 text-lg font-bold">
-                                <CalendarIcon className="size-5 text-primary" />
-                                {monthNames[month]} {year}
-                            </CardTitle>
-                            <div className="flex items-center gap-2">
-                                <Button
-                                    variant="outline"
-                                    size="icon"
-                                    onClick={prevMonth}
-                                >
-                                    <ChevronLeft className="size-4" />
-                                </Button>
-                                <Button
-                                    variant="outline"
-                                    size="sm"
-                                    onClick={() => setCurrentDate(new Date())}
-                                >
-                                    {__('Today')}
-                                </Button>
-                                <Button
-                                    variant="outline"
-                                    size="icon"
-                                    onClick={nextMonth}
-                                >
-                                    <ChevronRight className="size-4" />
-                                </Button>
-                            </div>
-                        </CardHeader>
-                        <CardContent>
-                            <div className="grid grid-cols-7 gap-px overflow-hidden rounded-lg border bg-muted">
-                                {dayNames.map((day) => (
-                                    <div
-                                        key={day}
-                                        className="bg-background py-2 text-center text-xs font-bold text-muted-foreground"
-                                    >
+                <SectionCard
+                    title={monthFormatter.format(currentDate)}
+                    icon={<CalendarDays className="size-4" />}
+                    flush
+                    action={
+                        <div className="flex items-center gap-1">
+                            <Button
+                                variant="outline"
+                                size="icon"
+                                onClick={() =>
+                                    setCurrentDate(new Date(year, month - 1, 1))
+                                }
+                                aria-label={__('Previous month')}
+                                className="size-8 cursor-pointer"
+                            >
+                                <ChevronLeft className="size-4" />
+                            </Button>
+                            <Button
+                                variant="outline"
+                                size="sm"
+                                onClick={() => setCurrentDate(new Date())}
+                                className="cursor-pointer"
+                            >
+                                {__('Today')}
+                            </Button>
+                            <Button
+                                variant="outline"
+                                size="icon"
+                                onClick={() =>
+                                    setCurrentDate(new Date(year, month + 1, 1))
+                                }
+                                aria-label={__('Next month')}
+                                className="size-8 cursor-pointer"
+                            >
+                                <ChevronRight className="size-4" />
+                            </Button>
+                        </div>
+                    }
+                >
+                    {rooms.length === 0 ? (
+                        <p className="px-6 py-12 text-center text-sm text-muted-foreground">
+                            {__('There are no public rooms to report on yet.')}
+                        </p>
+                    ) : (
+                        <div className="overflow-x-auto">
+                            <div className="grid min-w-[720px] grid-cols-7 border-b bg-muted/40 text-xs font-medium tracking-wide text-muted-foreground uppercase">
+                                {weekdays.map((day) => (
+                                    <div key={day} className="px-3 py-2">
                                         {day}
                                     </div>
                                 ))}
-
-                                {calendarCells.map((cell, idx) => {
-                                    const dateUsages = getUsagesForDate(
-                                        cell.date,
-                                    );
-                                    const isToday = isSameDay(
-                                        cell.date,
-                                        new Date(),
-                                    );
+                            </div>
+                            <div className="grid min-w-[720px] grid-cols-7">
+                                {cells.map(({ date, isCurrentMonth }) => {
+                                    const dayUsages = usagesOn(date);
+                                    const isToday = startOfDay(date) === today;
 
                                     return (
                                         <div
-                                            key={idx}
-                                            className={`flex min-h-[100px] flex-col gap-1 border-t bg-background p-2 transition hover:bg-muted/10 ${
-                                                !cell.isCurrentMonth
-                                                    ? 'bg-muted/5 text-muted-foreground/40'
-                                                    : ''
-                                            }`}
+                                            key={date.toISOString()}
+                                            className={cn(
+                                                'min-h-28 space-y-1 border-r border-b p-2 [&:nth-child(7n)]:border-r-0',
+                                                !isCurrentMonth &&
+                                                    'bg-muted/30 text-muted-foreground',
+                                            )}
                                         >
-                                            <div className="flex items-center justify-between">
-                                                <span
-                                                    className={`flex size-5 items-center justify-center rounded-full text-xs font-semibold ${
-                                                        isToday
-                                                            ? 'bg-primary font-bold text-primary-foreground'
-                                                            : ''
-                                                    }`}
+                                            <span
+                                                className={cn(
+                                                    'inline-flex size-6 items-center justify-center rounded-full text-xs tabular-nums',
+                                                    isToday &&
+                                                        'bg-primary font-semibold text-primary-foreground',
+                                                )}
+                                            >
+                                                {date.getDate()}
+                                            </span>
+                                            {dayUsages.map((usage) => (
+                                                <button
+                                                    key={usage.id}
+                                                    type="button"
+                                                    onClick={() =>
+                                                        setSelected(usage)
+                                                    }
+                                                    className="block w-full cursor-pointer truncate rounded-sm bg-primary/10 px-1.5 py-0.5 text-left text-xs text-primary transition-colors hover:bg-primary/20"
+                                                    title={usage.purpose ?? ''}
                                                 >
-                                                    {cell.date.getDate()}
-                                                </span>
-                                            </div>
-                                            <div className="flex-1 space-y-1 overflow-y-auto">
-                                                {dateUsages.map((usage) => (
-                                                    <button
-                                                        key={usage.id}
-                                                        type="button"
-                                                        onClick={() =>
-                                                            setSelectedUsage(
-                                                                usage,
-                                                            )
-                                                        }
-                                                        className="w-full cursor-pointer truncate rounded border-l-2 border-primary bg-primary/10 px-1.5 py-0.5 text-left text-[10px] font-medium text-primary transition hover:bg-primary/20"
-                                                    >
-                                                        {formatTime(
-                                                            usage.start_time,
-                                                        )}{' '}
-                                                        {usage.user.name}
-                                                    </button>
-                                                ))}
-                                            </div>
+                                                    <span className="tabular-nums">
+                                                        {timeFormatter.format(
+                                                            new Date(
+                                                                usage.start_time,
+                                                            ),
+                                                        )}
+                                                    </span>{' '}
+                                                    {usage.purpose}
+                                                </button>
+                                            ))}
                                         </div>
                                     );
                                 })}
                             </div>
-                        </CardContent>
-                    </Card>
-                </div>
+                        </div>
+                    )}
+                </SectionCard>
             </div>
 
             <Dialog
-                open={selectedUsage !== null}
-                onOpenChange={(open) => !open && setSelectedUsage(null)}
+                open={selected !== null}
+                onOpenChange={(open) => !open && setSelected(null)}
             >
-                <DialogContent>
-                    <DialogHeader>
-                        <DialogTitle className="flex items-center gap-2">
-                            <Info className="size-5 text-primary" />{' '}
-                            {__('Room Reservation Details')}
-                        </DialogTitle>
-                    </DialogHeader>
-                    {selectedUsage && (
-                        <div className="mt-2 space-y-4 text-sm">
-                            <div className="grid grid-cols-[100px_1fr] gap-2">
-                                <span className="text-muted-foreground">
-                                    {__('Proposed By')}
-                                </span>
-                                <span className="font-semibold">
-                                    {selectedUsage.user.name}
-                                </span>
-
-                                <span className="text-muted-foreground">
-                                    {__('Room')}
-                                </span>
-                                <span className="font-semibold">
-                                    {selectedRoom?.name} ({selectedRoom?.code})
-                                </span>
-
-                                <span className="text-muted-foreground">
-                                    {__('Start Time')}
-                                </span>
-                                <span>
-                                    {new Date(
-                                        selectedUsage.start_time,
-                                    ).toLocaleString(intlLocale())}
-                                </span>
-
-                                <span className="text-muted-foreground">
-                                    {__('End Time')}
-                                </span>
-                                <span>
-                                    {new Date(
-                                        selectedUsage.end_time,
-                                    ).toLocaleString(intlLocale())}
-                                </span>
-
-                                <span className="text-muted-foreground">
-                                    {__('Purpose')}
-                                </span>
-                                <span className="whitespace-pre-wrap">
-                                    {selectedUsage.purpose}
-                                </span>
-                            </div>
-                        </div>
+                <DialogContent className="sm:max-w-md">
+                    {selected && (
+                        <>
+                            <DialogHeader>
+                                <DialogTitle>
+                                    {__('Room Reservation Details')}
+                                </DialogTitle>
+                                <DialogDescription>
+                                    {selectedRoom?.name}
+                                </DialogDescription>
+                            </DialogHeader>
+                            <dl className="space-y-3 text-sm">
+                                <div className="flex items-center gap-2">
+                                    <CalendarDays className="size-4 text-muted-foreground" />
+                                    {formatBookingDay(selected.start_time)}
+                                </div>
+                                <div className="flex items-center gap-2 tabular-nums">
+                                    <Clock className="size-4 text-muted-foreground" />
+                                    {formatBookingTime(
+                                        selected.start_time,
+                                        selected.end_time,
+                                    )}
+                                </div>
+                                {selected.user && (
+                                    <div className="flex items-center gap-2">
+                                        <User className="size-4 text-muted-foreground" />
+                                        {selected.user.name}
+                                    </div>
+                                )}
+                                <div>
+                                    <BookingStatusBadge
+                                        status={selected.status}
+                                    />
+                                </div>
+                                {selected.purpose && (
+                                    <p className="rounded-md bg-muted/50 px-3 py-2 text-foreground">
+                                        {selected.purpose}
+                                    </p>
+                                )}
+                            </dl>
+                            {(can(auth, 'room.view') ||
+                                can(auth, 'room.manage') ||
+                                String(selected.user_id) ===
+                                    String(auth.user.id)) && (
+                                <Button
+                                    variant="outline"
+                                    asChild
+                                    className="cursor-pointer gap-2"
+                                >
+                                    <Link href={roomUsageShow(selected.id)}>
+                                        <ExternalLink className="size-4" />
+                                        {__('View Detail')}
+                                    </Link>
+                                </Button>
+                            )}
+                        </>
                     )}
                 </DialogContent>
             </Dialog>
@@ -426,8 +367,7 @@ export default function RoomUsageReport({
 
 RoomUsageReport.layout = {
     breadcrumbs: [
-        { title: __('Assets & Facilities'), href: '#' },
         { title: __('Room Usages'), href: roomUsagesIndex() },
-        { title: __('Usage Report'), href: '#' },
+        { title: __('Usage Report'), href: roomUsagesReport() },
     ],
 };

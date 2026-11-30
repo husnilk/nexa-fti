@@ -1,12 +1,17 @@
 {
     "mcpServers": {
         "laravel-boost": {
-            "command": "wsl.exe",
+            "command": "/usr/local/bin/php",
             "args": [
-                "/home/husnilk/.config/herd-lite/bin/php",
-                "/home/husnilk/Projects/centra-fti/artisan",
+                "/home/husnilk/Projects/ftihub/webapp/artisan",
                 "boost:mcp"
             ]
+        },
+        "lerd": {
+            "args": [
+                "mcp"
+            ],
+            "command": "lerd"
         }
     }
 }

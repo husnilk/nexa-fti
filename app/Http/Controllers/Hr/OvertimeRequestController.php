@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Hr;
 use App\Http\Controllers\Controller;
 use App\Models\Employee;
 use App\Models\OvertimeRequest;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -16,25 +17,53 @@ class OvertimeRequestController extends Controller
     public function __construct()
     {
         $this->middleware('permission:overtime.view')->only(['index', 'show']);
-        $this->middleware('permission:overtime.manage')->only(['create', 'store', 'edit', 'update', 'approve', 'reject', 'destroy']);
+        $this->middleware('permission:overtime.manage')->only(['store', 'approve', 'reject', 'destroy']);
     }
 
-    public function index(): Response
+    /** The statuses an overtime request can have, in the order the filter lists them. */
+    private const STATUSES = ['draft', 'pending', 'approved', 'rejected', 'completed', 'cancelled'];
+
+    /**
+     * Overtime requests, newest first, searchable by number, title or requester
+     * and filterable by status, with the options the new-request form needs.
+     */
+    public function index(Request $request): Response
     {
-        $overtimeRequests = OvertimeRequest::with(['requester', 'approver'])
+        $search = trim((string) $request->query('search', ''));
+        $perPage = $this->perPage($request);
+        $status = in_array($request->query('status'), self::STATUSES, true) ? $request->query('status') : '';
+
+        $overtimeRequests = OvertimeRequest::query()
+            ->with(['requester:id,name,emp_number'])
             ->withCount('members')
+            ->when($search !== '', fn (Builder $query) => $query->where(fn (Builder $query) => $query
+                ->where('request_number', 'like', "%{$search}%")
+                ->orWhere('title', 'like', "%{$search}%")
+                ->orWhereHas('requester', fn (Builder $query) => $query->where('name', 'like', "%{$search}%"))))
+            ->when($status !== '', fn (Builder $query) => $query->where('status', $status))
             ->latest()
-            ->paginate(10);
+            ->paginate($perPage)
+            ->withQueryString();
+
+        $counts = OvertimeRequest::query()
+            ->selectRaw('status, count(*) as total')
+            ->groupBy('status')
+            ->pluck('total', 'status');
 
         return Inertia::render('overtime-requests/index', [
             'overtimeRequests' => $overtimeRequests,
-        ]);
-    }
-
-    public function create(): Response
-    {
-        return Inertia::render('overtime-requests/create', [
-            'employees' => Employee::all(['id', 'name']),
+            'summary' => [
+                'pending' => (int) $counts->get('pending', 0),
+                'approved' => (int) $counts->get('approved', 0),
+                'completed' => (int) $counts->get('completed', 0),
+                'rejected' => (int) $counts->get('rejected', 0),
+            ],
+            'employees' => Employee::query()
+                ->where('status', Employee::STATUS_ACTIVE)
+                ->orderBy('name')
+                ->get(['id', 'name', 'emp_number']),
+            'perPageOptions' => self::PER_PAGE_OPTIONS,
+            'filters' => ['search' => $search, 'status' => $status, 'per_page' => $perPage],
         ]);
     }
 
@@ -73,8 +102,9 @@ class OvertimeRequestController extends Controller
             }
         });
 
-        return redirect()->route('overtime-requests.index')
-            ->with('success', __('Overtime request submitted successfully.'));
+        Inertia::flash('toast', ['type' => 'success', 'message' => __('Overtime request submitted successfully.')]);
+
+        return back();
     }
 
     public function show(OvertimeRequest $overtimeRequest): Response
@@ -89,40 +119,52 @@ class OvertimeRequestController extends Controller
     public function approve(Request $request, OvertimeRequest $overtimeRequest): RedirectResponse
     {
         $validated = $request->validate([
-            'approver_id' => 'required|exists:employees,id',
             'notes' => 'nullable|string',
         ]);
 
-        DB::transaction(function () use ($overtimeRequest, $validated) {
+        $approver = $this->actingApprover($request, $overtimeRequest);
+
+        if ($approver instanceof RedirectResponse) {
+            return $approver;
+        }
+
+        DB::transaction(function () use ($overtimeRequest, $approver, $validated) {
             $overtimeRequest->approvalLogs()->create([
-                'approver_id' => $validated['approver_id'],
+                'approver_id' => $approver->id,
                 'status' => 'approved',
-                'notes' => $validated['notes'],
+                'notes' => $validated['notes'] ?? null,
                 'action_date' => now(),
             ]);
 
             $overtimeRequest->update([
                 'status' => 'approved',
-                'approved_by' => $validated['approver_id'],
+                'approved_by' => $approver->id,
                 'approved_at' => now(),
             ]);
         });
 
-        return back()->with('success', __('Overtime request approved.'));
+        Inertia::flash('toast', ['type' => 'success', 'message' => __('Overtime request approved.')]);
+
+        return back();
     }
 
     public function reject(Request $request, OvertimeRequest $overtimeRequest): RedirectResponse
     {
         $validated = $request->validate([
-            'approver_id' => 'required|exists:employees,id',
             'notes' => 'required|string',
         ]);
 
-        DB::transaction(function () use ($overtimeRequest, $validated) {
+        $approver = $this->actingApprover($request, $overtimeRequest);
+
+        if ($approver instanceof RedirectResponse) {
+            return $approver;
+        }
+
+        DB::transaction(function () use ($overtimeRequest, $approver, $validated) {
             $overtimeRequest->approvalLogs()->create([
-                'approver_id' => $validated['approver_id'],
+                'approver_id' => $approver->id,
                 'status' => 'rejected',
-                'notes' => $validated['notes'],
+                'notes' => $validated['notes'] ?? null,
                 'action_date' => now(),
             ]);
 
@@ -131,14 +173,41 @@ class OvertimeRequestController extends Controller
             ]);
         });
 
-        return back()->with('success', __('Overtime request rejected.'));
+        Inertia::flash('toast', ['type' => 'success', 'message' => __('Overtime request rejected.')]);
+
+        return back();
     }
 
     public function destroy(OvertimeRequest $overtimeRequest): RedirectResponse
     {
         $overtimeRequest->delete();
 
-        return redirect()->route('overtime-requests.index')
-            ->with('success', __('Overtime request deleted.'));
+        Inertia::flash('toast', ['type' => 'success', 'message' => __('Overtime request deleted.')]);
+
+        return redirect()->route('overtime-requests.index');
+    }
+
+    /**
+     * The signed-in user's employee profile, who approves or rejects the request,
+     * or a redirect back with an error when they have none or the request is not
+     * pending.
+     */
+    private function actingApprover(Request $request, OvertimeRequest $overtimeRequest): Employee|RedirectResponse
+    {
+        $approver = $request->user()->employee;
+
+        $error = match (true) {
+            $approver === null => __('You do not have an employee profile associated with your user account.'),
+            $overtimeRequest->status !== 'pending' => __('This request is not pending approval.'),
+            default => null,
+        };
+
+        if ($error !== null) {
+            Inertia::flash('toast', ['type' => 'error', 'message' => $error]);
+
+            return back();
+        }
+
+        return $approver;
     }
 }

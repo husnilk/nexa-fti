@@ -6,82 +6,76 @@ use App\Http\Requests\MeetingRefreshmentRequestStoreRequest;
 use App\Http\Requests\MeetingRefreshmentRequestUpdateRequest;
 use App\Models\MeetingRefreshmentRequest;
 use Illuminate\Http\RedirectResponse;
-use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Inertia\Inertia;
-use Inertia\Response;
 
 class MeetingRefreshmentRequestController extends Controller
 {
     public function __construct()
     {
-        $this->middleware('permission:meeting.view|meeting.manage')->only(['index', 'show', 'create', 'edit']);
-        $this->middleware('permission:meeting.manage')->only(['store', 'update', 'destroy']);
-    }
-
-    public function index(Request $request): Response
-    {
-        $meetingRefreshmentRequests = MeetingRefreshmentRequest::with(['meeting', 'requestedBy', 'approvedBy', 'meetingRefreshmentItems'])->get();
-
-        return Inertia::render('meetings/refreshment-requests/index', [
-            'meetingRefreshmentRequests' => $meetingRefreshmentRequests,
-        ]);
-    }
-
-    public function create(Request $request): Response
-    {
-        return Inertia::render('meetings/refreshment-requests/create');
+        $this->middleware('permission:meeting.manage');
     }
 
     public function store(MeetingRefreshmentRequestStoreRequest $request): RedirectResponse
     {
-        $meetingRefreshmentRequest = MeetingRefreshmentRequest::create($request->validated());
+        MeetingRefreshmentRequest::create($this->requestData($request->validated(), $request->user()?->employee?->id));
 
-        $request->session()->flash('meetingRefreshmentRequest.id', $meetingRefreshmentRequest->id);
+        Inertia::flash('toast', ['type' => 'success', 'message' => __('Refreshment request created successfully.')]);
 
-        if ($request->header('X-Inertia')) {
-            return redirect()->back()->with('success', __('Refreshment request created successfully.'));
-        }
-
-        return redirect()->route('meeting-refreshment-requests.index')->with('success', __('Refreshment request created successfully.'));
-    }
-
-    public function show(Request $request, MeetingRefreshmentRequest $meetingRefreshmentRequest): Response
-    {
-        $meetingRefreshmentRequest->load(['meeting', 'requestedBy', 'approvedBy', 'meetingRefreshmentItems']);
-
-        return Inertia::render('meetings/refreshment-requests/show', [
-            'meetingRefreshmentRequest' => $meetingRefreshmentRequest,
-        ]);
-    }
-
-    public function edit(Request $request, MeetingRefreshmentRequest $meetingRefreshmentRequest): Response
-    {
-        return Inertia::render('meetings/refreshment-requests/edit', [
-            'meetingRefreshmentRequest' => $meetingRefreshmentRequest,
-        ]);
+        return back();
     }
 
     public function update(MeetingRefreshmentRequestUpdateRequest $request, MeetingRefreshmentRequest $meetingRefreshmentRequest): RedirectResponse
     {
-        $meetingRefreshmentRequest->update($request->validated());
+        $meetingRefreshmentRequest->update(
+            $this->requestData($request->validated(), $request->user()?->employee?->id, $meetingRefreshmentRequest),
+        );
 
-        $request->session()->flash('meetingRefreshmentRequest.id', $meetingRefreshmentRequest->id);
+        Inertia::flash('toast', ['type' => 'success', 'message' => __('Refreshment request updated successfully.')]);
 
-        if ($request->header('X-Inertia')) {
-            return redirect()->back()->with('success', __('Refreshment request updated successfully.'));
-        }
-
-        return redirect()->route('meeting-refreshment-requests.index')->with('success', __('Refreshment request updated successfully.'));
+        return back();
     }
 
-    public function destroy(Request $request, MeetingRefreshmentRequest $meetingRefreshmentRequest): RedirectResponse
+    /**
+     * Delete a request together with its items.
+     */
+    public function destroy(MeetingRefreshmentRequest $meetingRefreshmentRequest): RedirectResponse
     {
-        $meetingRefreshmentRequest->delete();
+        DB::transaction(function () use ($meetingRefreshmentRequest): void {
+            $meetingRefreshmentRequest->meetingRefreshmentItems()->delete();
+            $meetingRefreshmentRequest->delete();
+        });
 
-        if ($request->header('X-Inertia')) {
-            return redirect()->back()->with('success', __('Refreshment request deleted successfully.'));
-        }
+        Inertia::flash('toast', ['type' => 'success', 'message' => __('Refreshment request deleted successfully.')]);
 
-        return redirect()->route('meeting-refreshment-requests.index')->with('success', __('Refreshment request deleted successfully.'));
+        return back();
+    }
+
+    /**
+     * Record who approved the request, and when, the first time it reaches an
+     * approved state; clear that again when it goes back to draft, pending or
+     * rejected. The legacy copy columns are kept in step.
+     *
+     * @param  array<string, mixed>  $data
+     * @return array<string, mixed>
+     */
+    private function requestData(array $data, ?string $actingEmployeeId, ?MeetingRefreshmentRequest $existing = null): array
+    {
+        $isApproved = in_array($data['status'], ['approved', 'fulfilled'], true);
+        $wasApproved = $existing !== null && $existing->approved_at !== null;
+
+        [$approver, $approvedAt] = match (true) {
+            ! $isApproved => [null, null],
+            $wasApproved => [$existing->approved_by, $existing->approved_at],
+            default => [$actingEmployeeId, now()],
+        };
+
+        return [
+            ...$data,
+            'approved_by' => $approver,
+            'approved_at' => $approvedAt,
+            'requested_by_id' => $data['requested_by'] ?? '',
+            'approved_by_id' => $approver ?? '',
+        ];
     }
 }

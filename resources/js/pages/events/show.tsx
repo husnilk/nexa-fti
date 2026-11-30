@@ -1,431 +1,368 @@
 import { Head, Link, router, usePage } from '@inertiajs/react';
 import {
-    Pencil,
     ArrowLeft,
-    Calendar,
+    CalendarDays,
+    CalendarRange,
     Clock,
-    MapPin,
+    ExternalLink,
+    FileText,
     Globe,
-    Users,
-    Megaphone,
+    MapPin,
+    Pencil,
+    Send,
+    Target,
     Trash2,
-    Check,
+    UserRound,
 } from 'lucide-react';
+import type { ReactNode } from 'react';
+import { useState } from 'react';
+import EventController from '@/actions/App/Http/Controllers/EventController';
+import { Metric, SectionCard } from '@/components/management-ui';
 import { Button } from '@/components/ui/button';
-import { __, intlLocale } from '@/lib/i18n';
-import { index as registrationIndex } from '@/routes/event-registrations';
-import { index, edit, destroy, publish } from '@/routes/events';
-import type { Auth } from '@/types';
-
-type Employee = {
-    id: string;
-    name: string;
-    email?: string;
-    phone?: string;
-};
-
-type Event = {
-    id: number;
-    title: string;
-    slug: string;
-    description?: string;
-    objectives?: string;
-    event_type:
-        | 'seminar'
-        | 'workshop'
-        | 'training'
-        | 'conference'
-        | 'webinar'
-        | 'other';
-    delivery_mode: 'offline' | 'online' | 'hybrid';
-    start_date: string;
-    end_date: string;
-    start_time?: string;
-    end_time?: string;
-    venue?: string;
-    online_platform?: string;
-    online_link?: string;
-    quota?: number;
-    registration_deadline?: string;
-    cover_image?: string;
-    banner_image?: string;
-    status: 'draft' | 'published' | 'ongoing' | 'completed' | 'cancelled';
-    created_by: string;
-    published_by?: string;
-    published_at?: string;
-    createdBy?: Employee;
-    publishedBy?: Employee;
-};
-
-const statusLabels: Record<string, string> = {
-    draft: __('Draft'),
-    published: __('Published'),
-    ongoing: __('Ongoing'),
-    completed: __('Completed'),
-    cancelled: __('Cancelled'),
-};
-
-const eventTypeLabels: Record<string, string> = {
-    seminar: __('Seminar'),
-    workshop: __('Workshop'),
-    training: __('Training'),
-    conference: __('Conference'),
-    webinar: __('Webinar'),
-    other: __('Other'),
-};
-
-const deliveryModeLabels: Record<string, string> = {
-    offline: __('Offline'),
-    online: __('Online'),
-    hybrid: __('Hybrid'),
-};
+import { __ } from '@/lib/i18n';
+import { formatAttendanceDate } from '@/pages/employee-attendances/components/attendance-utils';
+import { can } from '@/pages/employees/components/employee-utils';
+import { ConfirmDeleteDialog } from '@/pages/employees/components/record-ui';
+import { index as eventsIndex } from '@/routes/events';
+import type { AcademicPerson, Auth, Event } from '@/types';
+import { EventFormModal } from './components/event-form-modal';
+import {
+    deliveryModeLabels,
+    EventStatusBadge,
+    eventTypeLabels,
+    formatDateTime,
+    formatEventDates,
+    formatEventTimes,
+    staffOf,
+    timeOfDay,
+} from './components/event-utils';
+import { RegistrationsCard } from './components/registrations-card';
 
 type PageProps = {
     auth: Auth;
     event: Event;
+    organizers: AcademicPerson[];
+    people: AcademicPerson[];
 };
 
-export default function ShowEvent({ event }: PageProps) {
+/** A labelled value in a details card. */
+function Detail({ label, children }: { label: string; children: ReactNode }) {
+    return (
+        <div className="space-y-1">
+            <dt className="text-xs font-medium tracking-wide text-muted-foreground uppercase">
+                {label}
+            </dt>
+            <dd className="text-sm break-words text-foreground">
+                {children || '—'}
+            </dd>
+        </div>
+    );
+}
+
+export default function EventShow({ event, organizers, people }: PageProps) {
     const { auth } = usePage<PageProps>().props;
+    const mayManage = can(auth, 'event.manage');
 
-    const hasRole = (name: string) => auth.roles.includes(name);
-    const hasPermission = (module: string) =>
-        hasRole('super-admin') ||
-        auth.permissions.some(
-            (p) => p === module || p.startsWith(`${module}.`),
+    const [formOpen, setFormOpen] = useState(false);
+    const [formKey, setFormKey] = useState(0);
+    const [deleteOpen, setDeleteOpen] = useState(false);
+    const [isDeleting, setIsDeleting] = useState(false);
+    const [isPublishing, setIsPublishing] = useState(false);
+
+    const registrations = event.event_registrations ?? [];
+    const organizer = staffOf(event.created_by);
+    const publisher = staffOf(event.published_by);
+    const times = formatEventTimes(event);
+    const isOnsite = event.delivery_mode !== 'online';
+    const isOnline = event.delivery_mode !== 'offline';
+
+    function publish(): void {
+        router.post(
+            EventController.publish.url(event.id),
+            {},
+            {
+                preserveScroll: true,
+                onStart: () => setIsPublishing(true),
+                onFinish: () => setIsPublishing(false),
+            },
         );
+    }
 
-    const canManageEvents = hasPermission('event.manage');
-
-    const handleDelete = () => {
-        if (confirm(__('Are you sure you want to delete this event?'))) {
-            router.delete(destroy.url(event.id));
-        }
-    };
-
-    const handlePublish = () => {
-        if (
-            confirm(
-                __(
-                    'Are you sure you want to publish this event? This will make it visible to participants.',
-                ),
-            )
-        ) {
-            router.post(
-                publish.url(event.id),
-                {},
-                {
-                    onSuccess: () => alert(__('Event published successfully!')),
-                },
-            );
-        }
-    };
-
-    const getStatusColor = (status: string) => {
-        switch (status) {
-            case 'draft':
-                return 'bg-zinc-100 text-zinc-700 border-zinc-200 dark:bg-zinc-800 dark:text-zinc-300 dark:border-zinc-700';
-            case 'published':
-                return 'bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-950/40 dark:text-emerald-400 dark:border-emerald-800';
-            case 'ongoing':
-                return 'bg-sky-50 text-sky-700 border-sky-200 dark:bg-sky-950/40 dark:text-sky-400 dark:border-sky-800';
-            case 'completed':
-                return 'bg-indigo-50 text-indigo-700 border-indigo-200 dark:bg-indigo-950/40 dark:text-indigo-400 dark:border-indigo-800';
-            case 'cancelled':
-                return 'bg-rose-50 text-rose-700 border-rose-200 dark:bg-rose-950/40 dark:text-rose-400 dark:border-rose-800';
-            default:
-                return 'bg-zinc-100 text-zinc-700';
-        }
-    };
+    function destroyEvent(): void {
+        router.delete(EventController.destroy.url(event.id), {
+            onStart: () => setIsDeleting(true),
+            onFinish: () => {
+                setIsDeleting(false);
+                setDeleteOpen(false);
+            },
+        });
+    }
 
     return (
-        <div className="container mx-auto max-w-4xl space-y-6 px-4 py-8">
-            <Head
-                title={__('Event Cockpit - :title', { title: event.title })}
-            />
+        <>
+            <Head title={__('Event Detail: :title', { title: event.title })} />
 
-            <div className="flex flex-col gap-4 border-b pb-5 sm:flex-row sm:items-center sm:justify-between dark:border-zinc-800">
-                <div className="flex items-center gap-3">
-                    <Link href={index.url()}>
-                        <Button
-                            variant="ghost"
-                            size="icon"
-                            className="cursor-pointer"
-                        >
-                            <ArrowLeft className="h-4 w-4" />
-                        </Button>
-                    </Link>
-                    <div>
-                        <div className="flex items-center gap-2">
-                            <h1 className="text-2xl font-bold tracking-tight text-zinc-900 dark:text-white">
+            <div className="mx-auto flex w-full max-w-6xl flex-1 flex-col gap-6 px-4 py-6">
+                <Link
+                    href={eventsIndex()}
+                    className="inline-flex w-fit items-center gap-1.5 text-sm text-muted-foreground transition-colors hover:text-foreground"
+                >
+                    <ArrowLeft className="size-4" />
+                    {__('Back to Events')}
+                </Link>
+
+                <div className="flex flex-col gap-5 sm:flex-row sm:items-center">
+                    <span className="flex size-16 shrink-0 items-center justify-center rounded-full bg-primary/10 text-primary">
+                        <CalendarDays className="size-7" />
+                    </span>
+                    <div className="min-w-0 flex-1 space-y-2">
+                        <div className="flex flex-wrap items-center gap-2">
+                            <h1 className="text-2xl font-semibold tracking-tight">
                                 {event.title}
                             </h1>
-                            <span
-                                className={`rounded-md border px-2.5 py-0.5 text-xs font-semibold capitalize ${getStatusColor(event.status)}`}
-                            >
-                                {statusLabels[event.status] ?? event.status}
-                            </span>
+                            <EventStatusBadge status={event.status} />
                         </div>
-                        <p className="mt-1 text-sm text-muted-foreground">
-                            {__('Code / Slug:')}{' '}
-                            <span className="font-semibold">{event.slug}</span>
-                        </p>
+                        <div className="flex flex-wrap items-center gap-x-5 gap-y-1 text-sm text-muted-foreground">
+                            <span className="inline-flex items-center gap-1.5 tabular-nums">
+                                <CalendarRange className="size-3.5" />
+                                {formatEventDates(event)}
+                            </span>
+                            {times && (
+                                <span className="inline-flex items-center gap-1.5 tabular-nums">
+                                    <Clock className="size-3.5" />
+                                    {times}
+                                </span>
+                            )}
+                            {isOnsite && event.venue && (
+                                <span className="inline-flex items-center gap-1.5">
+                                    <MapPin className="size-3.5" />
+                                    {event.venue}
+                                </span>
+                            )}
+                            {isOnline && event.online_platform && (
+                                <span className="inline-flex items-center gap-1.5">
+                                    <Globe className="size-3.5" />
+                                    {event.online_platform}
+                                </span>
+                            )}
+                        </div>
                     </div>
-                </div>
-
-                {canManageEvents && (
-                    <div className="flex items-center gap-2">
-                        {event.status === 'draft' && (
-                            <Button
-                                onClick={handlePublish}
-                                className="cursor-pointer gap-2 bg-emerald-600 text-white hover:bg-emerald-700"
-                            >
-                                <Check className="h-4 w-4" />{' '}
-                                {__('Publish Event')}
-                            </Button>
-                        )}
-                        <Link
-                            href={registrationIndex.url({ event_id: event.id })}
-                        >
+                    {mayManage && (
+                        <div className="flex shrink-0 flex-wrap items-center gap-2">
+                            {event.status === 'draft' && (
+                                <Button
+                                    onClick={publish}
+                                    disabled={isPublishing}
+                                    className="cursor-pointer gap-2"
+                                >
+                                    <Send className="size-4" />
+                                    {__('Publish')}
+                                </Button>
+                            )}
                             <Button
                                 variant="outline"
+                                onClick={() => {
+                                    setFormKey((key) => key + 1);
+                                    setFormOpen(true);
+                                }}
                                 className="cursor-pointer gap-2"
                             >
-                                <Users className="h-4 w-4" />{' '}
-                                {__('Manage Participants')}
+                                <Pencil className="size-4" />
+                                {__('Edit')}
                             </Button>
-                        </Link>
-                        <Link href={edit.url(event.id)}>
                             <Button
                                 variant="outline"
-                                className="cursor-pointer gap-2"
+                                onClick={() => setDeleteOpen(true)}
+                                className="cursor-pointer gap-2 text-destructive hover:text-destructive"
                             >
-                                <Pencil className="h-4 w-4" /> {__('Edit')}
+                                <Trash2 className="size-4" />
+                                {__('Delete')}
                             </Button>
-                        </Link>
-                        <Button
-                            onClick={handleDelete}
-                            variant="destructive"
-                            className="cursor-pointer gap-2"
-                        >
-                            <Trash2 className="h-4 w-4" /> {__('Delete')}
-                        </Button>
-                    </div>
-                )}
-            </div>
-
-            {/* Banner Section */}
-            <div className="dark:from-zinc-850 relative flex h-64 w-full items-center justify-center overflow-hidden rounded-2xl border bg-gradient-to-br from-violet-100 to-indigo-100 dark:border-zinc-800 dark:to-zinc-800">
-                {event.banner_image ? (
-                    <img
-                        src={event.banner_image}
-                        alt={event.title}
-                        className="h-full w-full object-cover"
-                    />
-                ) : (
-                    <div className="absolute inset-0 flex flex-col items-center justify-center bg-gradient-to-tr from-violet-500/20 to-indigo-500/20 p-4 text-center">
-                        <Megaphone className="mb-2 h-16 w-16 text-violet-500/60" />
-                        <span className="rounded bg-violet-500/10 px-3 py-1 text-xs font-semibold tracking-wider text-violet-600 uppercase dark:text-violet-400">
-                            {eventTypeLabels[event.event_type] ??
-                                event.event_type}
-                        </span>
-                    </div>
-                )}
-            </div>
-
-            <div className="grid grid-cols-1 gap-6 md:grid-cols-3">
-                {/* Left Columns - Details */}
-                <div className="space-y-6 md:col-span-2">
-                    <div className="space-y-4 rounded-2xl border bg-white p-6 shadow-xs dark:border-zinc-800 dark:bg-zinc-900">
-                        <h2 className="border-b pb-2 text-lg font-bold text-zinc-900 dark:border-zinc-800 dark:text-white">
-                            {__('Event Description')}
-                        </h2>
-                        <p className="text-zinc-750 leading-relaxed whitespace-pre-wrap dark:text-zinc-300">
-                            {event.description ||
-                                __('No description provided.')}
-                        </p>
-                    </div>
-
-                    {event.objectives && (
-                        <div className="space-y-4 rounded-2xl border bg-white p-6 shadow-xs dark:border-zinc-800 dark:bg-zinc-900">
-                            <h2 className="border-b pb-2 text-lg font-bold text-zinc-900 dark:border-zinc-800 dark:text-white">
-                                {__('Objectives & Outcomes')}
-                            </h2>
-                            <p className="text-zinc-750 leading-relaxed whitespace-pre-wrap dark:text-zinc-300">
-                                {event.objectives}
-                            </p>
                         </div>
                     )}
                 </div>
 
-                {/* Right Column - Sidebar info card */}
-                <div className="space-y-6">
-                    {/* Schedule */}
-                    <div className="space-y-4 rounded-2xl border bg-white p-6 shadow-xs dark:border-zinc-800 dark:bg-zinc-900">
-                        <h3 className="flex items-center gap-2 border-b pb-2 text-sm font-bold text-zinc-900 dark:border-zinc-800 dark:text-white">
-                            <Calendar className="h-4 w-4 text-violet-600 dark:text-violet-400" />{' '}
-                            {__('Schedule Details')}
-                        </h3>
-                        <div className="space-y-3 text-sm">
-                            <div>
-                                <p className="text-xs text-zinc-400">
-                                    {__('Start Date & Time')}
-                                </p>
-                                <p className="font-medium text-zinc-800 dark:text-zinc-200">
-                                    {event.start_date}{' '}
-                                    {event.start_time
-                                        ? `@ ${event.start_time}`
-                                        : ''}
-                                </p>
+                {event.banner_image && (
+                    <img
+                        src={event.banner_image}
+                        alt={event.title}
+                        className="h-56 w-full rounded-xl border object-cover"
+                    />
+                )}
+
+                <div className="grid gap-6 lg:grid-cols-3">
+                    <div className="space-y-6 lg:col-span-2">
+                        <SectionCard
+                            title={__('Schedule')}
+                            icon={<CalendarRange className="size-4" />}
+                            flush
+                        >
+                            <div className="grid grid-cols-2 gap-px bg-border sm:grid-cols-4">
+                                <Metric
+                                    label={__('Start')}
+                                    value={[
+                                        formatAttendanceDate(event.start_date),
+                                        timeOfDay(event.start_time),
+                                    ]
+                                        .filter(Boolean)
+                                        .join(' ')}
+                                />
+                                <Metric
+                                    label={__('End')}
+                                    value={[
+                                        formatAttendanceDate(event.end_date),
+                                        timeOfDay(event.end_time),
+                                    ]
+                                        .filter(Boolean)
+                                        .join(' ')}
+                                />
+                                <Metric
+                                    label={__('Registration Deadline')}
+                                    value={formatDateTime(
+                                        event.registration_deadline,
+                                    )}
+                                />
+                                <Metric
+                                    label={__('Quota')}
+                                    value={event.quota ?? __('No limit')}
+                                />
                             </div>
-                            <div>
-                                <p className="text-xs text-zinc-400">
-                                    {__('End Date & Time')}
+                        </SectionCard>
+
+                        <SectionCard
+                            title={__('Description')}
+                            icon={<FileText className="size-4" />}
+                        >
+                            <p className="text-sm leading-relaxed whitespace-pre-line text-foreground">
+                                {event.description ||
+                                    __('No description provided.')}
+                            </p>
+                        </SectionCard>
+
+                        {event.objectives && (
+                            <SectionCard
+                                title={__('Objectives & Outcomes')}
+                                icon={<Target className="size-4" />}
+                            >
+                                <p className="text-sm leading-relaxed whitespace-pre-line text-foreground">
+                                    {event.objectives}
                                 </p>
-                                <p className="font-medium text-zinc-800 dark:text-zinc-200">
-                                    {event.end_date}{' '}
-                                    {event.end_time
-                                        ? `@ ${event.end_time}`
-                                        : ''}
-                                </p>
-                            </div>
-                            {event.registration_deadline && (
-                                <div className="border-t pt-2 dark:border-zinc-800">
-                                    <p className="flex items-center gap-1 text-xs text-zinc-400">
-                                        <Clock className="h-3.5 w-3.5 text-rose-500" />{' '}
-                                        {__('Registration Deadline')}
-                                    </p>
-                                    <p className="text-rose-650 font-medium dark:text-rose-400">
-                                        {new Date(
-                                            event.registration_deadline,
-                                        ).toLocaleString(intlLocale())}
-                                    </p>
-                                </div>
-                            )}
-                        </div>
+                            </SectionCard>
+                        )}
                     </div>
 
-                    {/* Venue & Delivery Mode */}
-                    <div className="space-y-4 rounded-2xl border bg-white p-6 shadow-xs dark:border-zinc-800 dark:bg-zinc-900">
-                        <h3 className="flex items-center gap-2 border-b pb-2 text-sm font-bold text-zinc-900 dark:border-zinc-800 dark:text-white">
-                            <Globe className="h-4 w-4 text-violet-600 dark:text-violet-400" />{' '}
-                            {__('Venue & Platform')}
-                        </h3>
-                        <div className="space-y-3 text-sm">
-                            <div>
-                                <p className="text-xs text-zinc-400">
-                                    {__('Delivery Mode')}
-                                </p>
-                                <p className="font-medium text-zinc-800 capitalize dark:text-zinc-200">
-                                    {deliveryModeLabels[event.delivery_mode] ??
-                                        event.delivery_mode}
-                                </p>
-                            </div>
-
-                            {event.delivery_mode !== 'online' &&
-                                event.venue && (
-                                    <div>
-                                        <p className="flex items-center gap-1 text-xs text-zinc-400">
-                                            <MapPin className="h-3.5 w-3.5" />{' '}
-                                            {__('Physical Location')}
-                                        </p>
-                                        <p className="font-medium text-zinc-800 dark:text-zinc-200">
-                                            {event.venue}
-                                        </p>
-                                    </div>
+                    <div className="space-y-6">
+                        <SectionCard
+                            title={__('Venue & Platform')}
+                            icon={<MapPin className="size-4" />}
+                        >
+                            <dl className="grid gap-5">
+                                <Detail label={__('Event Type')}>
+                                    {__(eventTypeLabels[event.event_type])}
+                                </Detail>
+                                <Detail label={__('Delivery Mode')}>
+                                    {__(
+                                        deliveryModeLabels[event.delivery_mode],
+                                    )}
+                                </Detail>
+                                {isOnsite && (
+                                    <Detail label={__('Venue')}>
+                                        {event.venue}
+                                    </Detail>
                                 )}
+                                {isOnline && (
+                                    <>
+                                        <Detail label={__('Platform')}>
+                                            {event.online_platform}
+                                        </Detail>
+                                        <Detail label={__('Meeting Link')}>
+                                            {event.online_link && (
+                                                <a
+                                                    href={event.online_link}
+                                                    target="_blank"
+                                                    rel="noreferrer"
+                                                    className="inline-flex items-center gap-1.5 break-all text-primary hover:underline"
+                                                >
+                                                    <ExternalLink className="size-3.5 shrink-0" />
+                                                    {event.online_link}
+                                                </a>
+                                            )}
+                                        </Detail>
+                                    </>
+                                )}
+                                <Detail label={__('Event Code / Slug')}>
+                                    <span className="font-mono">
+                                        {event.slug}
+                                    </span>
+                                </Detail>
+                            </dl>
+                        </SectionCard>
 
-                            {event.delivery_mode !== 'offline' && (
-                                <>
-                                    {event.online_platform && (
-                                        <div>
-                                            <p className="text-xs text-zinc-400">
-                                                {__('Platform')}
-                                            </p>
-                                            <p className="font-medium text-zinc-800 dark:text-zinc-200">
-                                                {event.online_platform}
-                                            </p>
-                                        </div>
+                        <SectionCard
+                            title={__('Event Organizer')}
+                            icon={<UserRound className="size-4" />}
+                        >
+                            <dl className="grid gap-5">
+                                <Detail label={__('Organizer')}>
+                                    {organizer && (
+                                        <>
+                                            {organizer.name}
+                                            {organizer.emp_number && (
+                                                <span className="block font-mono text-xs text-muted-foreground">
+                                                    {organizer.emp_number}
+                                                </span>
+                                            )}
+                                        </>
                                     )}
-                                    {event.online_link && (
-                                        <div>
-                                            <p className="text-xs text-zinc-400">
-                                                {__('Meeting Link')}
-                                            </p>
-                                            <a
-                                                href={event.online_link}
-                                                target="_blank"
-                                                rel="noopener noreferrer"
-                                                className="hover:text-violet-850 font-medium break-all text-violet-600 underline dark:text-violet-400 dark:hover:text-violet-300"
-                                            >
-                                                {event.online_link}
-                                            </a>
-                                        </div>
-                                    )}
-                                </>
-                            )}
-
-                            {event.quota && (
-                                <div className="border-t pt-2 dark:border-zinc-800">
-                                    <p className="flex items-center gap-1 text-xs text-zinc-400">
-                                        <Users className="h-3.5 w-3.5" />{' '}
-                                        {__('Capacity Limit')}
-                                    </p>
-                                    <p className="font-medium text-zinc-800 dark:text-zinc-200">
-                                        {__(':quota participants maximum', {
-                                            quota: event.quota,
-                                        })}
-                                    </p>
-                                </div>
-                            )}
-                        </div>
-                    </div>
-
-                    {/* Organizer */}
-                    <div className="space-y-4 rounded-2xl border bg-white p-6 shadow-xs dark:border-zinc-800 dark:bg-zinc-900">
-                        <h3 className="flex items-center gap-2 border-b pb-2 text-sm font-bold text-zinc-900 dark:border-zinc-800 dark:text-white">
-                            <Users className="h-4 w-4 text-violet-600 dark:text-violet-400" />{' '}
-                            {__('Event Organizer')}
-                        </h3>
-                        <div className="space-y-3 text-sm">
-                            {event.createdBy && (
-                                <div>
-                                    <p className="text-xs text-zinc-400">
-                                        {__('Name')}
-                                    </p>
-                                    <p className="font-medium text-zinc-800 dark:text-zinc-200">
-                                        {event.createdBy.name}
-                                    </p>
-                                    {event.createdBy.email && (
-                                        <p className="mt-0.5 text-xs text-zinc-500">
-                                            {event.createdBy.email}
-                                        </p>
-                                    )}
-                                </div>
-                            )}
-                            {event.publishedBy && (
-                                <div className="border-t pt-2 dark:border-zinc-800">
-                                    <p className="text-xs text-zinc-400">
-                                        {__('Published By')}
-                                    </p>
-                                    <p className="font-medium text-zinc-800 dark:text-zinc-200">
-                                        {event.publishedBy.name}
-                                    </p>
-                                    {event.published_at && (
-                                        <p className="mt-0.5 text-xs text-zinc-500">
-                                            {__('On :date', {
-                                                date: new Date(
-                                                    event.published_at,
-                                                ).toLocaleString(intlLocale()),
-                                            })}
-                                        </p>
-                                    )}
-                                </div>
-                            )}
-                        </div>
+                                </Detail>
+                                {event.published_at && (
+                                    <Detail label={__('Published By')}>
+                                        {publisher?.name ?? '—'}
+                                        <span className="block text-xs text-muted-foreground">
+                                            {formatDateTime(event.published_at)}
+                                        </span>
+                                    </Detail>
+                                )}
+                            </dl>
+                        </SectionCard>
                     </div>
                 </div>
+
+                <RegistrationsCard
+                    eventId={event.id}
+                    quota={event.quota}
+                    registrations={registrations}
+                    people={people}
+                    mayManage={mayManage}
+                />
             </div>
-        </div>
+
+            <EventFormModal
+                key={formKey}
+                open={formOpen}
+                onOpenChange={setFormOpen}
+                event={event}
+                organizers={organizers}
+            />
+
+            <ConfirmDeleteDialog
+                open={deleteOpen}
+                title={__('Delete Event')}
+                description={__(
+                    'Delete the event ":title" with its participants and records? This cannot be undone.',
+                    { title: event.title },
+                )}
+                processing={isDeleting}
+                onCancel={() => setDeleteOpen(false)}
+                onConfirm={destroyEvent}
+            />
+        </>
     );
 }
+
+EventShow.layout = {
+    breadcrumbs: [
+        { title: __('Events'), href: eventsIndex() },
+        { title: __('Detail'), href: '' },
+    ],
+};

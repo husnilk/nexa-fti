@@ -8,6 +8,7 @@ use Illuminate\Database\Eloquent\Concerns\HasUuids;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\HasMany;
 
 #[Fillable(['position_nomenclature_id', 'name', 'description'])]
 class PositionNomenclatureClassification extends Model
@@ -21,5 +22,13 @@ class PositionNomenclatureClassification extends Model
     public function positionNomenclature(): BelongsTo
     {
         return $this->belongsTo(PositionNomenclature::class);
+    }
+
+    /**
+     * Staff nomenclature classification histories that record this classification.
+     */
+    public function histories(): HasMany
+    {
+        return $this->hasMany(NomenclatureClassificationHistory::class, 'nomenclature_classification_id');
     }
 }

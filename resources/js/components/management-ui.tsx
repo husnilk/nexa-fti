@@ -18,25 +18,43 @@ export function PageHeader({
     title,
     description,
     actions,
+    icon,
     children,
 }: {
     title: string;
     description?: string;
     actions?: ReactNode;
+    /** Shown in a tinted tile beside the title, e.g. the module's sidebar icon. */
+    icon?: ReactNode;
     /** Rendered above the title, e.g. a back link. */
     children?: ReactNode;
 }) {
+    const heading = (
+        <>
+            <h1 className="text-2xl font-semibold tracking-tight text-foreground">
+                {title}
+            </h1>
+            {description && (
+                <p className="mt-1 max-w-2xl text-sm text-muted-foreground">
+                    {description}
+                </p>
+            )}
+        </>
+    );
+
     return (
         <div className="flex flex-col gap-4 border-b pb-6 sm:flex-row sm:items-end sm:justify-between">
             <div className="min-w-0">
                 {children}
-                <h1 className="text-2xl font-semibold tracking-tight text-foreground">
-                    {title}
-                </h1>
-                {description && (
-                    <p className="mt-1 max-w-2xl text-sm text-muted-foreground">
-                        {description}
-                    </p>
+                {icon ? (
+                    <div className="flex items-center gap-4">
+                        <span className="flex size-12 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary [&_svg]:size-6">
+                            {icon}
+                        </span>
+                        <div className="min-w-0">{heading}</div>
+                    </div>
+                ) : (
+                    heading
                 )}
             </div>
             {actions && (

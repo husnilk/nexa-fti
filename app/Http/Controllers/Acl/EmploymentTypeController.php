@@ -22,25 +22,13 @@ class EmploymentTypeController extends Controller
 
     public function index(): Response
     {
-        $search = request('search');
-
         return Inertia::render('employment-types/index', [
             'employmentTypes' => EmploymentType::with(['employeeType', 'employmentContract'])
                 ->withCount('employees')
-                ->when($search, function ($query, $search) {
-                    $query->where(function ($query) use ($search) {
-                        $query->whereHas('employeeType', function ($q) use ($search) {
-                            $q->where('name', 'like', "%{$search}%");
-                        })->orWhereHas('employmentContract', function ($q) use ($search) {
-                            $q->where('name', 'like', "%{$search}%");
-                        });
-                    });
-                })
                 ->latest()
                 ->get(),
             'employeeTypes' => EmployeeType::orderBy('name')->get(['id', 'name']),
             'employmentContracts' => EmploymentContract::orderBy('id')->get(['id', 'name']),
-            'filters' => ['search' => $search],
         ]);
     }
 

@@ -47,6 +47,7 @@ test('can create building', function () {
     $this->withoutMiddleware();
 
     $this->actingAs($this->user)
+        ->from(route('buildings.index'))
         ->postJson(route('buildings.store'), $data)
         ->assertRedirect(route('buildings.index'));
 
@@ -86,6 +87,7 @@ test('can create room with asset', function () {
     $this->withoutMiddleware();
 
     $this->actingAs($this->user)
+        ->from(route('rooms.index'))
         ->postJson(route('rooms.store'), $data)
         ->assertRedirect(route('rooms.index'));
 

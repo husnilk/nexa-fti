@@ -33,9 +33,10 @@ test('authorized users can list permissions', function () {
         ->assertOk()
         ->assertInertia(fn (Assert $page) => $page
             ->component('permissions/index')
-            ->has('permissions', 2)
-            ->where('permissions.0.name', 'account.view')
-            ->where('permissions.1.name', 'posts.create'),
+            ->where('permissions', fn ($permissions) => collect($permissions)->pluck('category', 'name')->only(['posts.create', 'account.view'])->all()
+                === ['account.view' => 'account', 'posts.create' => 'posts'])
+            ->where('permissions', fn ($permissions) => collect($permissions)->pluck('name')->all()
+                === collect($permissions)->pluck('name')->sort()->values()->all()),
         );
 });
 
@@ -127,19 +128,57 @@ test('write actions require their matching permission', function (string $method
 
 test('super admins can manage permissions through the gate bypass', function () {
     $user = User::factory()->create();
-    Role::findOrCreate('super-admin', 'web');
-
-    $user->assignRole('super-admin');
+    $user->assignRole(Role::findOrCreate('super-admin', 'web'));
 
     $this->actingAs($user)
         ->post(route('permissions.store'), [
             'name' => 'reports.view',
             'guard_name' => 'web',
         ])
-        ->assertRedirect(route('permissions.index'));
+        ->assertRedirect();
 
-    $this->assertDatabaseHas('permissions', [
-        'name' => 'reports.view',
-        'guard_name' => 'web',
-    ]);
+    $this->assertDatabaseHas('permissions', ['name' => 'reports.view', 'guard_name' => 'web']);
+});
+
+test('permission detail lists the roles that grant it', function () {
+    $permission = Permission::findOrCreate('reports.view', 'web');
+    $editor = Role::findOrCreate('editor', 'web');
+    $editor->givePermissionTo($permission);
+    Role::findOrCreate('auditor', 'web');
+    User::factory()->create()->assignRole($editor);
+
+    $user = userWithPermissionManagementAbilities(['account.view']);
+
+    $this->actingAs($user)
+        ->get(route('permissions.show', $permission))
+        ->assertOk()
+        ->assertInertia(fn (Assert $page) => $page
+            ->component('permissions/show')
+            ->where('permission.name', 'reports.view')
+            ->has('roles', 1)
+            ->where('roles.0.name', 'editor')
+            ->where('roles.0.users_count', 1)
+            ->where('directUsersCount', 0)
+        );
+});
+
+test('permission list includes how many roles use each permission', function () {
+    $permission = Permission::findOrCreate('reports.view', 'web');
+    Role::findOrCreate('editor', 'web')->givePermissionTo($permission);
+
+    $user = userWithPermissionManagementAbilities(['account.view']);
+
+    $this->actingAs($user)
+        ->get(route('permissions.index'))
+        ->assertInertia(fn (Assert $page) => $page
+            ->where('permissions', fn ($permissions) => collect($permissions)->firstWhere('name', 'reports.view')['roles_count'] === 1)
+        );
+});
+
+test('permission detail requires a system-config permission', function () {
+    $permission = Permission::findOrCreate('reports.view', 'web');
+
+    $this->actingAs(User::factory()->create())
+        ->get(route('permissions.show', $permission))
+        ->assertForbidden();
 });

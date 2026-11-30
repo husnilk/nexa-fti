@@ -35,11 +35,8 @@ class InventoryRequest extends Model
     protected function casts(): array
     {
         return [
-            'employee_id' => 'integer',
             'request_date' => 'date',
-            'approved_by' => 'integer',
-            'approved_at' => 'timestamp',
-            'approved_by_id' => 'integer',
+            'approved_at' => 'datetime',
         ];
     }
 

@@ -17,6 +17,8 @@ export interface Account {
     server_url: string | null;
     employee_accounts_count: number;
     updated_at?: string;
+    /** Whether this is the SISTER account, whose downloaded employees have their own page. */
+    is_sister?: boolean;
 }
 
 /** An employee holding an account, with their id in it. */

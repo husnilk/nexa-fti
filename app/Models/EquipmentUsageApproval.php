@@ -35,7 +35,7 @@ class EquipmentUsageApproval extends Model
         return [
             'equipment_usage_id' => 'string',
             'approver_id' => 'string',
-            'approved_at' => 'timestamp',
+            'approved_at' => 'datetime',
         ];
     }
 
@@ -46,6 +46,6 @@ class EquipmentUsageApproval extends Model
 
     public function approver(): BelongsTo
     {
-        return $this->belongsTo(Employee::class);
+        return $this->belongsTo(Employee::class, 'approver_id');
     }
 }

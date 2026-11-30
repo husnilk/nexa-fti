@@ -16,7 +16,7 @@ class OrganizationController extends Controller
 {
     public function __construct()
     {
-        $this->middleware('permission:organization.view')->only(['index', 'show']);
+        $this->middleware('permission:organization.view|organization.manage')->only(['index', 'structure', 'show']);
         $this->middleware('permission:organization.manage')->only(['store', 'update', 'destroy']);
     }
 
@@ -52,6 +52,23 @@ class OrganizationController extends Controller
     }
 
     /**
+     * The organization hierarchy as a tree; the module's main page.
+     */
+    public function structure(): Response
+    {
+        return Inertia::render('organizations/structure', [
+            'organizations' => Organization::query()
+                ->with('organizationType:id,name,level')
+                ->orderBy('name')
+                ->get(),
+            'organizationTypes' => OrganizationType::query()
+                ->orderBy('level')
+                ->orderBy('name')
+                ->get(['id', 'name', 'level']),
+        ]);
+    }
+
+    /**
      * Display the specified resource.
      */
     public function show(Organization $organization): Response
@@ -78,7 +95,7 @@ class OrganizationController extends Controller
     {
         Organization::create($request->validated());
 
-        return redirect()->route('organizations.index');
+        return redirect()->back(fallback: route('organizations.index'));
     }
 
     /**
@@ -88,7 +105,7 @@ class OrganizationController extends Controller
     {
         $organization->update($request->validated());
 
-        return redirect()->route('organizations.index');
+        return redirect()->back(fallback: route('organizations.index'));
     }
 
     /**

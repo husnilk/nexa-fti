@@ -1,24 +1,37 @@
-import { Head, router, useForm } from '@inertiajs/react';
-import { Pencil, Plus, Search, Trash2 } from 'lucide-react';
-import { useState } from 'react';
+import { Head, router, usePage } from '@inertiajs/react';
 import {
-    index as equipmentIndex,
-    store,
-    update,
-    destroy,
-} from '@/actions/App/Http/Controllers/EquipmentController';
-import Heading from '@/components/heading';
+    CircleCheck,
+    Eye,
+    Hand,
+    MonitorSmartphone,
+    MoreHorizontal,
+    Pencil,
+    Plus,
+    Trash2,
+    Wrench,
+} from 'lucide-react';
+import { useEffect, useState } from 'react';
+import EquipmentController from '@/actions/App/Http/Controllers/EquipmentController';
+import type { Paginated } from '@/components/management-ui';
+import {
+    EmptyState,
+    PageHeader,
+    PaginationFooter,
+    SearchInput,
+    Stat,
+    StatGroup,
+    TableCard,
+    tableHeadRowClass,
+    tableRowClass,
+} from '@/components/management-ui';
 import { Button } from '@/components/ui/button';
 import {
-    Dialog,
-    DialogContent,
-    DialogDescription,
-    DialogFooter,
-    DialogHeader,
-    DialogTitle,
-} from '@/components/ui/dialog';
-import { Input } from '@/components/ui/input';
-import { Label } from '@/components/ui/label';
+    DropdownMenu,
+    DropdownMenuContent,
+    DropdownMenuItem,
+    DropdownMenuSeparator,
+    DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu';
 import {
     Select,
     SelectContent,
@@ -26,647 +39,488 @@ import {
     SelectTrigger,
     SelectValue,
 } from '@/components/ui/select';
-import { Textarea } from '@/components/ui/textarea';
+import { useDebounce } from '@/hooks/use-debounce';
 import { __ } from '@/lib/i18n';
-import type { Auth, Equipment, EquipmentModel } from '@/types';
+import { can } from '@/pages/employees/components/employee-utils';
+import { ConfirmDeleteDialog } from '@/pages/employees/components/record-ui';
+import {
+    index as equipmentIndex,
+    show as equipmentShow,
+} from '@/routes/equipment';
+import type {
+    Auth,
+    Equipment,
+    EquipmentCategory,
+    EquipmentCondition,
+    EquipmentModelOption,
+    EquipmentStatus,
+} from '@/types';
+import { EquipmentFormModal } from './components/equipment-form-modal';
+import {
+    EquipmentConditionBadge,
+    equipmentConditionLabels,
+    EquipmentStatusBadge,
+    equipmentStatusLabels,
+    modelLabel,
+} from './components/equipment-utils';
 
-interface PageProps {
+type PageProps = {
     auth: Auth;
-    equipment: Equipment[];
-    equipmentModels: EquipmentModel[];
-}
+    equipment: Paginated<Equipment>;
+    summary: {
+        total: number;
+        available: number;
+        in_use: number;
+        maintenance: number;
+        disposed: number;
+    };
+    equipmentModels: EquipmentModelOption[];
+    categories: Pick<EquipmentCategory, 'id' | 'name'>[];
+    statuses: EquipmentStatus[];
+    conditions: EquipmentCondition[];
+    perPageOptions: number[];
+    filters: {
+        search: string;
+        status: string;
+        condition: string;
+        category: string;
+        per_page: number;
+    };
+};
 
 export default function EquipmentIndex({
-    equipment = [],
-    equipmentModels = [],
+    equipment,
+    summary,
+    equipmentModels,
+    categories,
+    statuses,
+    conditions,
+    perPageOptions,
+    filters,
 }: PageProps) {
-    const [isCreating, setIsCreating] = useState(false);
-    const [editingEquipment, setEditingEquipment] = useState<Equipment | null>(
-        null,
-    );
-    const [deletingEquipment, setDeletingEquipment] =
-        useState<Equipment | null>(null);
-    const [searchTerm, setSearchTerm] = useState('');
+    const { auth } = usePage<PageProps>().props;
+    const mayManage = can(auth, 'equipment.manage');
 
-    const createForm = useForm({
-        equipment_model_id: '',
-        equipment_number: '',
-        serial_number: '',
-        acquisition_date: '',
-        acquisition_cost: '',
-        condition: 'new',
-        status: 'available',
-        notes: '',
-    });
+    const [search, setSearch] = useState(filters.search || '');
+    const debouncedSearch = useDebounce(search, 400);
+    const currentSearch = filters.search || '';
+    const status = filters.status || 'all';
+    const condition = filters.condition || 'all';
+    const category = filters.category || 'all';
 
-    const editForm = useForm({
-        equipment_model_id: '',
-        equipment_number: '',
-        serial_number: '',
-        acquisition_date: '',
-        acquisition_cost: '',
-        condition: '',
-        status: '',
-        notes: '',
-    });
+    const [formOpen, setFormOpen] = useState(false);
+    const [formKey, setFormKey] = useState(0);
+    const [editing, setEditing] = useState<Equipment | null>(null);
+    const [deleting, setDeleting] = useState<Equipment | null>(null);
+    const [isDeleting, setIsDeleting] = useState(false);
 
-    const handleCreate = (e: React.FormEvent) => {
-        e.preventDefault();
-        createForm.post(store.url(), {
-            onSuccess: () => {
-                setIsCreating(false);
-                createForm.reset();
+    /** Reload the list with changed filters, back on the first page. */
+    function applyFilters(changes: Partial<PageProps['filters']>): void {
+        const next = { ...filters, search: currentSearch, ...changes };
+        const chosen = (value: string) =>
+            value && value !== 'all' ? value : undefined;
+
+        router.get(
+            equipmentIndex(),
+            {
+                search: next.search || undefined,
+                status: chosen(next.status),
+                condition: chosen(next.condition),
+                category: chosen(next.category),
+                per_page: next.per_page,
             },
-        });
-    };
+            { preserveState: true, preserveScroll: true, replace: true },
+        );
+    }
 
-    const handleUpdate = (e: React.FormEvent) => {
-        e.preventDefault();
+    useEffect(() => {
+        if (debouncedSearch !== currentSearch) {
+            applyFilters({ search: debouncedSearch });
+        }
+        // applyFilters reads the current props; only the search drives this.
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [currentSearch, debouncedSearch]);
 
-        if (!editingEquipment) {
+    function openForm(unit: Equipment | null): void {
+        setEditing(unit);
+        setFormKey((key) => key + 1);
+        setFormOpen(true);
+    }
+
+    function confirmDelete(): void {
+        if (!deleting) {
             return;
         }
 
-        editForm.patch(update.url(editingEquipment.id), {
-            onSuccess: () => {
-                setEditingEquipment(null);
-                editForm.reset();
+        router.delete(EquipmentController.destroy.url(deleting.id), {
+            preserveScroll: true,
+            onStart: () => setIsDeleting(true),
+            onFinish: () => {
+                setIsDeleting(false);
+                setDeleting(null);
             },
         });
-    };
+    }
 
-    const handleDelete = () => {
-        if (!deletingEquipment) {
-            return;
-        }
-
-        router.delete(destroy.url(deletingEquipment.id), {
-            onSuccess: () => setDeletingEquipment(null),
-        });
-    };
-
-    const openEdit = (item: Equipment) => {
-        setEditingEquipment(item);
-        editForm.setData({
-            equipment_model_id: item.equipment_model_id.toString(),
-            equipment_number: item.equipment_number,
-            serial_number: item.serial_number || '',
-            acquisition_date: item.acquisition_date,
-            acquisition_cost: item.acquisition_cost,
-            condition: item.condition,
-            status: item.status,
-            notes: item.notes || '',
-        });
-    };
-
-    const filteredEquipment = equipment.filter((item) =>
-        `${item.equipment_number} ${item.equipment_model?.model_name}`
-            .toLowerCase()
-            .includes(searchTerm.toLowerCase()),
-    );
+    const isFiltered =
+        currentSearch !== '' ||
+        status !== 'all' ||
+        condition !== 'all' ||
+        category !== 'all';
 
     return (
         <>
-            <Head title={__('Equipment')} />
+            <Head title={__('Equipment List')} />
 
-            <div className="flex flex-col gap-4 p-4">
-                <div className="flex items-center justify-between">
-                    <Heading
-                        title={__('Equipment')}
-                        description={__('Manage individual equipment units.')}
+            <div className="container mx-auto max-w-7xl space-y-6 px-4 py-8">
+                <PageHeader
+                    title={__('Equipment List')}
+                    description={__(
+                        'Every equipment unit the faculty owns, with its condition and where it stands now.',
+                    )}
+                    icon={<MonitorSmartphone />}
+                    actions={
+                        mayManage && (
+                            <Button
+                                onClick={() => openForm(null)}
+                                className="cursor-pointer gap-2"
+                            >
+                                <Plus className="size-4" />
+                                {__('Add Equipment')}
+                            </Button>
+                        )
+                    }
+                />
+
+                <StatGroup columns={4}>
+                    <Stat
+                        label={__('Total Units')}
+                        icon={<MonitorSmartphone className="size-5" />}
+                        value={summary.total}
+                        hint={
+                            summary.disposed > 0
+                                ? __(':count disposed', {
+                                      count: summary.disposed,
+                                  })
+                                : undefined
+                        }
                     />
-                    <Button onClick={() => setIsCreating(true)}>
-                        <Plus className="mr-2 h-4 w-4" />
-                        {__('Add Equipment')}
-                    </Button>
-                </div>
+                    <Stat
+                        label={__('Available')}
+                        icon={<CircleCheck className="size-5" />}
+                        value={summary.available}
+                    />
+                    <Stat
+                        label={__('In Use')}
+                        icon={<Hand className="size-5" />}
+                        value={summary.in_use}
+                    />
+                    <Stat
+                        label={__('Under Maintenance')}
+                        icon={<Wrench className="size-5" />}
+                        value={summary.maintenance}
+                    />
+                </StatGroup>
 
-                <div className="flex items-center gap-2">
-                    <div className="relative max-w-sm flex-1">
-                        <Search className="absolute top-2.5 left-2.5 h-4 w-4 text-muted-foreground" />
-                        <Input
-                            placeholder={__('Search equipment...')}
-                            className="pl-8"
-                            value={searchTerm}
-                            onChange={(e) => setSearchTerm(e.target.value)}
+                <TableCard
+                    toolbar={
+                        <>
+                            <SearchInput
+                                value={search}
+                                onChange={setSearch}
+                                placeholder={__(
+                                    'Search number, serial or model...',
+                                )}
+                            />
+                            <div className="flex flex-wrap items-center gap-2">
+                                <Select
+                                    value={category}
+                                    onValueChange={(value) =>
+                                        applyFilters({ category: value })
+                                    }
+                                >
+                                    <SelectTrigger
+                                        className="w-44 bg-background"
+                                        aria-label={__('Category')}
+                                    >
+                                        <SelectValue />
+                                    </SelectTrigger>
+                                    <SelectContent>
+                                        <SelectItem value="all">
+                                            {__('All Categories')}
+                                        </SelectItem>
+                                        {categories.map((option) => (
+                                            <SelectItem
+                                                key={option.id}
+                                                value={option.id}
+                                            >
+                                                {option.name}
+                                            </SelectItem>
+                                        ))}
+                                    </SelectContent>
+                                </Select>
+                                <Select
+                                    value={status}
+                                    onValueChange={(value) =>
+                                        applyFilters({ status: value })
+                                    }
+                                >
+                                    <SelectTrigger
+                                        className="w-44 bg-background"
+                                        aria-label={__('Status')}
+                                    >
+                                        <SelectValue />
+                                    </SelectTrigger>
+                                    <SelectContent>
+                                        <SelectItem value="all">
+                                            {__('All Statuses')}
+                                        </SelectItem>
+                                        {statuses.map((option) => (
+                                            <SelectItem
+                                                key={option}
+                                                value={option}
+                                            >
+                                                {__(
+                                                    equipmentStatusLabels[
+                                                        option
+                                                    ],
+                                                )}
+                                            </SelectItem>
+                                        ))}
+                                    </SelectContent>
+                                </Select>
+                                <Select
+                                    value={condition}
+                                    onValueChange={(value) =>
+                                        applyFilters({ condition: value })
+                                    }
+                                >
+                                    <SelectTrigger
+                                        className="w-40 bg-background"
+                                        aria-label={__('Condition')}
+                                    >
+                                        <SelectValue />
+                                    </SelectTrigger>
+                                    <SelectContent>
+                                        <SelectItem value="all">
+                                            {__('All Conditions')}
+                                        </SelectItem>
+                                        {conditions.map((option) => (
+                                            <SelectItem
+                                                key={option}
+                                                value={option}
+                                            >
+                                                {__(
+                                                    equipmentConditionLabels[
+                                                        option
+                                                    ],
+                                                )}
+                                            </SelectItem>
+                                        ))}
+                                    </SelectContent>
+                                </Select>
+                            </div>
+                        </>
+                    }
+                    footer={
+                        <PaginationFooter
+                            page={equipment}
+                            perPage={filters.per_page}
+                            perPageOptions={perPageOptions}
+                            onPerPageChange={(per_page) =>
+                                applyFilters({ per_page })
+                            }
                         />
-                    </div>
-                </div>
-
-                <div className="rounded-md border bg-card">
-                    <table className="w-full text-sm">
+                    }
+                >
+                    <table className="w-full min-w-[900px] border-collapse text-left">
                         <thead>
-                            <tr className="border-b bg-muted/50 transition-colors">
-                                <th className="h-12 px-4 text-left align-middle font-medium text-muted-foreground">
-                                    {__('Number')}
-                                </th>
-                                <th className="h-12 px-4 text-left align-middle font-medium text-muted-foreground">
-                                    {__('Model')}
-                                </th>
-                                <th className="h-12 px-4 text-left align-middle font-medium text-muted-foreground">
+                            <tr className={tableHeadRowClass}>
+                                <th className="px-6 py-3">{__('Equipment')}</th>
+                                <th className="px-6 py-3">{__('Category')}</th>
+                                <th className="px-6 py-3">
                                     {__('Serial Number')}
                                 </th>
-                                <th className="h-12 px-4 text-left align-middle font-medium text-muted-foreground">
-                                    {__('Condition')}
-                                </th>
-                                <th className="h-12 px-4 text-left align-middle font-medium text-muted-foreground">
-                                    {__('Status')}
-                                </th>
-                                <th className="h-12 px-4 text-right align-middle font-medium text-muted-foreground">
-                                    {__('Actions')}
+                                <th className="px-6 py-3">{__('Condition')}</th>
+                                <th className="px-6 py-3">{__('Status')}</th>
+                                <th className="w-16 px-6 py-3">
+                                    <span className="sr-only">
+                                        {__('Actions')}
+                                    </span>
                                 </th>
                             </tr>
                         </thead>
-                        <tbody>
-                            {filteredEquipment.map((item) => (
-                                <tr
-                                    key={item.id}
-                                    className="border-b transition-colors hover:bg-muted/50"
-                                >
-                                    <td className="p-4 align-middle font-medium">
-                                        {item.equipment_number}
-                                    </td>
-                                    <td className="p-4 align-middle">
-                                        {item.equipment_model?.model_name ||
-                                            '-'}
-                                    </td>
-                                    <td className="p-4 align-middle">
-                                        {item.serial_number || '-'}
-                                    </td>
-                                    <td className="p-4 align-middle capitalize">
-                                        {item.condition}
-                                    </td>
-                                    <td className="p-4 align-middle capitalize">
-                                        {item.status}
-                                    </td>
-                                    <td className="p-4 text-right align-middle">
-                                        <div className="flex justify-end gap-2">
-                                            <Button
-                                                variant="ghost"
-                                                size="icon"
-                                                onClick={() => openEdit(item)}
-                                            >
-                                                <Pencil className="h-4 w-4" />
-                                            </Button>
-                                            <Button
-                                                variant="ghost"
-                                                size="icon"
-                                                onClick={() =>
-                                                    setDeletingEquipment(item)
-                                                }
-                                            >
-                                                <Trash2 className="h-4 w-4 text-destructive" />
-                                            </Button>
-                                        </div>
-                                    </td>
-                                </tr>
-                            ))}
-                            {filteredEquipment.length === 0 && (
+                        <tbody className="divide-y text-sm">
+                            {equipment.data.length === 0 ? (
                                 <tr>
-                                    <td
-                                        colSpan={6}
-                                        className="p-8 text-center text-muted-foreground"
-                                    >
-                                        {__('No equipment found.')}
+                                    <td colSpan={6}>
+                                        <EmptyState
+                                            icon={
+                                                <MonitorSmartphone className="size-6" />
+                                            }
+                                            title={
+                                                isFiltered
+                                                    ? __(
+                                                          'No equipment matches the filters',
+                                                      )
+                                                    : __('No equipment found.')
+                                            }
+                                            action={
+                                                mayManage &&
+                                                !isFiltered && (
+                                                    <Button
+                                                        variant="outline"
+                                                        onClick={() =>
+                                                            openForm(null)
+                                                        }
+                                                        className="cursor-pointer gap-2"
+                                                    >
+                                                        <Plus className="size-4" />
+                                                        {__('Add Equipment')}
+                                                    </Button>
+                                                )
+                                            }
+                                        />
                                     </td>
                                 </tr>
+                            ) : (
+                                equipment.data.map((unit) => (
+                                    <tr
+                                        key={unit.id}
+                                        onClick={() =>
+                                            router.visit(
+                                                equipmentShow.url(unit.id),
+                                            )
+                                        }
+                                        className={tableRowClass}
+                                    >
+                                        <td className="px-6 py-3">
+                                            <p className="font-medium text-foreground">
+                                                {modelLabel(
+                                                    unit.equipment_model,
+                                                )}
+                                            </p>
+                                            <p className="font-mono text-xs text-muted-foreground">
+                                                {unit.equipment_number}
+                                            </p>
+                                        </td>
+                                        <td className="px-6 py-3 text-muted-foreground">
+                                            {unit.equipment_model
+                                                ?.equipment_category?.name ??
+                                                '—'}
+                                        </td>
+                                        <td className="px-6 py-3 font-mono text-xs text-muted-foreground">
+                                            {unit.serial_number || '—'}
+                                        </td>
+                                        <td className="px-6 py-3">
+                                            <EquipmentConditionBadge
+                                                condition={unit.condition}
+                                            />
+                                        </td>
+                                        <td className="px-6 py-3">
+                                            <EquipmentStatusBadge
+                                                status={unit.status}
+                                            />
+                                        </td>
+                                        <td
+                                            className="px-6 py-3"
+                                            onClick={(e) => e.stopPropagation()}
+                                        >
+                                            <div className="flex items-center justify-end">
+                                                <DropdownMenu>
+                                                    <DropdownMenuTrigger
+                                                        asChild
+                                                    >
+                                                        <Button
+                                                            variant="ghost"
+                                                            size="icon"
+                                                            aria-label={__(
+                                                                'Actions',
+                                                            )}
+                                                            className="size-8 cursor-pointer text-muted-foreground"
+                                                        >
+                                                            <MoreHorizontal className="size-4" />
+                                                        </Button>
+                                                    </DropdownMenuTrigger>
+                                                    <DropdownMenuContent
+                                                        align="end"
+                                                        className="w-44"
+                                                    >
+                                                        <DropdownMenuItem
+                                                            onSelect={() =>
+                                                                router.visit(
+                                                                    equipmentShow.url(
+                                                                        unit.id,
+                                                                    ),
+                                                                )
+                                                            }
+                                                            className="cursor-pointer"
+                                                        >
+                                                            <Eye className="size-4" />
+                                                            {__('View')}
+                                                        </DropdownMenuItem>
+                                                        {mayManage && (
+                                                            <>
+                                                                <DropdownMenuItem
+                                                                    onSelect={() =>
+                                                                        openForm(
+                                                                            unit,
+                                                                        )
+                                                                    }
+                                                                    className="cursor-pointer"
+                                                                >
+                                                                    <Pencil className="size-4" />
+                                                                    {__('Edit')}
+                                                                </DropdownMenuItem>
+                                                                <DropdownMenuSeparator />
+                                                                <DropdownMenuItem
+                                                                    onSelect={() =>
+                                                                        setDeleting(
+                                                                            unit,
+                                                                        )
+                                                                    }
+                                                                    className="cursor-pointer text-destructive focus:text-destructive"
+                                                                >
+                                                                    <Trash2 className="size-4" />
+                                                                    {__(
+                                                                        'Delete',
+                                                                    )}
+                                                                </DropdownMenuItem>
+                                                            </>
+                                                        )}
+                                                    </DropdownMenuContent>
+                                                </DropdownMenu>
+                                            </div>
+                                        </td>
+                                    </tr>
+                                ))
                             )}
                         </tbody>
                     </table>
-                </div>
+                </TableCard>
             </div>
 
-            {/* Create Dialog */}
-            <Dialog open={isCreating} onOpenChange={setIsCreating}>
-                <DialogContent className="sm:max-w-[500px]">
-                    <DialogHeader>
-                        <DialogTitle>{__('Add New Equipment')}</DialogTitle>
-                        <DialogDescription>
-                            {__('Enter details for the new equipment unit.')}
-                        </DialogDescription>
-                    </DialogHeader>
-                    <form onSubmit={handleCreate}>
-                        <div className="grid gap-4 py-4">
-                            <div className="grid gap-2">
-                                <Label htmlFor="model">{__('Model')}</Label>
-                                <Select
-                                    onValueChange={(value) =>
-                                        createForm.setData(
-                                            'equipment_model_id',
-                                            value,
-                                        )
-                                    }
-                                    value={createForm.data.equipment_model_id}
-                                >
-                                    <SelectTrigger>
-                                        <SelectValue
-                                            placeholder={__('Select model')}
-                                        />
-                                    </SelectTrigger>
-                                    <SelectContent>
-                                        {equipmentModels.map((model) => (
-                                            <SelectItem
-                                                key={model.id}
-                                                value={model.id.toString()}
-                                            >
-                                                {model.manufacturer}{' '}
-                                                {model.brand} -{' '}
-                                                {model.model_name}
-                                            </SelectItem>
-                                        ))}
-                                    </SelectContent>
-                                </Select>
-                            </div>
-                            <div className="grid grid-cols-2 gap-4">
-                                <div className="grid gap-2">
-                                    <Label htmlFor="equipment_number">
-                                        {__('Equipment Number')}
-                                    </Label>
-                                    <Input
-                                        id="equipment_number"
-                                        value={createForm.data.equipment_number}
-                                        onChange={(e) =>
-                                            createForm.setData(
-                                                'equipment_number',
-                                                e.target.value,
-                                            )
-                                        }
-                                        required
-                                    />
-                                </div>
-                                <div className="grid gap-2">
-                                    <Label htmlFor="serial_number">
-                                        {__('Serial Number')}
-                                    </Label>
-                                    <Input
-                                        id="serial_number"
-                                        value={createForm.data.serial_number}
-                                        onChange={(e) =>
-                                            createForm.setData(
-                                                'serial_number',
-                                                e.target.value,
-                                            )
-                                        }
-                                    />
-                                </div>
-                            </div>
-                            <div className="grid grid-cols-2 gap-4">
-                                <div className="grid gap-2">
-                                    <Label htmlFor="acquisition_date">
-                                        {__('Acquisition Date')}
-                                    </Label>
-                                    <Input
-                                        id="acquisition_date"
-                                        type="date"
-                                        value={createForm.data.acquisition_date}
-                                        onChange={(e) =>
-                                            createForm.setData(
-                                                'acquisition_date',
-                                                e.target.value,
-                                            )
-                                        }
-                                        required
-                                    />
-                                </div>
-                                <div className="grid gap-2">
-                                    <Label htmlFor="acquisition_cost">
-                                        {__('Acquisition Cost')}
-                                    </Label>
-                                    <Input
-                                        id="acquisition_cost"
-                                        type="number"
-                                        step="0.01"
-                                        value={createForm.data.acquisition_cost}
-                                        onChange={(e) =>
-                                            createForm.setData(
-                                                'acquisition_cost',
-                                                e.target.value,
-                                            )
-                                        }
-                                        required
-                                    />
-                                </div>
-                            </div>
-                            <div className="grid grid-cols-2 gap-4">
-                                <div className="grid gap-2">
-                                    <Label htmlFor="condition">
-                                        {__('Condition')}
-                                    </Label>
-                                    <Select
-                                        onValueChange={(value) =>
-                                            createForm.setData(
-                                                'condition',
-                                                value,
-                                            )
-                                        }
-                                        value={createForm.data.condition}
-                                    >
-                                        <SelectTrigger>
-                                            <SelectValue
-                                                placeholder={__(
-                                                    'Select condition',
-                                                )}
-                                            />
-                                        </SelectTrigger>
-                                        <SelectContent>
-                                            <SelectItem value="new">
-                                                {__('New')}
-                                            </SelectItem>
-                                            <SelectItem value="good">
-                                                {__('Good')}
-                                            </SelectItem>
-                                            <SelectItem value="fair">
-                                                {__('Fair')}
-                                            </SelectItem>
-                                            <SelectItem value="poor">
-                                                {__('Poor')}
-                                            </SelectItem>
-                                            <SelectItem value="broken">
-                                                {__('Broken')}
-                                            </SelectItem>
-                                        </SelectContent>
-                                    </Select>
-                                </div>
-                                <div className="grid gap-2">
-                                    <Label htmlFor="status">
-                                        {__('Status')}
-                                    </Label>
-                                    <Select
-                                        onValueChange={(value) =>
-                                            createForm.setData('status', value)
-                                        }
-                                        value={createForm.data.status}
-                                    >
-                                        <SelectTrigger>
-                                            <SelectValue
-                                                placeholder={__(
-                                                    'Select status',
-                                                )}
-                                            />
-                                        </SelectTrigger>
-                                        <SelectContent>
-                                            <SelectItem value="available">
-                                                {__('Available')}
-                                            </SelectItem>
-                                            <SelectItem value="in_use">
-                                                {__('In Use')}
-                                            </SelectItem>
-                                            <SelectItem value="maintenance">
-                                                {__('In Maintenance')}
-                                            </SelectItem>
-                                            <SelectItem value="disposed">
-                                                {__('Disposed')}
-                                            </SelectItem>
-                                        </SelectContent>
-                                    </Select>
-                                </div>
-                            </div>
-                            <div className="grid gap-2">
-                                <Label htmlFor="notes">{__('Notes')}</Label>
-                                <Textarea
-                                    id="notes"
-                                    value={createForm.data.notes}
-                                    onChange={(e) =>
-                                        createForm.setData(
-                                            'notes',
-                                            e.target.value,
-                                        )
-                                    }
-                                />
-                            </div>
-                        </div>
-                        <DialogFooter>
-                            <Button
-                                type="button"
-                                variant="outline"
-                                onClick={() => setIsCreating(false)}
-                            >
-                                {__('Cancel')}
-                            </Button>
-                            <Button
-                                type="submit"
-                                disabled={createForm.processing}
-                            >
-                                {__('Save')}
-                            </Button>
-                        </DialogFooter>
-                    </form>
-                </DialogContent>
-            </Dialog>
+            <EquipmentFormModal
+                key={formKey}
+                open={formOpen}
+                onOpenChange={setFormOpen}
+                equipment={editing}
+                equipmentModels={equipmentModels}
+                statuses={statuses}
+                conditions={conditions}
+            />
 
-            {/* Edit Dialog */}
-            <Dialog
-                open={!!editingEquipment}
-                onOpenChange={() => setEditingEquipment(null)}
-            >
-                <DialogContent className="sm:max-w-[500px]">
-                    <DialogHeader>
-                        <DialogTitle>{__('Edit Equipment')}</DialogTitle>
-                        <DialogDescription>
-                            {__('Update the equipment details.')}
-                        </DialogDescription>
-                    </DialogHeader>
-                    <form onSubmit={handleUpdate}>
-                        <div className="grid gap-4 py-4">
-                            <div className="grid gap-2">
-                                <Label htmlFor="edit-model">
-                                    {__('Model')}
-                                </Label>
-                                <Select
-                                    onValueChange={(value) =>
-                                        editForm.setData(
-                                            'equipment_model_id',
-                                            value,
-                                        )
-                                    }
-                                    value={editForm.data.equipment_model_id}
-                                >
-                                    <SelectTrigger>
-                                        <SelectValue
-                                            placeholder={__('Select model')}
-                                        />
-                                    </SelectTrigger>
-                                    <SelectContent>
-                                        {equipmentModels.map((model) => (
-                                            <SelectItem
-                                                key={model.id}
-                                                value={model.id.toString()}
-                                            >
-                                                {model.manufacturer}{' '}
-                                                {model.brand} -{' '}
-                                                {model.model_name}
-                                            </SelectItem>
-                                        ))}
-                                    </SelectContent>
-                                </Select>
-                            </div>
-                            <div className="grid grid-cols-2 gap-4">
-                                <div className="grid gap-2">
-                                    <Label htmlFor="edit-equipment_number">
-                                        {__('Equipment Number')}
-                                    </Label>
-                                    <Input
-                                        id="edit-equipment_number"
-                                        value={editForm.data.equipment_number}
-                                        onChange={(e) =>
-                                            editForm.setData(
-                                                'equipment_number',
-                                                e.target.value,
-                                            )
-                                        }
-                                        required
-                                    />
-                                </div>
-                                <div className="grid gap-2">
-                                    <Label htmlFor="edit-serial_number">
-                                        {__('Serial Number')}
-                                    </Label>
-                                    <Input
-                                        id="edit-serial_number"
-                                        value={editForm.data.serial_number}
-                                        onChange={(e) =>
-                                            editForm.setData(
-                                                'serial_number',
-                                                e.target.value,
-                                            )
-                                        }
-                                    />
-                                </div>
-                            </div>
-                            <div className="grid grid-cols-2 gap-4">
-                                <div className="grid gap-2">
-                                    <Label htmlFor="edit-condition">
-                                        {__('Condition')}
-                                    </Label>
-                                    <Select
-                                        onValueChange={(value) =>
-                                            editForm.setData('condition', value)
-                                        }
-                                        value={editForm.data.condition}
-                                    >
-                                        <SelectTrigger>
-                                            <SelectValue
-                                                placeholder={__(
-                                                    'Select condition',
-                                                )}
-                                            />
-                                        </SelectTrigger>
-                                        <SelectContent>
-                                            <SelectItem value="new">
-                                                {__('New')}
-                                            </SelectItem>
-                                            <SelectItem value="good">
-                                                {__('Good')}
-                                            </SelectItem>
-                                            <SelectItem value="fair">
-                                                {__('Fair')}
-                                            </SelectItem>
-                                            <SelectItem value="poor">
-                                                {__('Poor')}
-                                            </SelectItem>
-                                            <SelectItem value="broken">
-                                                {__('Broken')}
-                                            </SelectItem>
-                                        </SelectContent>
-                                    </Select>
-                                </div>
-                                <div className="grid gap-2">
-                                    <Label htmlFor="edit-status">
-                                        {__('Status')}
-                                    </Label>
-                                    <Select
-                                        onValueChange={(value) =>
-                                            editForm.setData('status', value)
-                                        }
-                                        value={editForm.data.status}
-                                    >
-                                        <SelectTrigger>
-                                            <SelectValue
-                                                placeholder={__(
-                                                    'Select status',
-                                                )}
-                                            />
-                                        </SelectTrigger>
-                                        <SelectContent>
-                                            <SelectItem value="available">
-                                                {__('Available')}
-                                            </SelectItem>
-                                            <SelectItem value="in_use">
-                                                {__('In Use')}
-                                            </SelectItem>
-                                            <SelectItem value="maintenance">
-                                                {__('In Maintenance')}
-                                            </SelectItem>
-                                            <SelectItem value="disposed">
-                                                {__('Disposed')}
-                                            </SelectItem>
-                                        </SelectContent>
-                                    </Select>
-                                </div>
-                            </div>
-                            <div className="grid gap-2">
-                                <Label htmlFor="edit-notes">
-                                    {__('Notes')}
-                                </Label>
-                                <Textarea
-                                    id="edit-notes"
-                                    value={editForm.data.notes}
-                                    onChange={(e) =>
-                                        editForm.setData(
-                                            'notes',
-                                            e.target.value,
-                                        )
-                                    }
-                                />
-                            </div>
-                        </div>
-                        <DialogFooter>
-                            <Button
-                                type="button"
-                                variant="outline"
-                                onClick={() => setEditingEquipment(null)}
-                            >
-                                {__('Cancel')}
-                            </Button>
-                            <Button
-                                type="submit"
-                                disabled={editForm.processing}
-                            >
-                                {__('Update')}
-                            </Button>
-                        </DialogFooter>
-                    </form>
-                </DialogContent>
-            </Dialog>
-
-            {/* Delete Dialog */}
-            <Dialog
-                open={!!deletingEquipment}
-                onOpenChange={() => setDeletingEquipment(null)}
-            >
-                <DialogContent>
-                    <DialogHeader>
-                        <DialogTitle>{__('Delete Equipment')}</DialogTitle>
-                        <DialogDescription>
-                            {__(
-                                'Are you sure you want to delete ":name"? This action cannot be undone.',
-                                { name: deletingEquipment?.equipment_number },
-                            )}
-                        </DialogDescription>
-                    </DialogHeader>
-                    <DialogFooter>
-                        <Button
-                            variant="outline"
-                            onClick={() => setDeletingEquipment(null)}
-                        >
-                            {__('Cancel')}
-                        </Button>
-                        <Button variant="destructive" onClick={handleDelete}>
-                            {__('Delete')}
-                        </Button>
-                    </DialogFooter>
-                </DialogContent>
-            </Dialog>
+            <ConfirmDeleteDialog
+                open={deleting !== null}
+                title={__('Delete Equipment')}
+                description={__(
+                    'Delete equipment ":number"? Units that have distribution, loan or maintenance records cannot be deleted.',
+                    { number: deleting?.equipment_number ?? '' },
+                )}
+                processing={isDeleting}
+                onCancel={() => setDeleting(null)}
+                onConfirm={confirmDelete}
+            />
         </>
     );
 }
@@ -674,6 +528,6 @@ export default function EquipmentIndex({
 EquipmentIndex.layout = {
     breadcrumbs: [
         { title: __('Equipment'), href: '#' },
-        { title: __('List'), href: equipmentIndex() },
+        { title: __('Equipment List'), href: equipmentIndex() },
     ],
 };

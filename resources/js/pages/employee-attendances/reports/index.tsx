@@ -1,16 +1,35 @@
 import { Head, Link, router } from '@inertiajs/react';
-import { Eye, Search, X, Calendar, ArrowLeft } from 'lucide-react';
-import { useState, useEffect } from 'react';
-import { Button } from '@/components/ui/button';
-import { Input } from '@/components/ui/input';
+import {
+    ArrowLeft,
+    ChevronRight,
+    FileText,
+    Plane,
+    Timer,
+    UserCheck,
+    UserX,
+} from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
+import {
+    EmptyState,
+    PageHeader,
+    SearchInput,
+    Stat,
+    StatGroup,
+    TableCard,
+    tableHeadRowClass,
+    tableRowClass,
+} from '@/components/management-ui';
+import { Avatar, AvatarFallback } from '@/components/ui/avatar';
 import { useDebounce } from '@/hooks/use-debounce';
+import { useInitials } from '@/hooks/use-initials';
 import { __ } from '@/lib/i18n';
 import { index as attendanceIndex } from '@/routes/employee-attendances';
 import {
     index as reportIndex,
     show as reportShow,
 } from '@/routes/employee-attendances/reports';
-import type { Auth } from '@/types';
+import { todayString } from '../components/attendance-utils';
+import { MonthInput, monthLabel } from '../components/month-input';
 
 type EmployeeReport = {
     id: string;
@@ -24,191 +43,193 @@ type EmployeeReport = {
 };
 
 type PageProps = {
-    auth: Auth;
     report: EmployeeReport[];
     filters: {
-        search?: string;
-        month?: string;
+        search?: string | null;
+        month?: string | null;
     };
-    [key: string]: any;
 };
 
+const countColumns: { key: keyof EmployeeReport; label: string }[] = [
+    { key: 'present_count', label: 'Presents' },
+    { key: 'absent_count', label: 'Absents' },
+    { key: 'leave_count', label: 'Leaves' },
+    { key: 'overtime_count', label: 'Overtime' },
+    { key: 'holiday_count', label: 'Holidays' },
+];
+
 export default function ReportsIndex({ report = [], filters }: PageProps) {
+    const getInitials = useInitials();
     const [search, setSearch] = useState(filters.search || '');
     const [month, setMonth] = useState(
-        filters.month || new Date().toISOString().split('T')[0].substring(0, 7),
+        filters.month || todayString().slice(0, 7),
     );
-    const debouncedSearch = useDebounce(search, 500);
+    const debouncedSearch = useDebounce(search, 400);
+    const isFirstRender = useRef(true);
 
     useEffect(() => {
+        if (isFirstRender.current) {
+            isFirstRender.current = false;
+
+            return;
+        }
+
         router.get(
             reportIndex.url(),
-            { search: debouncedSearch, month },
-            {
-                preserveState: true,
-                preserveScroll: true,
-                replace: true,
-            },
+            { search: debouncedSearch || undefined, month },
+            { preserveState: true, preserveScroll: true, replace: true },
         );
     }, [debouncedSearch, month]);
 
+    const total = (key: keyof EmployeeReport): number =>
+        report.reduce((sum, row) => sum + Number(row[key]), 0);
+
     return (
-        <div className="container mx-auto space-y-6 px-4 py-8">
+        <>
             <Head title={__('Attendance Monthly Report')} />
 
-            <div className="flex flex-col gap-4 border-b pb-5 sm:flex-row sm:items-center sm:justify-between dark:border-zinc-800">
-                <div className="flex items-center gap-3">
-                    <Link href={attendanceIndex()}>
-                        <Button
-                            variant="ghost"
-                            size="icon"
-                            className="cursor-pointer"
-                        >
-                            <ArrowLeft className="h-4 w-4" />
-                        </Button>
-                    </Link>
-                    <div>
-                        <h1 className="bg-gradient-to-r from-violet-600 to-indigo-600 bg-clip-text text-3xl font-bold tracking-tight text-transparent dark:from-violet-400 dark:to-indigo-400">
-                            {__('Attendance Monthly Report')}
-                        </h1>
-                        <p className="mt-1 text-muted-foreground">
-                            {__(
-                                'Monthly summary of employee attendance stats (Presents, Absents, Leaves, Overtime, Holidays).',
-                            )}
-                        </p>
-                    </div>
-                </div>
-            </div>
-
-            <div className="flex flex-col items-center justify-between gap-4 rounded-xl border bg-zinc-50 p-4 md:flex-row dark:border-zinc-800 dark:bg-zinc-900/50">
-                <div className="relative w-full md:max-w-xs">
-                    <Search className="absolute top-3 left-3 h-4 w-4 text-muted-foreground" />
-                    <Input
-                        type="search"
-                        placeholder={__('Search employees...')}
-                        className="bg-white pr-9 pl-9 dark:bg-zinc-900"
-                        value={search}
-                        onChange={(e) => setSearch(e.target.value)}
-                    />
-                    {search && (
-                        <button
-                            type="button"
-                            onClick={() => setSearch('')}
-                            className="absolute top-3 right-3 text-muted-foreground hover:text-foreground"
-                        >
-                            <X className="h-4 w-4" />
-                        </button>
+            <div className="container mx-auto max-w-7xl space-y-6 px-4 py-8">
+                <PageHeader
+                    title={__('Attendance Monthly Report')}
+                    description={__(
+                        'Monthly summary of employee attendance stats (Presents, Absents, Leaves, Overtime, Holidays).',
                     )}
-                </div>
+                >
+                    <Link
+                        href={attendanceIndex()}
+                        className="mb-3 inline-flex items-center gap-2 text-sm text-muted-foreground transition-colors hover:text-foreground"
+                    >
+                        <ArrowLeft className="size-4" />
+                        {__('Back to Attendance')}
+                    </Link>
+                </PageHeader>
 
-                <div className="flex w-full flex-wrap gap-3 md:w-auto">
-                    <div className="flex items-center gap-2 rounded-md border bg-white px-3 py-2 text-sm text-zinc-700 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-300">
-                        <Calendar className="h-4 w-4 text-muted-foreground" />
-                        <input
-                            type="month"
-                            value={month}
-                            onChange={(e) => setMonth(e.target.value)}
-                            className="w-36 border-0 bg-transparent p-0 text-sm outline-hidden focus:ring-0"
-                        />
-                    </div>
-                </div>
-            </div>
+                <StatGroup columns={4}>
+                    <Stat
+                        label={__('Presents')}
+                        icon={<UserCheck className="size-5" />}
+                        value={total('present_count')}
+                        hint={monthLabel(month)}
+                    />
+                    <Stat
+                        label={__('Absents')}
+                        icon={<UserX className="size-5" />}
+                        value={total('absent_count')}
+                    />
+                    <Stat
+                        label={__('Leaves')}
+                        icon={<Plane className="size-5" />}
+                        value={total('leave_count')}
+                    />
+                    <Stat
+                        label={__('Overtime')}
+                        icon={<Timer className="size-5" />}
+                        value={total('overtime_count')}
+                    />
+                </StatGroup>
 
-            <div className="overflow-hidden rounded-2xl border bg-white shadow-xs dark:border-zinc-800 dark:bg-zinc-900">
-                <div className="overflow-x-auto">
-                    <table className="w-full border-collapse text-left">
+                <TableCard
+                    toolbar={
+                        <>
+                            <SearchInput
+                                value={search}
+                                onChange={setSearch}
+                                placeholder={__('Search employees...')}
+                            />
+                            <MonthInput value={month} onChange={setMonth} />
+                        </>
+                    }
+                    footer={
+                        report.length > 0 &&
+                        __('Showing :count employees for :month', {
+                            count: report.length,
+                            month: monthLabel(month),
+                        })
+                    }
+                >
+                    <table className="w-full min-w-[820px] border-collapse text-left">
                         <thead>
-                            <tr className="border-b bg-zinc-50 text-xs font-semibold tracking-wider text-muted-foreground uppercase dark:border-zinc-800 dark:bg-zinc-900">
-                                <th className="px-6 py-4">{__('Emp #')}</th>
-                                <th className="px-6 py-4">
-                                    {__('Employee Name')}
-                                </th>
-                                <th className="px-6 py-4 text-center">
-                                    {__('Presents')}
-                                </th>
-                                <th className="px-6 py-4 text-center">
-                                    {__('Absents')}
-                                </th>
-                                <th className="px-6 py-4 text-center">
-                                    {__('Leaves')}
-                                </th>
-                                <th className="px-6 py-4 text-center">
-                                    {__('Overtime')}
-                                </th>
-                                <th className="px-6 py-4 text-center">
-                                    {__('Holidays')}
-                                </th>
-                                <th className="px-6 py-4 text-right">
-                                    {__('Actions')}
+                            <tr className={tableHeadRowClass}>
+                                <th className="px-6 py-3">{__('Employee')}</th>
+                                {countColumns.map((column) => (
+                                    <th
+                                        key={column.key}
+                                        className="w-28 px-6 py-3 text-right"
+                                    >
+                                        {__(column.label)}
+                                    </th>
+                                ))}
+                                <th className="w-12 px-6 py-3">
+                                    <span className="sr-only">
+                                        {__('Actions')}
+                                    </span>
                                 </th>
                             </tr>
                         </thead>
-                        <tbody className="divide-y divide-zinc-200 text-sm dark:divide-zinc-800">
-                            {report.length > 0 ? (
+                        <tbody className="divide-y text-sm">
+                            {report.length === 0 ? (
+                                <tr>
+                                    <td colSpan={countColumns.length + 2}>
+                                        <EmptyState
+                                            icon={
+                                                <FileText className="size-6" />
+                                            }
+                                            title={__(
+                                                'No employee records found.',
+                                            )}
+                                        />
+                                    </td>
+                                </tr>
+                            ) : (
                                 report.map((row) => (
                                     <tr
                                         key={row.id}
-                                        className="transition-colors hover:bg-zinc-50/50 dark:hover:bg-zinc-900/50"
-                                    >
-                                        <td className="px-6 py-4">
-                                            <code className="rounded bg-zinc-100 px-1.5 py-0.5 font-mono text-xs text-zinc-800 dark:bg-zinc-800 dark:text-zinc-300">
-                                                {row.emp_number}
-                                            </code>
-                                        </td>
-                                        <td className="px-6 py-4">
-                                            <span className="font-semibold text-zinc-900 dark:text-zinc-50">
-                                                {row.name}
-                                            </span>
-                                        </td>
-                                        <td className="px-6 py-4 text-center font-semibold text-emerald-600 dark:text-emerald-400">
-                                            {row.present_count}
-                                        </td>
-                                        <td className="px-6 py-4 text-center font-semibold text-rose-600 dark:text-rose-400">
-                                            {row.absent_count}
-                                        </td>
-                                        <td className="px-6 py-4 text-center font-semibold text-indigo-600 dark:text-indigo-400">
-                                            {row.leave_count}
-                                        </td>
-                                        <td className="px-6 py-4 text-center font-semibold text-amber-600 dark:text-amber-400">
-                                            {row.overtime_count}
-                                        </td>
-                                        <td className="px-6 py-4 text-center font-semibold text-zinc-500 dark:text-zinc-400">
-                                            {row.holiday_count}
-                                        </td>
-                                        <td className="px-6 py-4 text-right">
-                                            <Link
-                                                href={reportShow.url(
+                                        onClick={() =>
+                                            router.visit(
+                                                reportShow.url(
                                                     { employee: row.id },
                                                     { query: { month } },
-                                                )}
+                                                ),
+                                            )
+                                        }
+                                        className={tableRowClass}
+                                    >
+                                        <td className="px-6 py-4">
+                                            <div className="flex items-center gap-3">
+                                                <Avatar className="size-9">
+                                                    <AvatarFallback className="bg-primary/10 text-xs font-medium text-primary">
+                                                        {getInitials(row.name)}
+                                                    </AvatarFallback>
+                                                </Avatar>
+                                                <div className="min-w-0">
+                                                    <p className="truncate font-medium text-foreground">
+                                                        {row.name}
+                                                    </p>
+                                                    <p className="truncate font-mono text-xs text-muted-foreground">
+                                                        {row.emp_number}
+                                                    </p>
+                                                </div>
+                                            </div>
+                                        </td>
+                                        {countColumns.map((column) => (
+                                            <td
+                                                key={column.key}
+                                                className="px-6 py-4 text-right font-mono text-foreground tabular-nums"
                                             >
-                                                <Button
-                                                    variant="ghost"
-                                                    size="sm"
-                                                    className="cursor-pointer gap-1 text-indigo-600 hover:text-indigo-900 dark:text-indigo-400 dark:hover:text-indigo-300"
-                                                >
-                                                    <Eye className="h-4 w-4" />{' '}
-                                                    {__('View Details')}
-                                                </Button>
-                                            </Link>
+                                                {row[column.key]}
+                                            </td>
+                                        ))}
+                                        <td className="px-6 py-4 text-right">
+                                            <ChevronRight className="ml-auto size-4 text-muted-foreground/60 transition-colors group-hover:text-foreground" />
                                         </td>
                                     </tr>
                                 ))
-                            ) : (
-                                <tr>
-                                    <td
-                                        colSpan={8}
-                                        className="py-8 text-center text-muted-foreground"
-                                    >
-                                        {__('No employee records found.')}
-                                    </td>
-                                </tr>
                             )}
                         </tbody>
                     </table>
-                </div>
+                </TableCard>
             </div>
-        </div>
+        </>
     );
 }
 

@@ -2,7 +2,6 @@ import { Link, usePage } from '@inertiajs/react';
 import {
     Award,
     Check,
-    CloudDownload,
     ChevronDown,
     FileSignature,
     KeyRound,
@@ -29,7 +28,6 @@ import { index as employeeTypesIndex } from '@/routes/employee-types';
 import { index as employeesIndex } from '@/routes/employees';
 import { index as employmentContractsIndex } from '@/routes/employment-contracts';
 import { index as employmentTypesIndex } from '@/routes/employment-types';
-import { index as sisterAccountsIndex } from '@/routes/sister-accounts';
 import type { Auth } from '@/types';
 
 export type HrConfigurationPage =
@@ -38,8 +36,7 @@ export type HrConfigurationPage =
     | 'employment-contracts'
     | 'employment-types'
     | 'employee-ranks'
-    | 'accounts'
-    | 'sister-accounts';
+    | 'accounts';
 
 type MenuEntry = {
     page: HrConfigurationPage;
@@ -53,8 +50,9 @@ type MenuEntry = {
 /**
  * The dropdown next to the add button on the employee pages and their master
  * data pages. It lists every page so each one can be reached from the others.
- * The master data pages need employment.view (ranks hr.view); Accounts and SISTER
- * Accounts need hr.admin; the menu is hidden when none of its pages is open to the user.
+ * The master data pages need employment.view (ranks hr.view); Accounts needs
+ * hr.admin (SISTER Accounts is opened from the SISTER account). The menu is
+ * hidden when none of its pages is open to the user.
  */
 export function HrConfigurationMenu({
     current,
@@ -108,13 +106,6 @@ export function HrConfigurationMenu({
                 label: __('Accounts'),
                 icon: <KeyRound className="size-4" />,
                 href: accountsIndex(),
-            },
-            {
-                page: 'sister-accounts',
-                permissions: ['hr.admin'],
-                label: __('SISTER Accounts'),
-                icon: <CloudDownload className="size-4" />,
-                href: sisterAccountsIndex(),
             },
         ] satisfies MenuEntry[]
     ).filter(isAllowed);

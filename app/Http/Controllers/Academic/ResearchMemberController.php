@@ -7,9 +7,7 @@ use App\Http\Requests\ResearchMemberStoreRequest;
 use App\Http\Requests\ResearchMemberUpdateRequest;
 use App\Models\ResearchMember;
 use Illuminate\Http\RedirectResponse;
-use Illuminate\Http\Request;
 use Inertia\Inertia;
-use Inertia\Response;
 
 class ResearchMemberController extends Controller
 {
@@ -18,31 +16,33 @@ class ResearchMemberController extends Controller
         $this->middleware('permission:research.manage');
     }
 
-    public function index(Request $request): Response
-    {
-        return Inertia::render('research/members/index', [
-            'researchMembers' => ResearchMember::with(['research', 'user'])->get(),
-        ]);
-    }
-
     public function store(ResearchMemberStoreRequest $request): RedirectResponse
     {
         ResearchMember::create($request->validated());
 
-        return back()->with('success', __('Member added successfully.'));
+        Inertia::flash('toast', ['type' => 'success', 'message' => __('Member added successfully.')]);
+
+        return back();
     }
 
+    /**
+     * Change a member's role. Who the member is stays fixed.
+     */
     public function update(ResearchMemberUpdateRequest $request, ResearchMember $researchMember): RedirectResponse
     {
         $researchMember->update($request->validated());
 
-        return back()->with('success', __('Member updated successfully.'));
+        Inertia::flash('toast', ['type' => 'success', 'message' => __('Member updated successfully.')]);
+
+        return back();
     }
 
-    public function destroy(Request $request, ResearchMember $researchMember): RedirectResponse
+    public function destroy(ResearchMember $researchMember): RedirectResponse
     {
         $researchMember->delete();
 
-        return back()->with('success', __('Member removed successfully.'));
+        Inertia::flash('toast', ['type' => 'success', 'message' => __('Member removed successfully.')]);
+
+        return back();
     }
 }

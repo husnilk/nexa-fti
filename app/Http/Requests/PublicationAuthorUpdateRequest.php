@@ -20,11 +20,8 @@ class PublicationAuthorUpdateRequest extends FormRequest
     public function rules(): array
     {
         return [
-            'publication_id' => ['required', 'string', 'exists:publications,id'],
-            'author_id' => ['required', 'string', 'exists:users,id'],
-            'author_order' => ['required', 'integer'],
+            'author_order' => ['required', 'integer', 'min:1'],
             'is_corresponding' => ['boolean'],
-            'user_id' => ['required', 'string', 'exists:users,id'],
         ];
     }
 }

@@ -45,10 +45,6 @@ test('unauthorized user is forbidden from certification module', function () {
         ->assertForbidden();
 
     actingAs($this->unauthorizedUser)
-        ->get(route('certifications.create'))
-        ->assertForbidden();
-
-    actingAs($this->unauthorizedUser)
         ->post(route('certifications.store'), [])
         ->assertForbidden();
 });
@@ -67,20 +63,11 @@ test('authorized manager can view certifications list', function () {
         );
 });
 
-test('authorized manager can view create certification form', function () {
-    actingAs($this->manager)
-        ->get(route('certifications.create'))
-        ->assertOk()
-        ->assertInertia(fn ($page) => $page
-            ->component('certifications/create')
-            ->has('employees')
-        );
-});
-
 test('authorized manager can store a new certification', function () {
     $file = UploadedFile::fake()->create('certificate.pdf', 100);
 
     $response = actingAs($this->manager)
+        ->from(route('certifications.index'))
         ->post(route('certifications.store'), [
             'employee_id' => $this->employee->id,
             'name' => 'Certified Kubernetes Administrator',
@@ -121,21 +108,6 @@ test('authorized manager can view single certification detail', function () {
         );
 });
 
-test('authorized manager can view edit certification form', function () {
-    $certification = EmployeeCertification::factory()->create([
-        'employee_id' => $this->employee->id,
-    ]);
-
-    actingAs($this->manager)
-        ->get(route('certifications.edit', $certification))
-        ->assertOk()
-        ->assertInertia(fn ($page) => $page
-            ->component('certifications/edit')
-            ->has('certification')
-            ->has('employees')
-        );
-});
-
 test('authorized manager can update certification and upload new file', function () {
     $certification = EmployeeCertification::factory()->create([
         'employee_id' => $this->employee->id,
@@ -147,6 +119,7 @@ test('authorized manager can update certification and upload new file', function
     $newFile = UploadedFile::fake()->create('new_certificate.jpg', 200);
 
     $response = actingAs($this->manager)
+        ->from(route('certifications.show', $certification))
         ->put(route('certifications.update', $certification), [
             'employee_id' => $this->employee->id,
             'name' => 'New AWS Solutions Architect',
@@ -157,7 +130,7 @@ test('authorized manager can update certification and upload new file', function
             'certificate_file' => $newFile,
         ]);
 
-    $response->assertRedirect(route('certifications.index'));
+    $response->assertRedirect(route('certifications.show', $certification));
 
     $certification->refresh();
     expect($certification->name)->toBe('New AWS Solutions Architect');
@@ -186,4 +159,24 @@ test('authorized manager can delete certification', function () {
     ]);
 
     Storage::disk('public')->assertMissing('temp/cert.pdf');
+});
+
+test('the list and detail pages provide the form options and the expiry counts', function () {
+    $this->travelTo('2026-11-30');
+    EmployeeCertification::factory()->create(['employee_id' => $this->employee->id, 'expiry_date' => '2026-12-15']);
+    EmployeeCertification::factory()->create(['employee_id' => $this->employee->id, 'expiry_date' => '2026-01-01']);
+    $lifetime = EmployeeCertification::factory()->create(['employee_id' => $this->employee->id, 'expiry_date' => null]);
+
+    actingAs($this->manager)
+        ->get(route('certifications.index'))
+        ->assertInertia(fn ($page) => $page
+            ->where('summary.total', 3)
+            ->where('summary.valid', 2)
+            ->where('summary.expiring', 1)
+            ->where('summary.expired', 1)
+            ->has('employees'));
+
+    actingAs($this->manager)
+        ->get(route('certifications.show', $lifetime))
+        ->assertInertia(fn ($page) => $page->has('employees')->where('certification.certificate_url', null));
 });

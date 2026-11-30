@@ -1,24 +1,37 @@
-import { Head, Link, router, useForm, usePage } from '@inertiajs/react';
-import { Eye, Pencil, Plus, Search, Trash2, X } from 'lucide-react';
-import { useState } from 'react';
+import { Head, router, usePage } from '@inertiajs/react';
 import {
-    index as serviceIndex,
-    store,
-    update,
-    destroy,
-} from '@/actions/App/Http/Controllers/Academic/CommunityServiceController';
-import { Badge } from '@/components/ui/badge';
+    CircleCheck,
+    CircleDashed,
+    Eye,
+    HeartHandshake,
+    Loader,
+    MoreHorizontal,
+    Pencil,
+    Plus,
+    Trash2,
+} from 'lucide-react';
+import { useEffect, useState } from 'react';
+import CommunityServiceController from '@/actions/App/Http/Controllers/Academic/CommunityServiceController';
+import type { Paginated } from '@/components/management-ui';
+import {
+    EmptyState,
+    PageHeader,
+    PaginationFooter,
+    SearchInput,
+    Stat,
+    StatGroup,
+    TableCard,
+    tableHeadRowClass,
+    tableRowClass,
+} from '@/components/management-ui';
 import { Button } from '@/components/ui/button';
 import {
-    Dialog,
-    DialogContent,
-    DialogDescription,
-    DialogFooter,
-    DialogHeader,
-    DialogTitle,
-} from '@/components/ui/dialog';
-import { Input } from '@/components/ui/input';
-import { Label } from '@/components/ui/label';
+    DropdownMenu,
+    DropdownMenuContent,
+    DropdownMenuItem,
+    DropdownMenuSeparator,
+    DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu';
 import {
     Select,
     SelectContent,
@@ -26,599 +39,400 @@ import {
     SelectTrigger,
     SelectValue,
 } from '@/components/ui/select';
-import { __, intlLocale } from '@/lib/i18n';
-import type { Auth, CommunityService, CommunityServiceStatus } from '@/types';
+import { useDebounce } from '@/hooks/use-debounce';
+import { __ } from '@/lib/i18n';
+import { can } from '@/pages/employees/components/employee-utils';
+import { ConfirmDeleteDialog } from '@/pages/employees/components/record-ui';
+import {
+    formatPeriod,
+    ProjectStatusBadge,
+    projectStatusLabels,
+    projectStatuses,
+} from '@/pages/research/components/academic-utils';
+import {
+    index as serviceIndex,
+    show as serviceShow,
+} from '@/routes/community-services';
+import type { Auth, CommunityService } from '@/types';
+import { CommunityServiceFormModal } from './components/community-service-form-modal';
 
-interface PageProps {
+type PageProps = {
     auth: Auth;
-    communityServices: CommunityService[];
-}
-
-const statusColors: Record<CommunityServiceStatus, string> = {
-    proposed:
-        'bg-amber-50 text-amber-700 dark:bg-amber-950/35 dark:text-amber-400',
-    ongoing:
-        'bg-indigo-50 text-indigo-700 dark:bg-indigo-950/35 dark:text-indigo-400',
-    completed:
-        'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/35 dark:text-emerald-400',
+    communityServices: Paginated<CommunityService>;
+    summary: {
+        total: number;
+        proposed: number;
+        ongoing: number;
+        completed: number;
+    };
+    perPageOptions: number[];
+    filters: { search: string; status: string; per_page: number };
 };
-
-const statusLabels: Record<CommunityServiceStatus, string> = {
-    proposed: __('Proposed'),
-    ongoing: __('Ongoing'),
-    completed: __('Completed'),
-};
-
-const dateFormatter = new Intl.DateTimeFormat(intlLocale(), {
-    dateStyle: 'medium',
-});
-
-function can(auth: Auth, ability: string): boolean {
-    return (
-        auth.roles.includes('super-admin') || auth.permissions.includes(ability)
-    );
-}
 
 export default function CommunityServiceIndex({
-    communityServices = [],
+    communityServices,
+    summary,
+    perPageOptions,
+    filters,
 }: PageProps) {
     const { auth } = usePage<PageProps>().props;
-    const [isCreating, setIsCreating] = useState(false);
-    const [editingService, setEditingService] =
-        useState<CommunityService | null>(null);
-    const [deletingService, setDeletingService] =
-        useState<CommunityService | null>(null);
-    const [search, setSearch] = useState('');
-    const [statusFilter, setStatusFilter] = useState('all');
+    const mayManage = can(auth, 'community_service.manage');
 
-    const createForm = useForm({
-        title: '',
-        description: '',
-        location: '',
-        start_date: '',
-        end_date: '',
-        funding_source: '',
-        status: 'proposed' as CommunityServiceStatus,
-    });
+    const [search, setSearch] = useState(filters.search || '');
+    const debouncedSearch = useDebounce(search, 400);
+    const currentSearch = filters.search || '';
+    const status = filters.status || 'all';
 
-    const editForm = useForm({
-        title: '',
-        description: '',
-        location: '',
-        start_date: '',
-        end_date: '',
-        funding_source: '',
-        status: 'proposed' as CommunityServiceStatus,
-    });
+    const [formOpen, setFormOpen] = useState(false);
+    const [formKey, setFormKey] = useState(0);
+    const [editing, setEditing] = useState<CommunityService | null>(null);
+    const [deleting, setDeleting] = useState<CommunityService | null>(null);
+    const [isDeleting, setIsDeleting] = useState(false);
 
-    const mayCreate = can(auth, 'community_service.manage');
-    const mayUpdate = can(auth, 'community_service.manage');
-    const mayDelete = can(auth, 'community_service.manage');
+    /** Reload the list with changed filters, back on the first page. */
+    function applyFilters(changes: Partial<PageProps['filters']>): void {
+        const next = { ...filters, search: currentSearch, ...changes };
 
-    const handleCreate = (e: React.FormEvent) => {
-        e.preventDefault();
-        createForm.post(store.url(), {
-            onSuccess: () => {
-                setIsCreating(false);
-                createForm.reset();
+        router.get(
+            serviceIndex(),
+            {
+                search: next.search || undefined,
+                status:
+                    next.status && next.status !== 'all'
+                        ? next.status
+                        : undefined,
+                per_page: next.per_page,
             },
-        });
-    };
+            { preserveState: true, preserveScroll: true, replace: true },
+        );
+    }
 
-    const handleUpdate = (e: React.FormEvent) => {
-        e.preventDefault();
+    useEffect(() => {
+        if (debouncedSearch !== currentSearch) {
+            applyFilters({ search: debouncedSearch });
+        }
+        // applyFilters reads the current props; only the search drives this.
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [currentSearch, debouncedSearch]);
 
-        if (!editingService) {
+    function openForm(project: CommunityService | null): void {
+        setEditing(project);
+        setFormKey((key) => key + 1);
+        setFormOpen(true);
+    }
+
+    function confirmDelete(): void {
+        if (!deleting) {
             return;
         }
 
-        editForm.patch(update.url(editingService.id), {
-            onSuccess: () => {
-                setEditingService(null);
-                editForm.reset();
+        router.delete(CommunityServiceController.destroy.url(deleting.id), {
+            preserveScroll: true,
+            onStart: () => setIsDeleting(true),
+            onFinish: () => {
+                setIsDeleting(false);
+                setDeleting(null);
             },
         });
-    };
+    }
 
-    const handleDelete = () => {
-        if (!deletingService) {
-            return;
-        }
-
-        router.delete(destroy.url(deletingService.id), {
-            onSuccess: () => setDeletingService(null),
-        });
-    };
-
-    const openEdit = (svc: CommunityService) => {
-        setEditingService(svc);
-        editForm.setData({
-            title: svc.title,
-            description: svc.description || '',
-            location: svc.location,
-            start_date: svc.start_date,
-            end_date: svc.end_date || '',
-            funding_source: svc.funding_source || '',
-            status: svc.status,
-        });
-    };
-
-    const filteredServices = communityServices.filter((svc) => {
-        const matchesSearch =
-            svc.title.toLowerCase().includes(search.toLowerCase()) ||
-            svc.location.toLowerCase().includes(search.toLowerCase());
-
-        const matchesStatus =
-            statusFilter === 'all' || svc.status === statusFilter;
-
-        return matchesSearch && matchesStatus;
-    });
+    const isFiltered = currentSearch !== '' || status !== 'all';
 
     return (
-        <div className="container mx-auto space-y-6 px-4 py-8">
+        <>
             <Head title={__('Community Service')} />
 
-            <div className="flex flex-col gap-4 border-b pb-5 sm:flex-row sm:items-center sm:justify-between dark:border-zinc-800">
-                <div>
-                    <h1 className="text-3xl font-bold tracking-tight text-zinc-900 dark:text-zinc-50">
-                        {__('Community Service')}
-                    </h1>
-                    <p className="mt-1 text-muted-foreground">
-                        {__(
-                            'Manage community service projects and member assignments.',
-                        )}
-                    </p>
-                </div>
-                {mayCreate && (
-                    <Button
-                        onClick={() => setIsCreating(true)}
-                        className="cursor-pointer gap-2 bg-primary font-medium text-primary-foreground shadow-md hover:bg-primary/90"
-                    >
-                        <Plus className="h-4 w-4" /> {__('Add Project')}
-                    </Button>
-                )}
-            </div>
-
-            <div className="flex flex-col items-center justify-between gap-4 rounded-xl border bg-zinc-50 p-4 md:flex-row dark:border-zinc-800 dark:bg-zinc-900/50">
-                <div className="relative w-full md:max-w-xs">
-                    <Search className="absolute top-3 left-3 h-4 w-4 text-muted-foreground" />
-                    <Input
-                        type="search"
-                        placeholder={__('Search projects...')}
-                        className="bg-white pr-9 pl-9 dark:bg-zinc-900"
-                        value={search}
-                        onChange={(e) => setSearch(e.target.value)}
-                    />
-                    {search && (
-                        <button
-                            type="button"
-                            onClick={() => setSearch('')}
-                            className="absolute top-3 right-3 text-muted-foreground hover:text-foreground"
-                        >
-                            <X className="h-4 w-4" />
-                        </button>
+            <div className="container mx-auto max-w-7xl space-y-6 px-4 py-8">
+                <PageHeader
+                    title={__('Community Service')}
+                    description={__(
+                        'Community service projects run by faculty staff, where they take place and who joins them.',
                     )}
-                </div>
+                    icon={<HeartHandshake />}
+                    actions={
+                        mayManage && (
+                            <Button
+                                onClick={() => openForm(null)}
+                                className="cursor-pointer gap-2"
+                            >
+                                <Plus className="size-4" />
+                                {__('Add Community Service')}
+                            </Button>
+                        )
+                    }
+                />
 
-                <div className="flex w-full flex-wrap gap-3 md:w-auto">
-                    <select
-                        value={statusFilter}
-                        onChange={(e) => setStatusFilter(e.target.value)}
-                        className="h-10 rounded-md border border-input bg-white px-3 py-2 text-sm focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-hidden dark:border-zinc-800 dark:bg-zinc-900"
-                    >
-                        <option value="all">{__('All Statuses')}</option>
-                        <option value="proposed">{__('Proposed')}</option>
-                        <option value="ongoing">{__('Ongoing')}</option>
-                        <option value="completed">{__('Completed')}</option>
-                    </select>
-                </div>
-            </div>
+                <StatGroup columns={4}>
+                    <Stat
+                        label={__('Total Projects')}
+                        icon={<HeartHandshake className="size-5" />}
+                        value={summary.total}
+                    />
+                    <Stat
+                        label={__('Proposed')}
+                        icon={<CircleDashed className="size-5" />}
+                        value={summary.proposed}
+                        hint={__('Not started yet')}
+                    />
+                    <Stat
+                        label={__('Ongoing')}
+                        icon={<Loader className="size-5" />}
+                        value={summary.ongoing}
+                    />
+                    <Stat
+                        label={__('Completed')}
+                        icon={<CircleCheck className="size-5" />}
+                        value={summary.completed}
+                    />
+                </StatGroup>
 
-            <div className="overflow-hidden rounded-2xl border bg-white shadow-xs dark:border-zinc-800 dark:bg-zinc-900">
-                <div className="overflow-x-auto">
-                    <table className="w-full border-collapse text-left">
+                <TableCard
+                    toolbar={
+                        <>
+                            <SearchInput
+                                value={search}
+                                onChange={setSearch}
+                                placeholder={__(
+                                    'Search title, location or funding...',
+                                )}
+                            />
+                            <Select
+                                value={status}
+                                onValueChange={(value) =>
+                                    applyFilters({ status: value })
+                                }
+                            >
+                                <SelectTrigger
+                                    className="w-40 bg-background"
+                                    aria-label={__('Status')}
+                                >
+                                    <SelectValue />
+                                </SelectTrigger>
+                                <SelectContent>
+                                    <SelectItem value="all">
+                                        {__('All Statuses')}
+                                    </SelectItem>
+                                    {projectStatuses.map((option) => (
+                                        <SelectItem key={option} value={option}>
+                                            {__(projectStatusLabels[option])}
+                                        </SelectItem>
+                                    ))}
+                                </SelectContent>
+                            </Select>
+                        </>
+                    }
+                    footer={
+                        <PaginationFooter
+                            page={communityServices}
+                            perPage={filters.per_page}
+                            perPageOptions={perPageOptions}
+                            onPerPageChange={(per_page) =>
+                                applyFilters({ per_page })
+                            }
+                        />
+                    }
+                >
+                    <table className="w-full min-w-[900px] border-collapse text-left">
                         <thead>
-                            <tr className="border-b bg-zinc-50 text-xs font-semibold tracking-wider text-muted-foreground uppercase dark:border-zinc-800 dark:bg-zinc-900">
-                                <th className="px-6 py-4">{__('Title')}</th>
-                                <th className="px-6 py-4">{__('Location')}</th>
-                                <th className="px-6 py-4 text-center">
-                                    {__('Status')}
+                            <tr className={tableHeadRowClass}>
+                                <th className="px-6 py-3">{__('Title')}</th>
+                                <th className="px-6 py-3">{__('Period')}</th>
+                                <th className="px-6 py-3">{__('Location')}</th>
+                                <th className="w-24 px-6 py-3 text-right">
+                                    {__('Members')}
                                 </th>
-                                <th className="px-6 py-4">
-                                    {__('Start Date')}
-                                </th>
-                                <th className="w-[150px] px-6 py-4 text-right">
-                                    {__('Actions')}
+                                <th className="px-6 py-3">{__('Status')}</th>
+                                <th className="w-16 px-6 py-3">
+                                    <span className="sr-only">
+                                        {__('Actions')}
+                                    </span>
                                 </th>
                             </tr>
                         </thead>
-                        <tbody className="divide-y divide-zinc-200 text-sm dark:divide-zinc-800">
-                            {filteredServices.length > 0 ? (
-                                filteredServices.map((svc) => (
-                                    <tr
-                                        key={svc.id}
-                                        className="transition-colors hover:bg-zinc-50/50 dark:hover:bg-zinc-900/50"
-                                    >
-                                        <td className="px-6 py-4 font-semibold text-zinc-900 dark:text-zinc-50">
-                                            {svc.title}
-                                        </td>
-                                        <td className="px-6 py-4 text-zinc-700 dark:text-zinc-300">
-                                            {svc.location}
-                                        </td>
-                                        <td className="px-6 py-4 text-center">
-                                            <Badge
-                                                variant="outline"
-                                                className={`font-semibold capitalize ${statusColors[svc.status]}`}
-                                            >
-                                                {statusLabels[svc.status] ??
-                                                    svc.status}
-                                            </Badge>
-                                        </td>
-                                        <td className="px-6 py-4 text-zinc-600 dark:text-zinc-400">
-                                            {svc.start_date
-                                                ? dateFormatter.format(
-                                                      new Date(svc.start_date),
-                                                  )
-                                                : '-'}
-                                        </td>
-                                        <td className="px-6 py-4 text-right">
-                                            <div className="flex items-center justify-end gap-2">
-                                                <Button
-                                                    variant="ghost"
-                                                    size="icon"
-                                                    asChild
-                                                    title={__('View Details')}
-                                                    className="h-8 w-8 cursor-pointer text-zinc-600 hover:text-zinc-900 dark:text-zinc-400 dark:hover:text-zinc-100"
-                                                >
-                                                    <Link
-                                                        href={`/community-services/${svc.id}`}
-                                                    >
-                                                        <Eye className="h-4 w-4" />
-                                                    </Link>
-                                                </Button>
-                                                {mayUpdate && (
-                                                    <Button
-                                                        variant="ghost"
-                                                        size="icon"
-                                                        onClick={() =>
-                                                            openEdit(svc)
-                                                        }
-                                                        title={__('Edit')}
-                                                        className="h-8 w-8 cursor-pointer text-indigo-600 hover:text-indigo-900 dark:text-indigo-400 dark:hover:text-indigo-300"
-                                                    >
-                                                        <Pencil className="h-4 w-4" />
-                                                    </Button>
-                                                )}
-                                                {mayDelete && (
-                                                    <Button
-                                                        variant="ghost"
-                                                        size="icon"
-                                                        onClick={() =>
-                                                            setDeletingService(
-                                                                svc,
-                                                            )
-                                                        }
-                                                        title={__('Delete')}
-                                                        className="h-8 w-8 cursor-pointer text-rose-600 hover:text-rose-900 dark:text-rose-400 dark:hover:text-rose-300"
-                                                    >
-                                                        <Trash2 className="h-4 w-4" />
-                                                    </Button>
-                                                )}
-                                            </div>
-                                        </td>
-                                    </tr>
-                                ))
-                            ) : (
+                        <tbody className="divide-y text-sm">
+                            {communityServices.data.length === 0 ? (
                                 <tr>
-                                    <td
-                                        colSpan={5}
-                                        className="py-8 text-center text-muted-foreground"
-                                    >
-                                        {__(
-                                            'No community service projects found.',
-                                        )}
+                                    <td colSpan={6}>
+                                        <EmptyState
+                                            icon={
+                                                <HeartHandshake className="size-6" />
+                                            }
+                                            title={
+                                                isFiltered
+                                                    ? __(
+                                                          'No community service matches the filters',
+                                                      )
+                                                    : __(
+                                                          'No community service projects found.',
+                                                      )
+                                            }
+                                            action={
+                                                mayManage &&
+                                                !isFiltered && (
+                                                    <Button
+                                                        variant="outline"
+                                                        onClick={() =>
+                                                            openForm(null)
+                                                        }
+                                                        className="cursor-pointer gap-2"
+                                                    >
+                                                        <Plus className="size-4" />
+                                                        {__(
+                                                            'Add Community Service',
+                                                        )}
+                                                    </Button>
+                                                )
+                                            }
+                                        />
                                     </td>
                                 </tr>
+                            ) : (
+                                communityServices.data.map((project) => {
+                                    return (
+                                        <tr
+                                            key={project.id}
+                                            onClick={() =>
+                                                router.visit(
+                                                    serviceShow.url(project.id),
+                                                )
+                                            }
+                                            className={tableRowClass}
+                                        >
+                                            <td className="max-w-96 px-6 py-4">
+                                                <p className="line-clamp-2 font-medium text-foreground">
+                                                    {project.title}
+                                                </p>
+                                                {project.funding_source && (
+                                                    <p className="truncate text-xs text-muted-foreground">
+                                                        {project.funding_source}
+                                                    </p>
+                                                )}
+                                            </td>
+                                            <td className="px-6 py-4 whitespace-nowrap text-muted-foreground tabular-nums">
+                                                {formatPeriod(
+                                                    project.start_date,
+                                                    project.end_date,
+                                                )}
+                                            </td>
+                                            <td className="max-w-56 px-6 py-4 text-muted-foreground">
+                                                <span className="line-clamp-2">
+                                                    {project.location}
+                                                </span>
+                                            </td>
+                                            <td className="px-6 py-4 text-right font-mono text-foreground tabular-nums">
+                                                {project.community_service_members_count ??
+                                                    0}
+                                            </td>
+                                            <td className="px-6 py-4">
+                                                <ProjectStatusBadge
+                                                    status={project.status}
+                                                />
+                                            </td>
+                                            <td
+                                                className="px-6 py-4"
+                                                onClick={(e) =>
+                                                    e.stopPropagation()
+                                                }
+                                            >
+                                                <div className="flex items-center justify-end gap-1">
+                                                    <DropdownMenu>
+                                                        <DropdownMenuTrigger
+                                                            asChild
+                                                        >
+                                                            <Button
+                                                                variant="ghost"
+                                                                size="icon"
+                                                                aria-label={__(
+                                                                    'Actions',
+                                                                )}
+                                                                className="size-8 cursor-pointer text-muted-foreground"
+                                                            >
+                                                                <MoreHorizontal className="size-4" />
+                                                            </Button>
+                                                        </DropdownMenuTrigger>
+                                                        <DropdownMenuContent
+                                                            align="end"
+                                                            className="w-52"
+                                                        >
+                                                            <DropdownMenuItem
+                                                                onSelect={() =>
+                                                                    router.visit(
+                                                                        serviceShow.url(
+                                                                            project.id,
+                                                                        ),
+                                                                    )
+                                                                }
+                                                                className="cursor-pointer"
+                                                            >
+                                                                <Eye className="size-4" />
+                                                                {__('View')}
+                                                            </DropdownMenuItem>
+                                                            {mayManage && (
+                                                                <>
+                                                                    <DropdownMenuItem
+                                                                        onSelect={() =>
+                                                                            openForm(
+                                                                                project,
+                                                                            )
+                                                                        }
+                                                                        className="cursor-pointer"
+                                                                    >
+                                                                        <Pencil className="size-4" />
+                                                                        {__(
+                                                                            'Edit',
+                                                                        )}
+                                                                    </DropdownMenuItem>
+                                                                    <DropdownMenuSeparator />
+                                                                    <DropdownMenuItem
+                                                                        onSelect={() =>
+                                                                            setDeleting(
+                                                                                project,
+                                                                            )
+                                                                        }
+                                                                        className="cursor-pointer text-destructive focus:text-destructive"
+                                                                    >
+                                                                        <Trash2 className="size-4" />
+                                                                        {__(
+                                                                            'Delete',
+                                                                        )}
+                                                                    </DropdownMenuItem>
+                                                                </>
+                                                            )}
+                                                        </DropdownMenuContent>
+                                                    </DropdownMenu>
+                                                </div>
+                                            </td>
+                                        </tr>
+                                    );
+                                })
                             )}
                         </tbody>
                     </table>
-                </div>
+                </TableCard>
             </div>
 
-            {/* Create Dialog */}
-            <Dialog open={isCreating} onOpenChange={setIsCreating}>
-                <DialogContent className="max-w-md">
-                    <DialogHeader>
-                        <DialogTitle>{__('Add New Project')}</DialogTitle>
-                        <DialogDescription>
-                            {__(
-                                'Enter the details of the new community service project.',
-                            )}
-                        </DialogDescription>
-                    </DialogHeader>
-                    <form onSubmit={handleCreate}>
-                        <div className="grid gap-4 py-4">
-                            <div className="grid gap-2">
-                                <Label htmlFor="title">{__('Title')}</Label>
-                                <Input
-                                    id="title"
-                                    value={createForm.data.title}
-                                    onChange={(e) =>
-                                        createForm.setData(
-                                            'title',
-                                            e.target.value,
-                                        )
-                                    }
-                                    required
-                                />
-                                {createForm.errors.title && (
-                                    <p className="text-sm text-destructive">
-                                        {createForm.errors.title}
-                                    </p>
-                                )}
-                            </div>
-                            <div className="grid gap-2">
-                                <Label htmlFor="location">
-                                    {__('Location')}
-                                </Label>
-                                <Input
-                                    id="location"
-                                    value={createForm.data.location}
-                                    onChange={(e) =>
-                                        createForm.setData(
-                                            'location',
-                                            e.target.value,
-                                        )
-                                    }
-                                    required
-                                />
-                            </div>
-                            <div className="grid gap-2">
-                                <Label htmlFor="description">
-                                    {__('Description')}
-                                </Label>
-                                <Input
-                                    id="description"
-                                    value={createForm.data.description}
-                                    onChange={(e) =>
-                                        createForm.setData(
-                                            'description',
-                                            e.target.value,
-                                        )
-                                    }
-                                />
-                            </div>
-                            <div className="grid grid-cols-2 gap-4">
-                                <div className="grid gap-2">
-                                    <Label htmlFor="start_date">
-                                        {__('Start Date')}
-                                    </Label>
-                                    <Input
-                                        id="start_date"
-                                        type="date"
-                                        value={createForm.data.start_date}
-                                        onChange={(e) =>
-                                            createForm.setData(
-                                                'start_date',
-                                                e.target.value,
-                                            )
-                                        }
-                                        required
-                                    />
-                                </div>
-                                <div className="grid gap-2">
-                                    <Label htmlFor="end_date">
-                                        {__('End Date')}
-                                    </Label>
-                                    <Input
-                                        id="end_date"
-                                        type="date"
-                                        value={createForm.data.end_date}
-                                        onChange={(e) =>
-                                            createForm.setData(
-                                                'end_date',
-                                                e.target.value,
-                                            )
-                                        }
-                                    />
-                                </div>
-                            </div>
-                            <div className="grid gap-2">
-                                <Label htmlFor="funding_source">
-                                    {__('Funding Source')}
-                                </Label>
-                                <Input
-                                    id="funding_source"
-                                    value={createForm.data.funding_source}
-                                    onChange={(e) =>
-                                        createForm.setData(
-                                            'funding_source',
-                                            e.target.value,
-                                        )
-                                    }
-                                />
-                            </div>
-                            <div className="grid gap-2">
-                                <Label htmlFor="status">{__('Status')}</Label>
-                                <Select
-                                    value={createForm.data.status}
-                                    onValueChange={(val) =>
-                                        createForm.setData(
-                                            'status',
-                                            val as CommunityServiceStatus,
-                                        )
-                                    }
-                                >
-                                    <SelectTrigger>
-                                        <SelectValue />
-                                    </SelectTrigger>
-                                    <SelectContent>
-                                        <SelectItem value="proposed">
-                                            {__('Proposed')}
-                                        </SelectItem>
-                                        <SelectItem value="ongoing">
-                                            {__('Ongoing')}
-                                        </SelectItem>
-                                        <SelectItem value="completed">
-                                            {__('Completed')}
-                                        </SelectItem>
-                                    </SelectContent>
-                                </Select>
-                            </div>
-                        </div>
-                        <DialogFooter>
-                            <Button
-                                type="button"
-                                variant="outline"
-                                onClick={() => setIsCreating(false)}
-                            >
-                                {__('Cancel')}
-                            </Button>
-                            <Button
-                                type="submit"
-                                disabled={createForm.processing}
-                            >
-                                {__('Save')}
-                            </Button>
-                        </DialogFooter>
-                    </form>
-                </DialogContent>
-            </Dialog>
+            <CommunityServiceFormModal
+                key={formKey}
+                open={formOpen}
+                onOpenChange={setFormOpen}
+                project={editing}
+            />
 
-            {/* Edit Dialog */}
-            <Dialog
-                open={!!editingService}
-                onOpenChange={() => setEditingService(null)}
-            >
-                <DialogContent className="max-w-md">
-                    <DialogHeader>
-                        <DialogTitle>{__('Edit Project')}</DialogTitle>
-                        <DialogDescription>
-                            {__(
-                                'Update the community service project details.',
-                            )}
-                        </DialogDescription>
-                    </DialogHeader>
-                    <form onSubmit={handleUpdate}>
-                        <div className="grid gap-4 py-4">
-                            <div className="grid gap-2">
-                                <Label htmlFor="edit-title">
-                                    {__('Title')}
-                                </Label>
-                                <Input
-                                    id="edit-title"
-                                    value={editForm.data.title}
-                                    onChange={(e) =>
-                                        editForm.setData(
-                                            'title',
-                                            e.target.value,
-                                        )
-                                    }
-                                    required
-                                />
-                            </div>
-                            <div className="grid gap-2">
-                                <Label htmlFor="edit-location">
-                                    {__('Location')}
-                                </Label>
-                                <Input
-                                    id="edit-location"
-                                    value={editForm.data.location}
-                                    onChange={(e) =>
-                                        editForm.setData(
-                                            'location',
-                                            e.target.value,
-                                        )
-                                    }
-                                    required
-                                />
-                            </div>
-                            <div className="grid gap-2">
-                                <Label htmlFor="edit-status">
-                                    {__('Status')}
-                                </Label>
-                                <Select
-                                    value={editForm.data.status}
-                                    onValueChange={(val) =>
-                                        editForm.setData(
-                                            'status',
-                                            val as CommunityServiceStatus,
-                                        )
-                                    }
-                                >
-                                    <SelectTrigger>
-                                        <SelectValue />
-                                    </SelectTrigger>
-                                    <SelectContent>
-                                        <SelectItem value="proposed">
-                                            {__('Proposed')}
-                                        </SelectItem>
-                                        <SelectItem value="ongoing">
-                                            {__('Ongoing')}
-                                        </SelectItem>
-                                        <SelectItem value="completed">
-                                            {__('Completed')}
-                                        </SelectItem>
-                                    </SelectContent>
-                                </Select>
-                            </div>
-                        </div>
-                        <DialogFooter>
-                            <Button
-                                type="button"
-                                variant="outline"
-                                onClick={() => setEditingService(null)}
-                            >
-                                {__('Cancel')}
-                            </Button>
-                            <Button
-                                type="submit"
-                                disabled={editForm.processing}
-                            >
-                                {__('Update')}
-                            </Button>
-                        </DialogFooter>
-                    </form>
-                </DialogContent>
-            </Dialog>
-
-            {/* Delete Dialog */}
-            <Dialog
-                open={!!deletingService}
-                onOpenChange={() => setDeletingService(null)}
-            >
-                <DialogContent>
-                    <DialogHeader>
-                        <DialogTitle>{__('Delete Project')}</DialogTitle>
-                        <DialogDescription>
-                            {__(
-                                'Are you sure you want to delete ":title"? This action cannot be undone.',
-                                { title: deletingService?.title ?? '' },
-                            )}
-                        </DialogDescription>
-                    </DialogHeader>
-                    <DialogFooter>
-                        <Button
-                            variant="outline"
-                            onClick={() => setDeletingService(null)}
-                        >
-                            {__('Cancel')}
-                        </Button>
-                        <Button variant="destructive" onClick={handleDelete}>
-                            {__('Delete')}
-                        </Button>
-                    </DialogFooter>
-                </DialogContent>
-            </Dialog>
-        </div>
+            <ConfirmDeleteDialog
+                open={deleting !== null}
+                title={__('Delete Community Service')}
+                description={__(
+                    'Delete the community service ":title" and its member list? This cannot be undone.',
+                    { title: deleting?.title ?? '' },
+                )}
+                processing={isDeleting}
+                onCancel={() => setDeleting(null)}
+                onConfirm={confirmDelete}
+            />
+        </>
     );
 }
 
 CommunityServiceIndex.layout = {
-    breadcrumbs: [
-        {
-            title: __('Community Service'),
-            href: serviceIndex(),
-        },
-    ],
+    breadcrumbs: [{ title: __('Community Service'), href: serviceIndex() }],
 };

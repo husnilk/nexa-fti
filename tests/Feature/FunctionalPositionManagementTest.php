@@ -1,6 +1,9 @@
 <?php
 
+use App\Models\Employee;
+use App\Models\EmployeeFunctionalHistory;
 use App\Models\FunctionalPosition;
+use App\Models\Lecturer;
 use App\Models\Role;
 use App\Models\User;
 use Illuminate\Foundation\Http\Middleware\PreventRequestForgery;
@@ -22,6 +25,7 @@ test('authorized user can view functional position list', function () {
 
 test('authorized user can create functional position', function () {
     actingAs($this->admin)
+        ->from(route('functional-positions.index'))
         ->postJson(route('functional-positions.store'), [
             'name' => 'Expert Auditor',
             'code' => 'AUD-01',
@@ -53,6 +57,7 @@ test('authorized user can update functional position', function () {
     ]);
 
     actingAs($this->admin)
+        ->from(route('functional-positions.show', $fp))
         ->patchJson(route('functional-positions.update', $fp), [
             'name' => 'New Name',
             'code' => 'NEW',
@@ -62,7 +67,7 @@ test('authorized user can update functional position', function () {
             'is_active' => false,
             'description' => 'Updated description',
         ])
-        ->assertRedirect(route('functional-positions.index'));
+        ->assertRedirect(route('functional-positions.show', $fp));
 
     $this->assertDatabaseHas('functional_positions', [
         'id' => $fp->id,
@@ -138,4 +143,71 @@ test('functional positions default to active', function () {
     ]);
 
     expect($functionalPosition->fresh()->is_active)->toBeTrue();
+});
+
+test('a functional position can keep its own code when updated', function () {
+    $fp = FunctionalPosition::create(['name' => 'Lektor', 'code' => 'LK', 'level' => 3, 'grade' => 11, 'job_value' => 900]);
+
+    actingAs($this->admin)
+        ->from(route('functional-positions.show', $fp))
+        ->patch(route('functional-positions.update', $fp), [
+            'name' => 'Lektor (renamed)',
+            'code' => 'LK',
+            'level' => 3,
+            'grade' => 11,
+            'job_value' => 900,
+            'is_active' => true,
+        ])
+        ->assertSessionHasNoErrors()
+        ->assertRedirect(route('functional-positions.show', $fp));
+
+    expect($fp->refresh()->name)->toBe('Lektor (renamed)');
+});
+
+test('the list counts the lecturers and histories using each functional position', function () {
+    $fp = FunctionalPosition::create(['name' => 'Lektor', 'code' => 'LK', 'level' => 3, 'grade' => 11, 'job_value' => 900]);
+    Lecturer::factory()->create(['functional_position_id' => $fp->id]);
+    EmployeeFunctionalHistory::create([
+        'employee_id' => Employee::factory()->create()->id,
+        'functional_position_id' => $fp->id,
+        'start_date' => '2024-01-01',
+        'decree_number' => 'SK/001',
+    ]);
+
+    actingAs($this->admin)
+        ->get(route('functional-positions.index'))
+        ->assertInertia(fn ($page) => $page
+            ->component('functional-positions/index')
+            ->where('functionalPositions.0.lecturers_count', 1)
+            ->where('functionalPositions.0.histories_count', 1)
+            ->where('summary.lecturers', 1)
+        );
+});
+
+test('a functional position in use cannot be deleted', function () {
+    $fp = FunctionalPosition::create(['name' => 'Lektor', 'code' => 'LK', 'level' => 3, 'grade' => 11, 'job_value' => 900]);
+    EmployeeFunctionalHistory::create([
+        'employee_id' => Employee::factory()->create()->id,
+        'functional_position_id' => $fp->id,
+        'start_date' => '2024-01-01',
+        'decree_number' => 'SK/001',
+    ]);
+
+    actingAs($this->admin)
+        ->delete(route('functional-positions.destroy', $fp))
+        ->assertRedirect(route('functional-positions.index'));
+
+    $this->assertModelExists($fp);
+});
+
+test('the list can be filtered to inactive functional positions', function () {
+    FunctionalPosition::create(['name' => 'Active FP', 'code' => 'A1', 'level' => 1, 'grade' => 1, 'job_value' => 1]);
+    FunctionalPosition::create(['name' => 'Retired FP', 'code' => 'R1', 'level' => 1, 'grade' => 1, 'job_value' => 1, 'is_active' => false]);
+
+    actingAs($this->admin)
+        ->get(route('functional-positions.index', ['status' => 'inactive']))
+        ->assertInertia(fn ($page) => $page
+            ->has('functionalPositions', 1)
+            ->where('functionalPositions.0.name', 'Retired FP')
+        );
 });

@@ -142,11 +142,11 @@ test('level 1 approver can approve the request sequentially', function () {
         ['approver_id' => $anotherApprover->id, 'level' => 2, 'status' => 'pending'],
     ]);
 
-    $response = $this->actingAs($this->user)->post(route('leave-approvals.approve', $leaveRequest), [
+    $response = $this->actingAs($this->user)->from(route('leave-approvals.show', $leaveRequest))->post(route('leave-approvals.approve', $leaveRequest), [
         'notes' => 'L1 looks good',
     ]);
 
-    $response->assertRedirect(route('leave-approvals.index'));
+    $response->assertRedirect(route('leave-approvals.show', $leaveRequest));
 
     $approval1 = $leaveRequest->leaveApprovals()->where('level', 1)->first();
     expect($approval1->status)->toBe('approved');
@@ -172,11 +172,11 @@ test('level 2 approver can approve to finalize the request', function () {
         ['approver_id' => $this->employee->id, 'level' => 2, 'status' => 'pending'],
     ]);
 
-    $response = $this->actingAs($this->user)->post(route('leave-approvals.approve', $leaveRequest), [
+    $response = $this->actingAs($this->user)->from(route('leave-approvals.show', $leaveRequest))->post(route('leave-approvals.approve', $leaveRequest), [
         'notes' => 'L2 finalized',
     ]);
 
-    $response->assertRedirect(route('leave-approvals.index'));
+    $response->assertRedirect(route('leave-approvals.show', $leaveRequest));
 
     $approval2 = $leaveRequest->leaveApprovals()->where('level', 2)->first();
     expect($approval2->status)->toBe('approved');
@@ -203,7 +203,7 @@ test('level 2 approver cannot approve while level 1 is pending', function () {
         ['approver_id' => $this->employee->id, 'level' => 2, 'status' => 'pending'],
     ]);
 
-    $response = $this->actingAs($this->user)->post(route('leave-approvals.approve', $leaveRequest), [
+    $response = $this->actingAs($this->user)->from(route('leave-approvals.show', $leaveRequest))->post(route('leave-approvals.approve', $leaveRequest), [
         'notes' => 'Trying to skip order',
     ]);
 
@@ -226,11 +226,11 @@ test('approver can reject the request', function () {
         'status' => 'pending',
     ]);
 
-    $response = $this->actingAs($this->user)->post(route('leave-approvals.reject', $leaveRequest), [
+    $response = $this->actingAs($this->user)->from(route('leave-approvals.show', $leaveRequest))->post(route('leave-approvals.reject', $leaveRequest), [
         'notes' => 'Rejected reason',
     ]);
 
-    $response->assertRedirect(route('leave-approvals.index'));
+    $response->assertRedirect(route('leave-approvals.show', $leaveRequest));
 
     $approval1 = $leaveRequest->leaveApprovals()->where('level', 1)->first();
     expect($approval1->status)->toBe('rejected');
@@ -238,4 +238,42 @@ test('approver can reject the request', function () {
 
     $leaveRequest->refresh();
     expect($leaveRequest->status)->toBe('rejected');
+});
+
+test('approvals index shows only requests awaiting the approver by default', function () {
+    $levelOneApprover = Employee::factory()->create();
+    $makeRequest = function (string $levelOneStatus) use ($levelOneApprover) {
+        $leaveRequest = LeaveRequest::create([
+            'employee_id' => $this->requester->id,
+            'leave_type_id' => $this->leaveType->id,
+            'start_date' => now()->addDay(),
+            'end_date' => now()->addDays(3),
+            'total_days' => 3,
+            'reason' => 'Vacation',
+            'status' => 'pending',
+        ]);
+        $leaveRequest->leaveApprovals()->createMany([
+            ['approver_id' => $levelOneApprover->id, 'level' => 1, 'status' => $levelOneStatus],
+            ['approver_id' => $this->employee->id, 'level' => 2, 'status' => 'pending'],
+        ]);
+
+        return $leaveRequest;
+    };
+
+    $myTurn = $makeRequest('approved');
+    $makeRequest('pending');
+
+    $this->actingAs($this->user)
+        ->get(route('leave-approvals.index'))
+        ->assertInertia(fn ($page) => $page
+            ->component('leave-approvals/index')
+            ->where('filters.scope', 'awaiting')
+            ->has('leaveRequests.data', 1)
+            ->where('leaveRequests.data.0.id', $myTurn->id)
+            ->where('summary.awaiting', 1)
+            ->where('summary.assigned', 2));
+
+    $this->actingAs($this->user)
+        ->get(route('leave-approvals.index', ['scope' => 'all']))
+        ->assertInertia(fn ($page) => $page->has('leaveRequests.data', 2));
 });

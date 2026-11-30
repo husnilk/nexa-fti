@@ -1,5 +1,4 @@
-import type { User } from './auth';
-import type { Research } from './research';
+import type { AcademicUser, Research } from './research';
 
 export interface JournalPublication {
     id: string;
@@ -31,8 +30,7 @@ export interface PublicationAuthor {
     author_order: number;
     is_corresponding: boolean;
     user_id: string;
-    author?: User;
-    user?: User;
+    user?: AcademicUser | null;
     created_at: string;
     updated_at: string;
 }
@@ -46,11 +44,25 @@ export interface Publication {
     abstract: string | null;
     research_id: string | null;
     type: 'journal' | 'conference' | 'unknown';
-    journal_publication?: JournalPublication;
-    conference_proceeding?: ConferenceProceeding;
+    journal_publication?: JournalPublication | null;
+    conference_proceeding?: ConferenceProceeding | null;
     publication_authors?: PublicationAuthor[];
     publication_authors_count?: number;
-    research?: Research;
+    research?: Pick<Research, 'id' | 'title' | 'status'> | null;
+    created_at: string;
+    updated_at: string;
+}
+
+/** A book written by staff, with its authors. */
+export interface Book {
+    id: string;
+    title: string;
+    type: string;
+    publisher: string | null;
+    publication_year: number | null;
+    isbn: string | null;
+    description: string | null;
+    authors?: AcademicUser[];
     created_at: string;
     updated_at: string;
 }

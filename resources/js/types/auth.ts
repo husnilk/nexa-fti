@@ -17,6 +17,7 @@ export type Permission = {
     guard_name: string;
     category?: string | null;
     description?: string | null;
+    roles_count?: number;
     created_at: string;
 };
 

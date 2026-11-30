@@ -56,7 +56,7 @@ class Event extends Model
             'registration_deadline' => 'datetime',
             'created_by' => 'string',
             'published_by' => 'string',
-            'published_at' => 'timestamp',
+            'published_at' => 'datetime',
             'created_by_id' => 'string',
             'published_by_id' => 'string',
         ];

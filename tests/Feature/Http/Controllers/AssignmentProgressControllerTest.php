@@ -78,13 +78,15 @@ final class AssignmentProgressControllerTest extends TestCase
         $created_by = Employee::factory()->create();
         $employee = Employee::factory()->create();
 
-        $response = $this->actingAs($this->user)->post(route('assignment-progresses.store'), [
-            'assignment_id' => $assignment->id,
-            'progress_date' => $progress_date->toDateString(),
-            'status' => $status,
-            'created_by' => $created_by->id,
-            'employee_id' => $employee->id,
-        ]);
+        $response = $this->actingAs($this->user)
+            ->from(route('assignments.show', $assignment))
+            ->post(route('assignment-progresses.store'), [
+                'assignment_id' => $assignment->id,
+                'progress_date' => $progress_date->toDateString(),
+                'status' => $status,
+                'created_by' => $created_by->id,
+                'employee_id' => $employee->id,
+            ]);
 
         $assignmentProgresses = AssignmentProgress::query()
             ->where('assignment_id', $assignment->id)
@@ -95,7 +97,7 @@ final class AssignmentProgressControllerTest extends TestCase
             ->get();
         $this->assertCount(1, $assignmentProgresses);
 
-        $response->assertRedirect(route('assignment-progresses.index', ['assignment_id' => $assignment->id]));
+        $response->assertRedirect(route('assignments.show', $assignment));
     }
 
     #[Test]

@@ -42,10 +42,10 @@ class EventRegistration extends Model
             'id' => 'integer',
             'event_id' => 'integer',
             'user_id' => 'string',
-            'registered_at' => 'timestamp',
-            'issued_at' => 'timestamp',
+            'registered_at' => 'datetime',
+            'issued_at' => 'datetime',
             'generated_by' => 'string',
-            'generated_at' => 'timestamp',
+            'generated_at' => 'datetime',
         ];
     }
 

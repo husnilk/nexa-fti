@@ -3,6 +3,7 @@
 namespace App\Http\Requests;
 
 use Illuminate\Foundation\Http\FormRequest;
+use Illuminate\Validation\Rule;
 
 class MeetingDocumentStoreRequest extends FormRequest
 {
@@ -16,17 +17,27 @@ class MeetingDocumentStoreRequest extends FormRequest
 
     /**
      * Get the validation rules that apply to the request.
+     *
+     * @return array<string, mixed>
      */
     public function rules(): array
     {
         return [
-            'meeting_id' => ['required'],
-            'title' => ['required', 'string'],
-            'document_type' => ['required', 'in:photo,minutes,presentation,recording,attendance,other'],
-            'file_path' => ['required', 'string'],
-            'uploaded_by' => ['required'],
-            'uploaded_at' => ['required'],
-            'uploaded_by_id' => ['required', 'string', 'exists:employees,id'],
+            'meeting_id' => ['required', 'string', 'exists:meetings,id'],
+            'file' => ['required', 'file', 'max:20480'],
+            ...$this->documentRules(),
+        ];
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    protected function documentRules(): array
+    {
+        return [
+            'title' => ['required', 'string', 'max:255'],
+            'document_type' => ['required', Rule::in(['photo', 'minutes', 'presentation', 'recording', 'attendance', 'other'])],
+            'uploaded_by' => ['required', 'string', 'exists:employees,id'],
         ];
     }
 }

@@ -8,7 +8,7 @@ class StorePositionRequest extends FormRequest
 {
     public function authorize(): bool
     {
-        return $this->user()->can('organizations.manage');
+        return $this->user()->can('organization.manage');
     }
 
     public function rules(): array

@@ -1,262 +1,447 @@
-import { Head, Link, usePage } from '@inertiajs/react';
+import { Head, router } from '@inertiajs/react';
 import {
+    CircleCheck,
+    CircleX,
+    ClipboardCheck,
     Eye,
-    Search,
-    CheckCircle,
-    Clock,
-    XCircle,
-    FileText,
+    Inbox,
+    MoreHorizontal,
+    Timer,
 } from 'lucide-react';
-import { useState } from 'react';
-import Heading from '@/components/heading';
-import { Badge } from '@/components/ui/badge';
+import { useEffect, useState } from 'react';
+import OvertimeApprovalController from '@/actions/App/Http/Controllers/OvertimeApprovalController';
+import type { ApprovalDecision } from '@/components/approval-decision-dialog';
+import { ApprovalDecisionDialog } from '@/components/approval-decision-dialog';
+import type { Paginated } from '@/components/management-ui';
+import {
+    EmptyState,
+    PageHeader,
+    PaginationFooter,
+    SearchInput,
+    Stat,
+    StatGroup,
+    TableCard,
+    tableHeadRowClass,
+    tableRowClass,
+} from '@/components/management-ui';
+import { RequestStatusBadge } from '@/components/request-status-badge';
+import { Avatar, AvatarFallback } from '@/components/ui/avatar';
 import { Button } from '@/components/ui/button';
-import { Input } from '@/components/ui/input';
-import { __, intlLocale } from '@/lib/i18n';
-import { index as overtimeApprovalsIndex } from '@/routes/overtime-approvals';
-import type { Auth } from '@/types';
-import type { OvertimeRequest, OvertimeStatus } from '@/types/overtime';
+import {
+    DropdownMenu,
+    DropdownMenuContent,
+    DropdownMenuItem,
+    DropdownMenuSeparator,
+    DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu';
+import {
+    Select,
+    SelectContent,
+    SelectItem,
+    SelectTrigger,
+    SelectValue,
+} from '@/components/ui/select';
+import { useDebounce } from '@/hooks/use-debounce';
+import { useInitials } from '@/hooks/use-initials';
+import { __ } from '@/lib/i18n';
+import {
+    formatAttendanceDate,
+    timeOf,
+} from '@/pages/employee-attendances/components/attendance-utils';
+import {
+    index as overtimeApprovalsIndex,
+    show as overtimeApprovalShow,
+} from '@/routes/overtime-approvals';
+import type { OvertimeRequest } from '@/types';
 
-interface PageProps {
-    auth: Auth;
-    overtimeRequests: {
-        data: OvertimeRequest[];
-        links: any[];
+type StatusFilter = 'pending' | 'approved' | 'rejected' | 'completed' | 'all';
+
+type PageProps = {
+    overtimeRequests: Paginated<OvertimeRequest>;
+    summary: {
+        pending: number;
+        approved: number;
+        rejected: number;
+        completed: number;
     };
-}
-
-const statusColors: Record<OvertimeStatus, string> = {
-    draft: 'bg-zinc-100 text-zinc-700 dark:bg-zinc-800 dark:text-zinc-300 border-zinc-200 dark:border-zinc-750',
-    pending:
-        'bg-yellow-50 text-yellow-700 dark:bg-yellow-950/35 dark:text-yellow-400 border-yellow-200 dark:border-yellow-900',
-    approved:
-        'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/35 dark:text-emerald-400 border-emerald-200 dark:border-emerald-900',
-    rejected:
-        'bg-rose-50 text-rose-700 dark:bg-rose-950/35 dark:text-rose-400 border-rose-200 dark:border-rose-900',
-    completed:
-        'bg-blue-50 text-blue-700 dark:bg-blue-950/35 dark:text-blue-400 border-blue-200 dark:border-blue-900',
-    cancelled:
-        'bg-zinc-100 text-zinc-750 dark:bg-zinc-850 dark:text-zinc-400 border-zinc-200 dark:border-zinc-800',
+    perPageOptions: number[];
+    filters: { search: string; status: StatusFilter; per_page: number };
 };
 
-const statusLabels: Record<string, string> = {
-    draft: __('Draft'),
-    pending: __('Pending'),
-    approved: __('Approved'),
-    rejected: __('Rejected'),
-    completed: __('Completed'),
-    cancelled: __('Cancelled'),
-};
+export default function OvertimeApprovalIndex({
+    overtimeRequests,
+    summary,
+    perPageOptions,
+    filters,
+}: PageProps) {
+    const getInitials = useInitials();
 
-export default function OvertimeApprovalIndex({ overtimeRequests }: PageProps) {
-    const { auth } = usePage<PageProps>().props;
-    const [searchTerm, setSearchTerm] = useState('');
-    const [activeTab, setActiveTab] = useState<
-        'pending' | 'history' | 'completed'
-    >('pending');
+    const [search, setSearch] = useState(filters.search || '');
+    const debouncedSearch = useDebounce(search, 400);
+    const currentSearch = filters.search || '';
 
-    const pendingRequests = overtimeRequests.data.filter(
-        (req) => req.status === 'pending',
-    );
-    const historyRequests = overtimeRequests.data.filter(
-        (req) => req.status === 'approved' || req.status === 'rejected',
-    );
-    const completedRequests = overtimeRequests.data.filter(
-        (req) => req.status === 'completed',
-    );
+    const [deciding, setDeciding] = useState<{
+        request: OvertimeRequest;
+        decision: ApprovalDecision;
+    } | null>(null);
+    const [decisionKey, setDecisionKey] = useState(0);
 
-    const getTabRequests = () => {
-        switch (activeTab) {
-            case 'pending':
-                return pendingRequests;
-            case 'history':
-                return historyRequests;
-            case 'completed':
-                return completedRequests;
-        }
-    };
+    /** Reload the list with changed filters, back on the first page. */
+    function applyFilters(changes: Partial<PageProps['filters']>): void {
+        const next = { ...filters, search: currentSearch, ...changes };
 
-    const filteredRequests = getTabRequests().filter((req) => {
-        return (
-            req.title.toLowerCase().includes(searchTerm.toLowerCase()) ||
-            req.request_number
-                .toLowerCase()
-                .includes(searchTerm.toLowerCase()) ||
-            (req.requester?.name || '')
-                .toLowerCase()
-                .includes(searchTerm.toLowerCase())
+        router.get(
+            overtimeApprovalsIndex(),
+            {
+                search: next.search || undefined,
+                status: next.status === 'pending' ? undefined : next.status,
+                per_page: next.per_page,
+            },
+            { preserveState: true, preserveScroll: true, replace: true },
         );
-    });
+    }
+
+    useEffect(() => {
+        if (debouncedSearch !== currentSearch) {
+            applyFilters({ search: debouncedSearch });
+        }
+        // applyFilters reads the current props; only the search drives this.
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [currentSearch, debouncedSearch]);
+
+    function decide(
+        request: OvertimeRequest,
+        decision: ApprovalDecision,
+    ): void {
+        setDecisionKey((key) => key + 1);
+        setDeciding({ request, decision });
+    }
+
+    const isAwaiting = filters.status === 'pending';
 
     return (
         <>
             <Head title={__('Overtime Approvals')} />
 
-            <div className="flex flex-col gap-6 p-6">
-                <div className="flex flex-col justify-between gap-4 md:flex-row md:items-center">
-                    <Heading
-                        title={__('Overtime Approvals')}
-                        description={__(
-                            'Review and process employee overtime requests and reports.',
-                        )}
+            <div className="container mx-auto max-w-7xl space-y-6 px-4 py-8">
+                <PageHeader
+                    title={__('Overtime Approvals')}
+                    description={__(
+                        'Review and process employee overtime requests and reports.',
+                    )}
+                    icon={<ClipboardCheck />}
+                />
+
+                <StatGroup columns={4}>
+                    <Stat
+                        label={__('Awaiting Approval')}
+                        icon={<Inbox className="size-5" />}
+                        value={summary.pending}
                     />
-                </div>
+                    <Stat
+                        label={__('Approved')}
+                        icon={<CircleCheck className="size-5" />}
+                        value={summary.approved}
+                        hint={__('Waiting for reports')}
+                    />
+                    <Stat
+                        label={__('Rejected')}
+                        icon={<CircleX className="size-5" />}
+                        value={summary.rejected}
+                    />
+                    <Stat
+                        label={__('Completed')}
+                        icon={<Timer className="size-5" />}
+                        value={summary.completed}
+                    />
+                </StatGroup>
 
-                {/* Tabs */}
-                <div className="flex border-b border-muted">
-                    <button
-                        onClick={() => setActiveTab('pending')}
-                        className={`-mb-px border-b-2 px-4 py-2 text-sm font-medium transition-colors ${
-                            activeTab === 'pending'
-                                ? 'border-primary text-primary'
-                                : 'border-transparent text-muted-foreground hover:text-foreground'
-                        }`}
-                    >
-                        {__('Pending Approval (:count)', {
-                            count: pendingRequests.length,
-                        })}
-                    </button>
-                    <button
-                        onClick={() => setActiveTab('history')}
-                        className={`-mb-px border-b-2 px-4 py-2 text-sm font-medium transition-colors ${
-                            activeTab === 'history'
-                                ? 'border-primary text-primary'
-                                : 'border-transparent text-muted-foreground hover:text-foreground'
-                        }`}
-                    >
-                        {__('Approval History (:count)', {
-                            count: historyRequests.length,
-                        })}
-                    </button>
-                    <button
-                        onClick={() => setActiveTab('completed')}
-                        className={`-mb-px border-b-2 px-4 py-2 text-sm font-medium transition-colors ${
-                            activeTab === 'completed'
-                                ? 'border-primary text-primary'
-                                : 'border-transparent text-muted-foreground hover:text-foreground'
-                        }`}
-                    >
-                        {__('Completed (Reports) (:count)', {
-                            count: completedRequests.length,
-                        })}
-                    </button>
-                </div>
-
-                <div className="flex items-center gap-2">
-                    <div className="relative max-w-sm flex-1">
-                        <Search className="absolute top-2.5 left-2.5 h-4 w-4 text-muted-foreground" />
-                        <Input
-                            placeholder={__('Search requests...')}
-                            className="pl-8"
-                            value={searchTerm}
-                            onChange={(e) => setSearchTerm(e.target.value)}
+                <TableCard
+                    toolbar={
+                        <>
+                            <SearchInput
+                                value={search}
+                                onChange={setSearch}
+                                placeholder={__(
+                                    'Search number, title or requester...',
+                                )}
+                            />
+                            <Select
+                                value={filters.status}
+                                onValueChange={(value) =>
+                                    applyFilters({
+                                        status: value as StatusFilter,
+                                    })
+                                }
+                            >
+                                <SelectTrigger
+                                    className="w-52 bg-background"
+                                    aria-label={__('Show')}
+                                >
+                                    <SelectValue />
+                                </SelectTrigger>
+                                <SelectContent>
+                                    <SelectItem value="pending">
+                                        {__('Awaiting Approval')}
+                                    </SelectItem>
+                                    <SelectItem value="approved">
+                                        {__('Approved')}
+                                    </SelectItem>
+                                    <SelectItem value="rejected">
+                                        {__('Rejected')}
+                                    </SelectItem>
+                                    <SelectItem value="completed">
+                                        {__('Completed')}
+                                    </SelectItem>
+                                    <SelectItem value="all">
+                                        {__('All Requests')}
+                                    </SelectItem>
+                                </SelectContent>
+                            </Select>
+                        </>
+                    }
+                    footer={
+                        <PaginationFooter
+                            page={overtimeRequests}
+                            perPage={filters.per_page}
+                            perPageOptions={perPageOptions}
+                            onPerPageChange={(per_page) =>
+                                applyFilters({ per_page })
+                            }
                         />
-                    </div>
-                </div>
-
-                <div className="overflow-hidden rounded-md border bg-card">
-                    <table className="w-full text-sm">
+                    }
+                >
+                    <table className="w-full min-w-[920px] border-collapse text-left">
                         <thead>
-                            <tr className="border-b bg-muted/50 transition-colors">
-                                <th className="h-12 px-4 text-left align-middle font-medium text-muted-foreground">
-                                    {__('Request #')}
+                            <tr className={tableHeadRowClass}>
+                                <th className="px-6 py-3">
+                                    {__('Requested By')}
                                 </th>
-                                <th className="h-12 px-4 text-left align-middle font-medium text-muted-foreground">
-                                    {__('Title')}
-                                </th>
-                                <th className="h-12 px-4 text-left align-middle font-medium text-muted-foreground">
-                                    {__('Requester')}
-                                </th>
-                                <th className="h-12 px-4 text-left align-middle font-medium text-muted-foreground">
-                                    {__('Date')}
-                                </th>
-                                <th className="h-12 px-4 text-center align-middle font-medium text-muted-foreground">
+                                <th className="px-6 py-3">{__('Request')}</th>
+                                <th className="px-6 py-3">{__('Schedule')}</th>
+                                <th className="w-28 px-6 py-3 text-right">
                                     {__('Members')}
                                 </th>
-                                <th className="h-12 px-4 text-left align-middle font-medium text-muted-foreground">
-                                    {__('Status')}
-                                </th>
-                                <th className="h-12 px-4 text-right align-middle font-medium text-muted-foreground">
-                                    {__('Actions')}
+                                <th className="px-6 py-3">{__('Status')}</th>
+                                <th className="w-16 px-6 py-3">
+                                    <span className="sr-only">
+                                        {__('Actions')}
+                                    </span>
                                 </th>
                             </tr>
                         </thead>
-                        <tbody>
-                            {filteredRequests.map((req) => (
-                                <tr
-                                    key={req.id}
-                                    className="border-b transition-colors hover:bg-muted/50"
-                                >
-                                    <td className="p-4 align-middle font-medium">
-                                        {req.request_number}
-                                    </td>
-                                    <td className="p-4 align-middle font-medium">
-                                        {req.title}
-                                    </td>
-                                    <td className="p-4 align-middle">
-                                        {req.requester?.name || __('Unknown')}
-                                    </td>
-                                    <td className="p-4 align-middle text-muted-foreground">
-                                        {new Date(
-                                            req.request_date,
-                                        ).toLocaleDateString(intlLocale(), {
-                                            dateStyle: 'medium',
-                                        })}
-                                    </td>
-                                    <td className="p-4 text-center align-middle font-medium">
-                                        {req.members_count ??
-                                            (req.members
-                                                ? req.members.length
-                                                : 0)}
-                                    </td>
-                                    <td className="p-4 align-middle">
-                                        <Badge
-                                            variant="outline"
-                                            className={statusColors[req.status]}
-                                        >
-                                            {statusLabels[req.status] ??
-                                                req.status}
-                                        </Badge>
-                                    </td>
-                                    <td className="p-4 text-right align-middle">
-                                        <Button
-                                            variant="ghost"
-                                            size="sm"
-                                            asChild
-                                        >
-                                            <Link
-                                                href={`/overtime-approvals/${req.id}`}
-                                            >
-                                                <Eye className="mr-1 h-4 w-4" />
-                                                {__('Detail')}
-                                            </Link>
-                                        </Button>
-                                    </td>
-                                </tr>
-                            ))}
-                            {filteredRequests.length === 0 && (
+                        <tbody className="divide-y text-sm">
+                            {overtimeRequests.data.length === 0 ? (
                                 <tr>
-                                    <td
-                                        colSpan={7}
-                                        className="p-8 text-center text-muted-foreground"
-                                    >
-                                        {__('No overtime requests found.')}
+                                    <td colSpan={6}>
+                                        <EmptyState
+                                            icon={
+                                                <ClipboardCheck className="size-6" />
+                                            }
+                                            title={
+                                                currentSearch
+                                                    ? __(
+                                                          'No overtime requests found matching the filters.',
+                                                      )
+                                                    : isAwaiting
+                                                      ? __(
+                                                            'Nothing is waiting for your approval',
+                                                        )
+                                                      : __(
+                                                            'No overtime requests found.',
+                                                        )
+                                            }
+                                        />
                                     </td>
                                 </tr>
+                            ) : (
+                                overtimeRequests.data.map((request) => {
+                                    const isPending =
+                                        request.status === 'pending';
+
+                                    return (
+                                        <tr
+                                            key={request.id}
+                                            onClick={() =>
+                                                router.visit(
+                                                    overtimeApprovalShow.url(
+                                                        request.id,
+                                                    ),
+                                                )
+                                            }
+                                            className={tableRowClass}
+                                        >
+                                            <td className="px-6 py-4">
+                                                <div className="flex items-center gap-3">
+                                                    <Avatar className="size-9">
+                                                        <AvatarFallback className="bg-primary/10 text-xs font-medium text-primary">
+                                                            {getInitials(
+                                                                request
+                                                                    .requester
+                                                                    ?.name ??
+                                                                    '',
+                                                            )}
+                                                        </AvatarFallback>
+                                                    </Avatar>
+                                                    <div className="min-w-0">
+                                                        <p className="truncate font-medium text-foreground">
+                                                            {request.requester
+                                                                ?.name ?? '—'}
+                                                        </p>
+                                                        <p className="truncate font-mono text-xs text-muted-foreground">
+                                                            {
+                                                                request
+                                                                    .requester
+                                                                    ?.emp_number
+                                                            }
+                                                        </p>
+                                                    </div>
+                                                </div>
+                                            </td>
+                                            <td className="max-w-80 px-6 py-4">
+                                                <p className="truncate font-medium text-foreground">
+                                                    {request.title}
+                                                </p>
+                                                <p className="truncate font-mono text-xs text-muted-foreground">
+                                                    {request.request_number}
+                                                </p>
+                                            </td>
+                                            <td className="px-6 py-4 whitespace-nowrap">
+                                                <p className="text-foreground tabular-nums">
+                                                    {formatAttendanceDate(
+                                                        request.request_date,
+                                                    )}
+                                                </p>
+                                                <p className="font-mono text-xs text-muted-foreground tabular-nums">
+                                                    {timeOf(
+                                                        request.planned_start_time,
+                                                    )}
+                                                    {' – '}
+                                                    {timeOf(
+                                                        request.planned_end_time,
+                                                    )}
+                                                </p>
+                                            </td>
+                                            <td className="px-6 py-4 text-right font-mono text-foreground tabular-nums">
+                                                {request.members_count ?? 0}
+                                            </td>
+                                            <td className="px-6 py-4">
+                                                <RequestStatusBadge
+                                                    status={request.status}
+                                                />
+                                            </td>
+                                            <td
+                                                className="px-6 py-4"
+                                                onClick={(e) =>
+                                                    e.stopPropagation()
+                                                }
+                                            >
+                                                <div className="flex items-center justify-end gap-1">
+                                                    <DropdownMenu>
+                                                        <DropdownMenuTrigger
+                                                            asChild
+                                                        >
+                                                            <Button
+                                                                variant="ghost"
+                                                                size="icon"
+                                                                aria-label={__(
+                                                                    'Actions',
+                                                                )}
+                                                                className="size-8 cursor-pointer text-muted-foreground"
+                                                            >
+                                                                <MoreHorizontal className="size-4" />
+                                                            </Button>
+                                                        </DropdownMenuTrigger>
+                                                        <DropdownMenuContent
+                                                            align="end"
+                                                            className="w-44"
+                                                        >
+                                                            <DropdownMenuItem
+                                                                onSelect={() =>
+                                                                    router.visit(
+                                                                        overtimeApprovalShow.url(
+                                                                            request.id,
+                                                                        ),
+                                                                    )
+                                                                }
+                                                                className="cursor-pointer"
+                                                            >
+                                                                <Eye className="size-4" />
+                                                                {__('View')}
+                                                            </DropdownMenuItem>
+                                                            {isPending && (
+                                                                <>
+                                                                    <DropdownMenuSeparator />
+                                                                    <DropdownMenuItem
+                                                                        onSelect={() =>
+                                                                            decide(
+                                                                                request,
+                                                                                'approve',
+                                                                            )
+                                                                        }
+                                                                        className="cursor-pointer"
+                                                                    >
+                                                                        <CircleCheck className="size-4" />
+                                                                        {__(
+                                                                            'Approve',
+                                                                        )}
+                                                                    </DropdownMenuItem>
+                                                                    <DropdownMenuItem
+                                                                        onSelect={() =>
+                                                                            decide(
+                                                                                request,
+                                                                                'reject',
+                                                                            )
+                                                                        }
+                                                                        className="cursor-pointer text-destructive focus:text-destructive"
+                                                                    >
+                                                                        <CircleX className="size-4" />
+                                                                        {__(
+                                                                            'Reject',
+                                                                        )}
+                                                                    </DropdownMenuItem>
+                                                                </>
+                                                            )}
+                                                        </DropdownMenuContent>
+                                                    </DropdownMenu>
+                                                </div>
+                                            </td>
+                                        </tr>
+                                    );
+                                })
                             )}
                         </tbody>
                     </table>
-                </div>
+                </TableCard>
             </div>
+
+            <ApprovalDecisionDialog
+                key={decisionKey}
+                decision={deciding?.decision ?? null}
+                onOpenChange={(open) => !open && setDeciding(null)}
+                url={
+                    deciding
+                        ? deciding.decision === 'reject'
+                            ? OvertimeApprovalController.reject.url(
+                                  deciding.request.id,
+                              )
+                            : OvertimeApprovalController.approve.url(
+                                  deciding.request.id,
+                              )
+                        : ''
+                }
+                description={__(
+                    'The decision is recorded under your name for ":number".',
+                    { number: deciding?.request.request_number ?? '' },
+                )}
+            />
         </>
     );
 }
 
 OvertimeApprovalIndex.layout = {
     breadcrumbs: [
-        {
-            title: __('Overtime Approvals'),
-            href: '#',
-        },
+        { title: __('Self-Service'), href: '#' },
+        { title: __('Overtime Approvals'), href: overtimeApprovalsIndex() },
     ],
 };

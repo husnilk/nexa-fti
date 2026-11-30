@@ -1,24 +1,35 @@
-import { Head, Link, router, useForm, usePage } from '@inertiajs/react';
+import { Head, Link, router, usePage } from '@inertiajs/react';
 import {
     ChevronDown,
-    Eye,
+    ChevronRight,
+    KeyRound,
+    MoreHorizontal,
     Pencil,
     Plus,
-    Search,
     ShieldCheck,
     Trash2,
     UserCheck,
     UserMinus,
     Users as UsersIcon,
-    X,
 } from 'lucide-react';
-import type { FormEvent } from 'react';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useState } from 'react';
+import { toast } from 'sonner';
 import UserController from '@/actions/App/Http/Controllers/Acl/UserController';
-import InputError from '@/components/input-error';
-import { Badge } from '@/components/ui/badge';
+import {
+    EmptyState,
+    PageHeader,
+    PaginationFooter,
+    SearchInput,
+    SegmentedControl,
+    Stat,
+    StatGroup,
+    StatusPill,
+    TableCard,
+    tableHeadRowClass,
+    tableRowClass,
+} from '@/components/management-ui';
+import type { Paginated } from '@/components/management-ui';
 import { Button } from '@/components/ui/button';
-import { Checkbox } from '@/components/ui/checkbox';
 import {
     Dialog,
     DialogContent,
@@ -31,878 +42,442 @@ import {
     DropdownMenu,
     DropdownMenuContent,
     DropdownMenuItem,
+    DropdownMenuSeparator,
     DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
-import { Input } from '@/components/ui/input';
-import { Label } from '@/components/ui/label';
-import { Switch } from '@/components/ui/switch';
 import { useDebounce } from '@/hooks/use-debounce';
 import { __, intlLocale } from '@/lib/i18n';
+import { UserFormModal } from '@/pages/users/components/user-form-modal';
+import type {
+    EditableUser,
+    UserRole,
+} from '@/pages/users/components/user-form-modal';
+import { initials } from '@/pages/users/components/user-utils';
 import { index as permissionsIndex } from '@/routes/permissions';
 import { index as rolesIndex } from '@/routes/roles';
 import { index as usersIndex, show as userShow } from '@/routes/users';
-import type { Auth, User } from '@/types';
+import type { Auth } from '@/types';
 
-type Role = {
-    id: number;
-    name: string;
-};
+type StatusFilter = 'all' | 'active' | 'inactive';
 
-type UserWithRoles = User & {
-    roles: Role[];
-};
-
-type UserForm = {
-    name: string;
-    email: string;
-    password?: string;
-    password_confirmation?: string;
-    is_active: boolean;
-    roles: string[];
-};
+type UserRow = EditableUser & { created_at: string };
 
 type PageProps = {
     auth: Auth;
-    users: UserWithRoles[];
-    roles: Role[];
+    users: Paginated<UserRow>;
+    counts: { total: number; active: number; with_roles: number };
+    roles: UserRole[];
+    perPageOptions: number[];
     filters: {
-        search?: string;
+        search: string | null;
+        status: StatusFilter;
+        per_page: number;
     };
 };
 
-function toUserFormData(user?: UserWithRoles | null): UserForm {
-    return {
-        name: user?.name || '',
-        email: user?.email || '',
-        password: '',
-        password_confirmation: '',
-        is_active: user?.is_active ?? true,
-        roles: user?.roles.map((role) => role.name) || [],
-    };
-}
-
 const dateFormatter = new Intl.DateTimeFormat(intlLocale(), {
     dateStyle: 'medium',
-    timeStyle: 'short',
 });
 
 function can(auth: Auth, ability: string): boolean {
-    return (
-        auth.roles.includes('super-admin') || auth.permissions.includes(ability)
-    );
+    return auth.permissions.includes(ability);
 }
 
-export default function UsersIndex({ users, roles, filters }: PageProps) {
+export default function UsersIndex({
+    users,
+    counts,
+    roles,
+    perPageOptions,
+    filters,
+}: PageProps) {
     const { auth } = usePage<PageProps>().props;
-    const [isCreating, setIsCreating] = useState<boolean>(false);
-    const [editingUser, setEditingUser] = useState<UserWithRoles | null>(null);
-    const [deletingUser, setDeletingUser] = useState<UserWithRoles | null>(
-        null,
-    );
+    const mayManage = can(auth, 'account.manage');
+
+    const [formOpen, setFormOpen] = useState(false);
+    const [formKey, setFormKey] = useState(0);
+    const [editing, setEditing] = useState<UserRow | null>(null);
+    const [deleting, setDeleting] = useState<UserRow | null>(null);
 
     const [search, setSearch] = useState(filters.search || '');
     const debouncedSearch = useDebounce(search, 500);
-    const currentSearchFilter = filters.search || '';
+    const currentSearch = filters.search || '';
+
+    /** Reload the list with changed filters, back on the first page. */
+    function applyFilters(changes: Partial<PageProps['filters']>): void {
+        const next = { ...filters, search: currentSearch, ...changes };
+
+        router.get(
+            usersIndex(),
+            {
+                search: next.search || undefined,
+                status: next.status !== 'all' ? next.status : undefined,
+                per_page: next.per_page,
+            },
+            { preserveState: true, preserveScroll: true, replace: true },
+        );
+    }
 
     useEffect(() => {
-        if (debouncedSearch !== currentSearchFilter) {
-            router.get(
-                usersIndex(),
-                { search: debouncedSearch },
-                {
-                    preserveState: true,
-                    preserveScroll: true,
-                    replace: true,
-                },
-            );
+        if (debouncedSearch !== currentSearch) {
+            applyFilters({ search: debouncedSearch });
         }
-    }, [currentSearchFilter, debouncedSearch]);
+        // applyFilters reads the current props; only the search drives this.
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [currentSearch, debouncedSearch]);
 
-    const createForm = useForm<UserForm>(toUserFormData());
-    const editForm = useForm<UserForm>(toUserFormData());
-
-    const mayCreate = can(auth, 'account.manage');
-    const mayUpdate = can(auth, 'account.manage');
-    const mayDelete = can(auth, 'account.manage');
-
-    const activeUsersCount = useMemo(
-        () => users.filter((user) => user.is_active).length,
-        [users],
-    );
-    const inactiveUsersCount = users.length - activeUsersCount;
-    const usersWithRolesCount = useMemo(
-        () => users.filter((user) => user.roles.length > 0).length,
-        [users],
-    );
-
-    function submitCreate(event: FormEvent<HTMLFormElement>): void {
-        event.preventDefault();
-
-        createForm.post(UserController.store.url(), {
-            preserveScroll: true,
-            onSuccess: () => {
-                setIsCreating(false);
-                createForm.reset();
-                createForm.setData(toUserFormData());
+    const statusTabs: { value: StatusFilter; label: string; count: number }[] =
+        [
+            { value: 'all', label: __('All'), count: counts.total },
+            { value: 'active', label: __('Active'), count: counts.active },
+            {
+                value: 'inactive',
+                label: __('Inactive'),
+                count: counts.total - counts.active,
             },
-        });
+        ];
+
+    function openForm(user: UserRow | null): void {
+        setEditing(user);
+        setFormKey((key) => key + 1);
+        setFormOpen(true);
     }
 
-    function openEditDialog(user: UserWithRoles): void {
-        setEditingUser(user);
-        editForm.setData(toUserFormData(user));
-        editForm.clearErrors();
-    }
-
-    function submitEdit(event: FormEvent<HTMLFormElement>): void {
-        event.preventDefault();
-
-        if (!editingUser) {
-            return;
-        }
-
-        editForm.patch(UserController.update.url(editingUser.id), {
-            preserveScroll: true,
-            onSuccess: () => setEditingUser(null),
-        });
-    }
-
-    function destroyUser(): void {
-        if (!deletingUser) {
-            return;
-        }
-
-        router.delete(UserController.destroy.url(deletingUser.id), {
-            preserveScroll: true,
-            onSuccess: () => setDeletingUser(null),
-        });
-    }
-
-    function toggleStatus(user: UserWithRoles): void {
+    function toggleStatus(user: UserRow): void {
         router.patch(
             UserController.toggleStatus.url(user.id),
             {},
             {
                 preserveScroll: true,
+                onSuccess: () =>
+                    toast.success(
+                        user.is_active
+                            ? __('User deactivated.')
+                            : __('User activated.'),
+                    ),
             },
         );
     }
 
-    function toggleRoleSelection(
-        form: typeof createForm | typeof editForm,
-        roleName: string,
-        checked: boolean | 'indeterminate',
-    ): void {
-        if (checked) {
-            form.setData('roles', [...form.data.roles, roleName]);
-
+    function destroyUser(): void {
+        if (!deleting) {
             return;
         }
 
-        form.setData(
-            'roles',
-            form.data.roles.filter((name) => name !== roleName),
-        );
+        router.delete(UserController.destroy.url(deleting.id), {
+            preserveScroll: true,
+            onSuccess: () => {
+                setDeleting(null);
+                toast.success(__('User deleted successfully.'));
+            },
+        });
     }
 
     return (
         <>
             <Head title={__('Users')} />
 
-            <div className="container mx-auto space-y-6 px-4 py-8">
-                <div className="flex flex-col gap-4 border-b pb-5 sm:flex-row sm:items-center sm:justify-between dark:border-zinc-800">
-                    <div>
-                        <h1 className="text-3xl font-bold tracking-tight text-foreground">
-                            {__('Users')}
-                        </h1>
-                        <p className="mt-1 text-muted-foreground">
-                            {__(
-                                'Manage application users, their assigned roles, and account status.',
-                            )}
-                        </p>
-                    </div>
-
-                    <div className="flex flex-wrap items-center gap-3">
-                        {mayCreate && (
-                            <DropdownMenu>
-                                <DropdownMenuTrigger asChild>
-                                    <Button
-                                        variant="outline"
-                                        className="cursor-pointer gap-2"
+            <div className="container mx-auto max-w-7xl space-y-6 px-4 py-8">
+                <PageHeader
+                    title={__('Users')}
+                    description={__(
+                        'Manage application users, their assigned roles, and account status.',
+                    )}
+                    actions={
+                        mayManage && (
+                            <>
+                                <DropdownMenu>
+                                    <DropdownMenuTrigger asChild>
+                                        <Button
+                                            variant="outline"
+                                            className="cursor-pointer gap-2"
+                                        >
+                                            <ShieldCheck className="size-4" />
+                                            {__('Access Control')}
+                                            <ChevronDown className="size-4 text-muted-foreground" />
+                                        </Button>
+                                    </DropdownMenuTrigger>
+                                    <DropdownMenuContent
+                                        align="end"
+                                        className="w-48"
                                     >
-                                        <ShieldCheck className="h-4 w-4" />
-                                        {__('Access Control')}
-                                        <ChevronDown className="h-4 w-4 opacity-50" />
-                                    </Button>
-                                </DropdownMenuTrigger>
-                                <DropdownMenuContent
-                                    align="end"
-                                    className="w-48"
+                                        <DropdownMenuItem asChild>
+                                            <Link
+                                                href={rolesIndex()}
+                                                className="cursor-pointer"
+                                            >
+                                                <ShieldCheck className="size-4" />
+                                                {__('Roles')}
+                                            </Link>
+                                        </DropdownMenuItem>
+                                        <DropdownMenuItem asChild>
+                                            <Link
+                                                href={permissionsIndex()}
+                                                className="cursor-pointer"
+                                            >
+                                                <KeyRound className="size-4" />
+                                                {__('Permissions')}
+                                            </Link>
+                                        </DropdownMenuItem>
+                                    </DropdownMenuContent>
+                                </DropdownMenu>
+                                <Button
+                                    onClick={() => openForm(null)}
+                                    className="cursor-pointer gap-2"
                                 >
-                                    <DropdownMenuItem asChild>
-                                        <Link
-                                            href={rolesIndex()}
-                                            className="w-full cursor-pointer"
-                                        >
-                                            {__('Roles')}
-                                        </Link>
-                                    </DropdownMenuItem>
-                                    <DropdownMenuItem asChild>
-                                        <Link
-                                            href={permissionsIndex()}
-                                            className="w-full cursor-pointer"
-                                        >
-                                            {__('Permissions')}
-                                        </Link>
-                                    </DropdownMenuItem>
-                                </DropdownMenuContent>
-                            </DropdownMenu>
-                        )}
+                                    <Plus className="size-4" />
+                                    {__('Add User')}
+                                </Button>
+                            </>
+                        )
+                    }
+                />
 
-                        {mayCreate && (
-                            <Button
-                                type="button"
-                                onClick={() => setIsCreating(true)}
-                                className="cursor-pointer gap-2"
-                            >
-                                <Plus className="h-4 w-4" />
-                                {__('Add User')}
-                            </Button>
-                        )}
-                    </div>
-                </div>
+                <StatGroup>
+                    <Stat
+                        label={__('Total users')}
+                        icon={<UsersIcon className="size-5" />}
+                        value={counts.total}
+                    />
+                    <Stat
+                        label={__('Active users')}
+                        icon={<UserCheck className="size-5" />}
+                        value={counts.active}
+                        hint={__(':count inactive', {
+                            count: counts.total - counts.active,
+                        })}
+                    />
+                    <Stat
+                        label={__('Users with roles')}
+                        icon={<ShieldCheck className="size-5" />}
+                        value={counts.with_roles}
+                        hint={__(':count without a role', {
+                            count: counts.total - counts.with_roles,
+                        })}
+                    />
+                </StatGroup>
 
-                <div className="grid gap-4 lg:grid-cols-3">
-                    <div className="rounded-2xl border bg-white p-5 shadow-xs dark:border-zinc-800 dark:bg-zinc-900">
-                        <div className="flex items-center gap-3">
-                            <div className="rounded-xl bg-violet-50 p-2.5 text-violet-600 dark:bg-violet-950/35 dark:text-violet-400">
-                                <UsersIcon className="h-5 w-5" />
-                            </div>
-                            <div>
-                                <p className="text-sm text-muted-foreground">
-                                    {__('Total users')}
-                                </p>
-                                <p className="text-2xl font-semibold text-zinc-900 dark:text-zinc-50">
-                                    {users.length}
-                                </p>
-                            </div>
-                        </div>
-                    </div>
-
-                    <div className="rounded-2xl border bg-white p-5 shadow-xs dark:border-zinc-800 dark:bg-zinc-900">
-                        <div className="flex items-center gap-3">
-                            <div className="rounded-xl bg-emerald-50 p-2.5 text-emerald-600 dark:bg-emerald-950/35 dark:text-emerald-400">
-                                <ShieldCheck className="h-5 w-5" />
-                            </div>
-                            <div>
-                                <p className="text-sm text-muted-foreground">
-                                    {__('Active users')}
-                                </p>
-                                <p className="text-2xl font-semibold text-zinc-900 dark:text-zinc-50">
-                                    {activeUsersCount}
-                                </p>
-                            </div>
-                        </div>
-                    </div>
-
-                    <div className="rounded-2xl border bg-white p-5 shadow-xs dark:border-zinc-800 dark:bg-zinc-900">
-                        <div className="flex items-center gap-3">
-                            <div className="rounded-xl bg-indigo-50 p-2.5 text-indigo-600 dark:bg-indigo-950/35 dark:text-indigo-400">
-                                <UserCheck className="h-5 w-5" />
-                            </div>
-                            <div>
-                                <p className="text-sm text-muted-foreground">
-                                    {__('Users with roles')}
-                                </p>
-                                <p className="text-2xl font-semibold text-zinc-900 dark:text-zinc-50">
-                                    {usersWithRolesCount}
-                                </p>
-                            </div>
-                        </div>
-                    </div>
-                </div>
-
-                <div className="flex flex-col items-center justify-between gap-4 rounded-2xl border bg-zinc-50 p-4 md:flex-row dark:border-zinc-800 dark:bg-zinc-900/50">
-                    <div className="relative w-full md:max-w-sm">
-                        <Search className="absolute top-3 left-3 h-4 w-4 text-muted-foreground" />
-                        <Input
-                            type="search"
-                            placeholder={__('Search users...')}
-                            className="bg-white pl-9 dark:bg-zinc-900"
-                            value={search}
-                            onChange={(event) => setSearch(event.target.value)}
+                <TableCard
+                    toolbar={
+                        <>
+                            <SearchInput
+                                value={search}
+                                onChange={setSearch}
+                                placeholder={__('Search users...')}
+                            />
+                            <SegmentedControl
+                                value={filters.status}
+                                onChange={(status) => applyFilters({ status })}
+                                options={statusTabs}
+                            />
+                        </>
+                    }
+                    footer={
+                        <PaginationFooter
+                            page={users}
+                            perPage={filters.per_page}
+                            perPageOptions={perPageOptions}
+                            onPerPageChange={(per_page) =>
+                                applyFilters({ per_page })
+                            }
                         />
-                        {search && (
-                            <button
-                                type="button"
-                                onClick={() => setSearch('')}
-                                className="absolute top-3 right-3 text-muted-foreground transition-colors hover:text-foreground"
-                            >
-                                <X className="h-4 w-4" />
-                            </button>
-                        )}
-                    </div>
-
-                    <div className="flex items-center gap-3">
-                        <Badge
-                            variant="outline"
-                            className="h-10 rounded-full px-4 text-xs uppercase"
-                        >
-                            {__(':count records', { count: users.length })}
-                        </Badge>
-                        <Badge
-                            variant="outline"
-                            className="h-10 rounded-full px-4 text-xs uppercase"
-                        >
-                            {__(':count inactive', {
-                                count: inactiveUsersCount,
-                            })}
-                        </Badge>
-                    </div>
-                </div>
-
-                <div className="overflow-hidden rounded-2xl border bg-white shadow-xs dark:border-zinc-800 dark:bg-zinc-900">
-                    <div className="overflow-x-auto">
-                        <table className="w-full min-w-[1000px] border-collapse text-left">
-                            <thead>
-                                <tr className="border-b bg-zinc-50 text-xs font-semibold tracking-wider text-muted-foreground uppercase dark:border-zinc-800 dark:bg-zinc-900">
-                                    <th className="px-6 py-4">{__('User')}</th>
-                                    <th className="px-6 py-4">{__('Roles')}</th>
-                                    <th className="px-6 py-4 text-center">
-                                        {__('Status')}
-                                    </th>
-                                    <th className="px-6 py-4">
-                                        {__('Joined')}
-                                    </th>
-                                    <th className="px-6 py-4 text-right">
+                    }
+                >
+                    <table className="w-full min-w-[880px] border-collapse text-left">
+                        <thead>
+                            <tr className={tableHeadRowClass}>
+                                <th className="px-6 py-3">{__('User')}</th>
+                                <th className="px-6 py-3">{__('Roles')}</th>
+                                <th className="px-6 py-3">{__('Status')}</th>
+                                <th className="px-6 py-3">{__('Joined')}</th>
+                                <th className="px-6 py-3">
+                                    <span className="sr-only">
                                         {__('Actions')}
-                                    </th>
-                                </tr>
-                            </thead>
-                            <tbody className="divide-y divide-zinc-200 text-sm dark:divide-zinc-800">
-                                {users.length === 0 ? (
-                                    <tr>
-                                        <td
-                                            colSpan={5}
-                                            className="px-6 py-10 text-center text-muted-foreground"
-                                        >
-                                            {__(
+                                    </span>
+                                </th>
+                            </tr>
+                        </thead>
+                        <tbody className="divide-y text-sm">
+                            {users.data.length === 0 ? (
+                                <tr>
+                                    <td colSpan={5}>
+                                        <EmptyState
+                                            icon={
+                                                <UsersIcon className="size-6" />
+                                            }
+                                            title={__(
                                                 'No users found matching your search.',
                                             )}
-                                        </td>
-                                    </tr>
-                                ) : (
-                                    users.map((user) => (
-                                        <tr
-                                            key={user.id}
-                                            className="transition-colors hover:bg-zinc-50/70 dark:hover:bg-zinc-900/50"
-                                        >
-                                            <td className="px-6 py-4">
-                                                <div className="flex flex-col gap-1">
-                                                    <span className="font-semibold text-zinc-900 dark:text-zinc-50">
-                                                        {user.name}
-                                                    </span>
-                                                    <span className="text-xs text-muted-foreground">
-                                                        {user.email}
-                                                    </span>
-                                                </div>
-                                            </td>
-                                            <td className="px-6 py-4">
-                                                <div className="flex flex-wrap gap-1">
-                                                    {user.roles.length > 0 ? (
-                                                        user.roles.map(
-                                                            (role) => (
-                                                                <Badge
-                                                                    key={
-                                                                        role.id
-                                                                    }
-                                                                    variant="secondary"
-                                                                >
-                                                                    {role.name}
-                                                                </Badge>
-                                                            ),
-                                                        )
-                                                    ) : (
-                                                        <span className="text-xs text-muted-foreground">
-                                                            {__('No roles')}
-                                                        </span>
-                                                    )}
-                                                </div>
-                                            </td>
-                                            <td className="px-6 py-4 text-center">
+                                            description={__(
+                                                'Try another search or status.',
+                                            )}
+                                        />
+                                    </td>
+                                </tr>
+                            ) : (
+                                users.data.map((user) => (
+                                    <tr
+                                        key={user.id}
+                                        onClick={() =>
+                                            router.visit(userShow.url(user.id))
+                                        }
+                                        className={tableRowClass}
+                                    >
+                                        <td className="px-6 py-4">
+                                            <div className="flex items-center gap-3">
                                                 <span
-                                                    className={`inline-flex items-center rounded-full px-2.5 py-1 text-xs font-semibold tracking-wide uppercase ${
+                                                    className={`flex size-9 shrink-0 items-center justify-center rounded-md border text-xs font-semibold ${
                                                         user.is_active
-                                                            ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/35 dark:text-emerald-400'
-                                                            : 'bg-zinc-100 text-zinc-700 dark:bg-zinc-800 dark:text-zinc-400'
+                                                            ? 'border-primary/20 bg-primary/10 text-primary'
+                                                            : 'bg-muted text-muted-foreground'
                                                     }`}
                                                 >
-                                                    {user.is_active
-                                                        ? __('Active')
-                                                        : __('Inactive')}
+                                                    {initials(user.name)}
                                                 </span>
-                                            </td>
-                                            <td className="px-6 py-4 text-zinc-700 dark:text-zinc-300">
-                                                {dateFormatter.format(
-                                                    new Date(user.created_at),
-                                                )}
-                                            </td>
-                                            <td className="px-6 py-4">
-                                                <div className="flex items-center justify-end gap-2">
-                                                    <Link
-                                                        href={userShow.url(
-                                                            user.id,
-                                                        )}
-                                                    >
-                                                        <Button
-                                                            variant="ghost"
-                                                            size="icon"
-                                                            className="h-8 w-8 cursor-pointer text-zinc-600 hover:text-zinc-900 dark:text-zinc-400 dark:hover:text-zinc-100"
+                                                <div className="min-w-0">
+                                                    <p className="truncate font-medium text-foreground">
+                                                        {user.name}
+                                                    </p>
+                                                    <p className="truncate text-xs text-muted-foreground">
+                                                        {user.email}
+                                                    </p>
+                                                </div>
+                                            </div>
+                                        </td>
+                                        <td className="px-6 py-4">
+                                            {user.roles.length > 0 ? (
+                                                <div className="flex flex-wrap gap-1">
+                                                    {user.roles.map((role) => (
+                                                        <span
+                                                            key={role.id}
+                                                            className="rounded-sm border bg-muted px-1.5 py-0.5 text-xs font-medium text-foreground"
                                                         >
-                                                            <Eye className="h-4 w-4" />
-                                                        </Button>
-                                                    </Link>
-                                                    {mayUpdate && (
-                                                        <Button
-                                                            type="button"
-                                                            variant="ghost"
-                                                            size="icon"
-                                                            onClick={() =>
-                                                                toggleStatus(
-                                                                    user,
-                                                                )
-                                                            }
-                                                            aria-label={
-                                                                user.is_active
-                                                                    ? __(
-                                                                          'Deactivate :name',
-                                                                          {
-                                                                              name: user.name,
-                                                                          },
-                                                                      )
-                                                                    : __(
-                                                                          'Activate :name',
-                                                                          {
-                                                                              name: user.name,
-                                                                          },
-                                                                      )
-                                                            }
-                                                            title={
-                                                                user.is_active
+                                                            {role.name}
+                                                        </span>
+                                                    ))}
+                                                </div>
+                                            ) : (
+                                                <span className="text-xs text-muted-foreground">
+                                                    {__('No roles')}
+                                                </span>
+                                            )}
+                                        </td>
+                                        <td className="px-6 py-4">
+                                            <StatusPill
+                                                active={user.is_active}
+                                            />
+                                        </td>
+                                        <td className="px-6 py-4 whitespace-nowrap text-muted-foreground tabular-nums">
+                                            {dateFormatter.format(
+                                                new Date(user.created_at),
+                                            )}
+                                        </td>
+                                        <td
+                                            className="px-6 py-4"
+                                            onClick={(e) => e.stopPropagation()}
+                                        >
+                                            <div className="flex items-center justify-end gap-1">
+                                                {mayManage && (
+                                                    <DropdownMenu>
+                                                        <DropdownMenuTrigger
+                                                            asChild
+                                                        >
+                                                            <Button
+                                                                variant="ghost"
+                                                                size="icon"
+                                                                aria-label={__(
+                                                                    'Actions for :name',
+                                                                    {
+                                                                        name: user.name,
+                                                                    },
+                                                                )}
+                                                                className="size-8 cursor-pointer text-muted-foreground"
+                                                            >
+                                                                <MoreHorizontal className="size-4" />
+                                                            </Button>
+                                                        </DropdownMenuTrigger>
+                                                        <DropdownMenuContent
+                                                            align="end"
+                                                            className="w-48"
+                                                        >
+                                                            <DropdownMenuItem
+                                                                onSelect={() =>
+                                                                    openForm(
+                                                                        user,
+                                                                    )
+                                                                }
+                                                                className="cursor-pointer"
+                                                            >
+                                                                <Pencil className="size-4" />
+                                                                {__('Edit')}
+                                                            </DropdownMenuItem>
+                                                            <DropdownMenuItem
+                                                                onSelect={() =>
+                                                                    toggleStatus(
+                                                                        user,
+                                                                    )
+                                                                }
+                                                                className="cursor-pointer"
+                                                            >
+                                                                {user.is_active ? (
+                                                                    <UserMinus className="size-4" />
+                                                                ) : (
+                                                                    <UserCheck className="size-4" />
+                                                                )}
+                                                                {user.is_active
                                                                     ? __(
                                                                           'Deactivate',
                                                                       )
                                                                     : __(
                                                                           'Activate',
-                                                                      )
-                                                            }
-                                                            className={`h-8 w-8 cursor-pointer ${
-                                                                user.is_active
-                                                                    ? 'text-amber-600 hover:text-amber-900 dark:text-amber-400 dark:hover:text-amber-300'
-                                                                    : 'text-emerald-600 hover:text-emerald-900 dark:text-emerald-400 dark:hover:text-emerald-300'
-                                                            }`}
-                                                        >
-                                                            {user.is_active ? (
-                                                                <UserMinus className="h-4 w-4" />
-                                                            ) : (
-                                                                <UserCheck className="h-4 w-4" />
-                                                            )}
-                                                        </Button>
-                                                    )}
-                                                    {mayUpdate && (
-                                                        <Button
-                                                            type="button"
-                                                            variant="ghost"
-                                                            size="icon"
-                                                            onClick={() =>
-                                                                openEditDialog(
-                                                                    user,
-                                                                )
-                                                            }
-                                                            aria-label={__(
-                                                                'Edit :name',
-                                                                {
-                                                                    name: user.name,
-                                                                },
-                                                            )}
-                                                            className="h-8 w-8 cursor-pointer text-indigo-600 hover:text-indigo-900 dark:text-indigo-400 dark:hover:text-indigo-300"
-                                                        >
-                                                            <Pencil className="h-4 w-4" />
-                                                        </Button>
-                                                    )}
-                                                    {mayDelete && (
-                                                        <Button
-                                                            type="button"
-                                                            variant="ghost"
-                                                            size="icon"
-                                                            onClick={() =>
-                                                                setDeletingUser(
-                                                                    user,
-                                                                )
-                                                            }
-                                                            aria-label={__(
-                                                                'Delete :name',
-                                                                {
-                                                                    name: user.name,
-                                                                },
-                                                            )}
-                                                            className="h-8 w-8 cursor-pointer text-rose-600 hover:text-rose-900 dark:text-rose-400 dark:hover:text-rose-300"
-                                                        >
-                                                            <Trash2 className="h-4 w-4" />
-                                                        </Button>
-                                                    )}
-                                                </div>
-                                            </td>
-                                        </tr>
-                                    ))
-                                )}
-                            </tbody>
-                        </table>
-                    </div>
-                </div>
+                                                                      )}
+                                                            </DropdownMenuItem>
+                                                            <DropdownMenuSeparator />
+                                                            <DropdownMenuItem
+                                                                onSelect={() =>
+                                                                    setDeleting(
+                                                                        user,
+                                                                    )
+                                                                }
+                                                                className="cursor-pointer text-destructive focus:text-destructive"
+                                                            >
+                                                                <Trash2 className="size-4" />
+                                                                {__('Delete')}
+                                                            </DropdownMenuItem>
+                                                        </DropdownMenuContent>
+                                                    </DropdownMenu>
+                                                )}
+                                                <ChevronRight className="size-4 text-muted-foreground transition-transform group-hover:translate-x-0.5" />
+                                            </div>
+                                        </td>
+                                    </tr>
+                                ))
+                            )}
+                        </tbody>
+                    </table>
+                </TableCard>
             </div>
 
-            <Dialog open={isCreating} onOpenChange={setIsCreating}>
-                <DialogContent className="rounded-2xl border bg-white p-0 shadow-lg sm:max-w-3xl dark:border-zinc-800 dark:bg-zinc-900">
-                    <DialogHeader>
-                        <div className="rounded-t-2xl border-b px-6 py-5 dark:border-zinc-800">
-                            <DialogTitle className="text-xl font-bold text-zinc-900 dark:text-zinc-50">
-                                {__('Create User')}
-                            </DialogTitle>
-                            <DialogDescription className="mt-1">
-                                {__(
-                                    'Add a new account and assign the access roles it should receive.',
-                                )}
-                            </DialogDescription>
-                        </div>
-                    </DialogHeader>
-
-                    <form onSubmit={submitCreate} className="grid gap-5 p-6">
-                        <div className="grid gap-5 md:grid-cols-2">
-                            <div className="grid gap-2">
-                                <Label htmlFor="create_name">
-                                    {__('Name')}
-                                </Label>
-                                <Input
-                                    id="create_name"
-                                    value={createForm.data.name}
-                                    onChange={(event) =>
-                                        createForm.setData(
-                                            'name',
-                                            event.target.value,
-                                        )
-                                    }
-                                />
-                                <InputError message={createForm.errors.name} />
-                            </div>
-
-                            <div className="grid gap-2">
-                                <Label htmlFor="create_email">
-                                    {__('Email')}
-                                </Label>
-                                <Input
-                                    id="create_email"
-                                    type="email"
-                                    value={createForm.data.email}
-                                    onChange={(event) =>
-                                        createForm.setData(
-                                            'email',
-                                            event.target.value,
-                                        )
-                                    }
-                                />
-                                <InputError message={createForm.errors.email} />
-                            </div>
-                        </div>
-
-                        <div className="grid gap-5 md:grid-cols-2">
-                            <div className="grid gap-2">
-                                <Label htmlFor="create_password">
-                                    {__('Password')}
-                                </Label>
-                                <Input
-                                    id="create_password"
-                                    type="password"
-                                    value={createForm.data.password}
-                                    onChange={(event) =>
-                                        createForm.setData(
-                                            'password',
-                                            event.target.value,
-                                        )
-                                    }
-                                />
-                                <InputError
-                                    message={createForm.errors.password}
-                                />
-                            </div>
-
-                            <div className="grid gap-2">
-                                <Label htmlFor="create_password_confirmation">
-                                    {__('Confirm Password')}
-                                </Label>
-                                <Input
-                                    id="create_password_confirmation"
-                                    type="password"
-                                    value={
-                                        createForm.data.password_confirmation
-                                    }
-                                    onChange={(event) =>
-                                        createForm.setData(
-                                            'password_confirmation',
-                                            event.target.value,
-                                        )
-                                    }
-                                />
-                            </div>
-                        </div>
-
-                        <div className="flex items-center gap-3 rounded-xl border bg-zinc-50 px-4 py-3 dark:border-zinc-800 dark:bg-zinc-950/30">
-                            <Switch
-                                id="create_active"
-                                checked={createForm.data.is_active}
-                                onCheckedChange={(checked) =>
-                                    createForm.setData('is_active', checked)
-                                }
-                            />
-                            <div className="space-y-1">
-                                <Label htmlFor="create_active">
-                                    {__('Active status')}
-                                </Label>
-                                <p className="text-xs text-muted-foreground">
-                                    {__(
-                                        'Disable this if the user should not be able to sign in yet.',
-                                    )}
-                                </p>
-                            </div>
-                        </div>
-
-                        <div className="grid gap-2">
-                            <Label>{__('Roles')}</Label>
-                            <div className="grid max-h-64 grid-cols-1 gap-3 overflow-y-auto rounded-xl border bg-zinc-50 p-4 md:grid-cols-2 dark:border-zinc-800 dark:bg-zinc-950/30">
-                                {roles.map((role) => (
-                                    <div
-                                        key={role.id}
-                                        className="flex items-center gap-2"
-                                    >
-                                        <Checkbox
-                                            id={`create_role_${role.id}`}
-                                            checked={createForm.data.roles.includes(
-                                                role.name,
-                                            )}
-                                            onCheckedChange={(checked) =>
-                                                toggleRoleSelection(
-                                                    createForm,
-                                                    role.name,
-                                                    checked,
-                                                )
-                                            }
-                                        />
-                                        <Label
-                                            htmlFor={`create_role_${role.id}`}
-                                        >
-                                            {role.name}
-                                        </Label>
-                                    </div>
-                                ))}
-                            </div>
-                        </div>
-
-                        <DialogFooter className="border-t pt-4 dark:border-zinc-800">
-                            <Button
-                                type="button"
-                                variant="outline"
-                                onClick={() => setIsCreating(false)}
-                            >
-                                {__('Cancel')}
-                            </Button>
-                            <Button
-                                type="submit"
-                                disabled={createForm.processing}
-                            >
-                                {__('Save User')}
-                            </Button>
-                        </DialogFooter>
-                    </form>
-                </DialogContent>
-            </Dialog>
+            {mayManage && (
+                <UserFormModal
+                    key={formKey}
+                    open={formOpen}
+                    onOpenChange={setFormOpen}
+                    user={editing}
+                    roles={roles}
+                />
+            )}
 
             <Dialog
-                open={editingUser !== null}
-                onOpenChange={(open) => !open && setEditingUser(null)}
+                open={deleting !== null}
+                onOpenChange={(open) => !open && setDeleting(null)}
             >
-                <DialogContent className="rounded-2xl border bg-white p-0 shadow-lg sm:max-w-3xl dark:border-zinc-800 dark:bg-zinc-900">
-                    <DialogHeader>
-                        <div className="rounded-t-2xl border-b px-6 py-5 dark:border-zinc-800">
-                            <DialogTitle className="text-xl font-bold text-zinc-900 dark:text-zinc-50">
-                                {__('Edit User')}
-                            </DialogTitle>
-                            <DialogDescription className="mt-1">
-                                {__(
-                                    'Update account details, password, role access, and status.',
-                                )}
-                            </DialogDescription>
-                        </div>
-                    </DialogHeader>
-
-                    <form onSubmit={submitEdit} className="grid gap-5 p-6">
-                        <div className="grid gap-5 md:grid-cols-2">
-                            <div className="grid gap-2">
-                                <Label htmlFor="edit_name">{__('Name')}</Label>
-                                <Input
-                                    id="edit_name"
-                                    value={editForm.data.name}
-                                    onChange={(event) =>
-                                        editForm.setData(
-                                            'name',
-                                            event.target.value,
-                                        )
-                                    }
-                                />
-                                <InputError message={editForm.errors.name} />
-                            </div>
-
-                            <div className="grid gap-2">
-                                <Label htmlFor="edit_email">
-                                    {__('Email')}
-                                </Label>
-                                <Input
-                                    id="edit_email"
-                                    type="email"
-                                    value={editForm.data.email}
-                                    onChange={(event) =>
-                                        editForm.setData(
-                                            'email',
-                                            event.target.value,
-                                        )
-                                    }
-                                />
-                                <InputError message={editForm.errors.email} />
-                            </div>
-                        </div>
-
-                        <div className="grid gap-5 md:grid-cols-2">
-                            <div className="grid gap-2">
-                                <Label htmlFor="edit_password">
-                                    {__('New Password')}
-                                </Label>
-                                <Input
-                                    id="edit_password"
-                                    type="password"
-                                    value={editForm.data.password}
-                                    onChange={(event) =>
-                                        editForm.setData(
-                                            'password',
-                                            event.target.value,
-                                        )
-                                    }
-                                />
-                                <InputError
-                                    message={editForm.errors.password}
-                                />
-                                <p className="text-xs text-muted-foreground">
-                                    {__(
-                                        'Leave blank to keep the current password.',
-                                    )}
-                                </p>
-                            </div>
-
-                            <div className="grid gap-2">
-                                <Label htmlFor="edit_password_confirmation">
-                                    {__('Confirm New Password')}
-                                </Label>
-                                <Input
-                                    id="edit_password_confirmation"
-                                    type="password"
-                                    value={editForm.data.password_confirmation}
-                                    onChange={(event) =>
-                                        editForm.setData(
-                                            'password_confirmation',
-                                            event.target.value,
-                                        )
-                                    }
-                                />
-                            </div>
-                        </div>
-
-                        <div className="flex items-center gap-3 rounded-xl border bg-zinc-50 px-4 py-3 dark:border-zinc-800 dark:bg-zinc-950/30">
-                            <Switch
-                                id="edit_active"
-                                checked={editForm.data.is_active}
-                                onCheckedChange={(checked) =>
-                                    editForm.setData('is_active', checked)
-                                }
-                            />
-                            <div className="space-y-1">
-                                <Label htmlFor="edit_active">
-                                    {__('Active status')}
-                                </Label>
-                                <p className="text-xs text-muted-foreground">
-                                    {__(
-                                        'Turn this off to prevent the account from accessing the application.',
-                                    )}
-                                </p>
-                            </div>
-                        </div>
-
-                        <div className="grid gap-2">
-                            <Label>{__('Roles')}</Label>
-                            <div className="grid max-h-64 grid-cols-1 gap-3 overflow-y-auto rounded-xl border bg-zinc-50 p-4 md:grid-cols-2 dark:border-zinc-800 dark:bg-zinc-950/30">
-                                {roles.map((role) => (
-                                    <div
-                                        key={role.id}
-                                        className="flex items-center gap-2"
-                                    >
-                                        <Checkbox
-                                            id={`edit_role_${role.id}`}
-                                            checked={editForm.data.roles.includes(
-                                                role.name,
-                                            )}
-                                            onCheckedChange={(checked) =>
-                                                toggleRoleSelection(
-                                                    editForm,
-                                                    role.name,
-                                                    checked,
-                                                )
-                                            }
-                                        />
-                                        <Label htmlFor={`edit_role_${role.id}`}>
-                                            {role.name}
-                                        </Label>
-                                    </div>
-                                ))}
-                            </div>
-                        </div>
-
-                        <DialogFooter className="border-t pt-4 dark:border-zinc-800">
-                            <Button
-                                type="button"
-                                variant="outline"
-                                onClick={() => setEditingUser(null)}
-                            >
-                                {__('Cancel')}
-                            </Button>
-                            <Button
-                                type="submit"
-                                disabled={editForm.processing}
-                            >
-                                {__('Save changes')}
-                            </Button>
-                        </DialogFooter>
-                    </form>
-                </DialogContent>
-            </Dialog>
-
-            <Dialog
-                open={deletingUser !== null}
-                onOpenChange={(open) => !open && setDeletingUser(null)}
-            >
-                <DialogContent className="rounded-2xl border bg-white sm:max-w-md dark:border-zinc-800 dark:bg-zinc-900">
+                <DialogContent className="sm:max-w-md">
                     <DialogHeader>
                         <DialogTitle>{__('Delete User')}</DialogTitle>
                         <DialogDescription>
                             {__(
                                 'Are you sure you want to delete :name? This action cannot be undone.',
-                                { name: deletingUser?.name ?? '' },
+                                { name: deleting?.name ?? '' },
                             )}
                         </DialogDescription>
                     </DialogHeader>
@@ -910,7 +485,8 @@ export default function UsersIndex({ users, roles, filters }: PageProps) {
                         <Button
                             type="button"
                             variant="outline"
-                            onClick={() => setDeletingUser(null)}
+                            onClick={() => setDeleting(null)}
+                            className="cursor-pointer"
                         >
                             {__('Cancel')}
                         </Button>
@@ -918,6 +494,7 @@ export default function UsersIndex({ users, roles, filters }: PageProps) {
                             type="button"
                             variant="destructive"
                             onClick={destroyUser}
+                            className="cursor-pointer"
                         >
                             {__('Delete')}
                         </Button>
@@ -930,9 +507,7 @@ export default function UsersIndex({ users, roles, filters }: PageProps) {
 
 UsersIndex.layout = {
     breadcrumbs: [
-        {
-            title: __('Users'),
-            href: usersIndex(),
-        },
+        { title: __('System'), href: '#' },
+        { title: __('Users'), href: usersIndex() },
     ],
 };

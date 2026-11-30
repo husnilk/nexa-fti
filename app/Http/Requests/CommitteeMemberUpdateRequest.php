@@ -2,7 +2,9 @@
 
 namespace App\Http\Requests;
 
+use Illuminate\Contracts\Validation\ValidationRule;
 use Illuminate\Foundation\Http\FormRequest;
+use Illuminate\Validation\Rule;
 
 class CommitteeMemberUpdateRequest extends FormRequest
 {
@@ -16,17 +18,32 @@ class CommitteeMemberUpdateRequest extends FormRequest
 
     /**
      * Get the validation rules that apply to the request.
+     *
+     * @return array<string, ValidationRule|array<mixed>|string>
      */
     public function rules(): array
     {
+        $member = $this->route('committee_member');
+
         return [
-            'committee_id' => ['nullable'],
-            'supervisor_id' => ['nullable'],
-            'user_id' => ['nullable'],
-            'external_name' => ['nullable', 'string'],
-            'role' => ['required', 'string'],
-            'is_leader' => ['required'],
-            'supervisor_id_id' => ['required', 'string', 'exists:committee_members,id'],
+            'role' => ['required', 'string', 'max:255'],
+            'is_leader' => ['boolean'],
+            'supervisor_id' => [
+                'nullable',
+                'string',
+                Rule::notIn([$member->id]),
+                Rule::exists('committee_members', 'id')->where('committee_id', $member->committee_id),
+            ],
+        ];
+    }
+
+    /**
+     * @return array<string, string>
+     */
+    public function messages(): array
+    {
+        return [
+            'supervisor_id.not_in' => __('A member cannot supervise themselves.'),
         ];
     }
 }

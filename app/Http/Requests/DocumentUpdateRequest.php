@@ -24,13 +24,6 @@ class DocumentUpdateRequest extends FormRequest
             'document_type_id' => ['required', 'exists:document_types,id'],
             'organisation_id' => ['required', 'exists:organizations,id'],
             'document_no' => ['nullable', 'string'],
-            'publish_status' => ['required', 'in:draft,published,archived'],
-            'published_by' => ['nullable', 'exists:employees,id'],
-            'published_at' => ['nullable', 'date'],
-            'archived_by' => ['nullable', 'exists:employees,id'],
-            'archived_at' => ['nullable', 'date'],
-            'published_by_id' => ['nullable', 'exists:employees,id'],
-            'archived_by_id' => ['nullable', 'exists:employees,id'],
         ];
     }
 }

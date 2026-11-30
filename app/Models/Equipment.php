@@ -13,6 +13,16 @@ class Equipment extends Model
     use HasFactory, HasUuids;
 
     /**
+     * @var list<string>
+     */
+    public const CONDITIONS = ['excellent', 'good', 'fair', 'damaged', 'broken'];
+
+    /**
+     * @var list<string>
+     */
+    public const STATUSES = ['available', 'in_use', 'maintenance', 'disposed'];
+
+    /**
      * The attributes that are mass assignable.
      *
      * @var array
@@ -43,6 +53,21 @@ class Equipment extends Model
             'acquisition_cost' => 'decimal:2',
             'residual_value' => 'decimal:2',
         ];
+    }
+
+    /**
+     * Whether any distribution, loan, maintenance or other record still
+     * refers to this unit, which blocks deleting it.
+     */
+    public function hasRecords(): bool
+    {
+        return $this->equipmentDistributions()->exists()
+            || $this->equipmentUsages()->exists()
+            || $this->equipmentMaintenanceRequests()->exists()
+            || $this->equipmentDocuments()->exists()
+            || $this->equipmentAuditDetails()->exists()
+            || $this->equipmentDepreciations()->exists()
+            || $this->equipmentDisposalItems()->exists();
     }
 
     public function equipmentModel(): BelongsTo

@@ -1,6 +1,7 @@
-import { Head, router } from '@inertiajs/react';
+import { Head, Link, router } from '@inertiajs/react';
 import {
     ChevronRight,
+    CloudDownload,
     KeyRound,
     Link2,
     MoreHorizontal,
@@ -41,6 +42,7 @@ import {
 import { __, intlLocale } from '@/lib/i18n';
 import { HrConfigurationMenu } from '@/pages/employees/components/hr-configuration-menu';
 import { index as accountsIndex, show as accountShow } from '@/routes/accounts';
+import { index as sisterAccountsIndex } from '@/routes/sister-accounts';
 import type { Account } from '@/types/account';
 import { AccountFormModal } from './components/account-form-modal';
 import { AccountLogo } from './components/account-logo';
@@ -159,7 +161,7 @@ export default function AccountsIndex({ accounts, employeeCount }: PageProps) {
                                 <th className="w-40 px-6 py-3">
                                     {__('Updated')}
                                 </th>
-                                <th className="w-16 px-6 py-3">
+                                <th className="w-48 px-6 py-3">
                                     <span className="sr-only">
                                         {__('Actions')}
                                     </span>
@@ -249,6 +251,21 @@ export default function AccountsIndex({ accounts, employeeCount }: PageProps) {
                                             onClick={(e) => e.stopPropagation()}
                                         >
                                             <div className="flex items-center justify-end gap-1">
+                                                {account.is_sister && (
+                                                    <Button
+                                                        variant="outline"
+                                                        size="sm"
+                                                        asChild
+                                                        className="cursor-pointer gap-1.5"
+                                                    >
+                                                        <Link
+                                                            href={sisterAccountsIndex()}
+                                                        >
+                                                            <CloudDownload className="size-3.5" />
+                                                            {__('SISTER Data')}
+                                                        </Link>
+                                                    </Button>
+                                                )}
                                                 <DropdownMenu>
                                                     <DropdownMenuTrigger
                                                         asChild

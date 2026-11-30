@@ -1,405 +1,439 @@
 import { Head, Link, router, usePage } from '@inertiajs/react';
 import {
+    CalendarDays,
+    CalendarOff,
+    ClipboardCheck,
     Eye,
-    Pencil,
-    Plus,
-    Search,
-    Trash2,
-    X,
-    Calendar as CalendarIcon,
     FileText,
+    MoreHorizontal,
+    Pencil,
+    Plane,
+    Plus,
+    Timer,
+    Trash2,
+    UserCheck,
+    UserX,
 } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import EmployeeAttendanceController from '@/actions/App/Http/Controllers/Hr/EmployeeAttendanceController';
+import {
+    EmptyState,
+    PageHeader,
+    SearchInput,
+    Stat,
+    StatGroup,
+    TableCard,
+    tableHeadRowClass,
+    tableRowClass,
+} from '@/components/management-ui';
+import { Avatar, AvatarFallback } from '@/components/ui/avatar';
 import { Button } from '@/components/ui/button';
 import {
-    Dialog,
-    DialogContent,
-    DialogFooter,
-    DialogHeader,
-    DialogTitle,
-} from '@/components/ui/dialog';
+    DropdownMenu,
+    DropdownMenuContent,
+    DropdownMenuItem,
+    DropdownMenuSeparator,
+    DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu';
 import { Input } from '@/components/ui/input';
 import { useDebounce } from '@/hooks/use-debounce';
-import { __, intlLocale } from '@/lib/i18n';
+import { useInitials } from '@/hooks/use-initials';
+import { __ } from '@/lib/i18n';
+import { can } from '@/pages/employees/components/employee-utils';
+import { ConfirmDeleteDialog } from '@/pages/employees/components/record-ui';
 import {
     index as attendanceIndex,
-    create as attendanceCreate,
-    edit as attendanceEdit,
     show as attendanceShow,
 } from '@/routes/employee-attendances';
 import { index as reportIndex } from '@/routes/employee-attendances/reports';
 import { index as holidaysIndex } from '@/routes/holidays';
 import type { Auth } from '@/types';
-
-type Attendance = {
-    id: string;
-    employee: {
-        id: string;
-        name: string;
-        emp_number: string;
-    };
-    date: string;
-    check_in: string | null;
-    check_out: string | null;
-    status: 'present' | 'absent' | 'leave' | 'overtime' | 'holiday';
-    notes: string | null;
-};
+import type { AttendanceEmployeeOption, EmployeeAttendance } from '@/types/hr';
+import { AttendanceFormModal } from './components/attendance-form-modal';
+import { AttendanceStatusBadge } from './components/attendance-status-badge';
+import {
+    formatAttendanceDate,
+    timeOf,
+    todayString,
+} from './components/attendance-utils';
 
 type PageProps = {
     auth: Auth;
-    attendances: Attendance[];
+    attendances: EmployeeAttendance[];
+    employees: AttendanceEmployeeOption[];
     filters: {
-        search?: string;
-        date?: string;
+        search?: string | null;
+        date?: string | null;
     };
 };
 
-function can(auth: Auth, ability: string): boolean {
-    return (
-        auth.roles.includes('super-admin') || auth.permissions.includes(ability)
-    );
-}
-
 export default function AttendanceIndex({
     attendances = [],
+    employees = [],
     filters,
 }: PageProps) {
     const { auth } = usePage<PageProps>().props;
-    const [deletingAttendance, setDeletingAttendance] =
-        useState<Attendance | null>(null);
+    const getInitials = useInitials();
+    const canManage = can(auth, 'hr.manage');
 
     const [search, setSearch] = useState(filters.search || '');
-    const [date, setDate] = useState(
-        filters.date || new Date().toISOString().split('T')[0],
-    );
-    const debouncedSearch = useDebounce(search, 500);
+    const [date, setDate] = useState(filters.date || todayString());
+    const debouncedSearch = useDebounce(search, 400);
+    const isFirstRender = useRef(true);
+
+    const [formOpen, setFormOpen] = useState(false);
+    const [formKey, setFormKey] = useState(0);
+    const [editing, setEditing] = useState<EmployeeAttendance | null>(null);
+    const [deleting, setDeleting] = useState<EmployeeAttendance | null>(null);
+    const [isDeleting, setIsDeleting] = useState(false);
 
     useEffect(() => {
-        router.get(
-            attendanceIndex(),
-            { search: debouncedSearch, date },
-            {
-                preserveState: true,
-                preserveScroll: true,
-                replace: true,
-            },
-        );
-    }, [debouncedSearch, date]);
+        if (isFirstRender.current) {
+            isFirstRender.current = false;
 
-    const mayCreate = can(auth, 'hr.manage');
-    const mayUpdate = can(auth, 'hr.manage');
-    const mayDelete = can(auth, 'hr.manage');
-    const canViewHolidays = can(auth, 'hr.view');
-
-    function destroyAttendance(): void {
-        if (!deletingAttendance) {
             return;
         }
 
-        router.delete(
-            EmployeeAttendanceController.destroy.url(deletingAttendance.id),
-            {
-                preserveScroll: true,
-                onSuccess: () => setDeletingAttendance(null),
-            },
+        router.get(
+            attendanceIndex.url(),
+            { search: debouncedSearch || undefined, date },
+            { preserveState: true, preserveScroll: true, replace: true },
         );
+    }, [debouncedSearch, date]);
+
+    const countOf = (status: EmployeeAttendance['status']): number =>
+        attendances.filter((record) => record.status === status).length;
+
+    function openForm(record: EmployeeAttendance | null): void {
+        setEditing(record);
+        setFormKey((key) => key + 1);
+        setFormOpen(true);
     }
 
-    const getStatusBadge = (status: Attendance['status']) => {
-        switch (status) {
-            case 'present':
-                return (
-                    <span className="inline-flex items-center rounded-full bg-emerald-50 px-2.5 py-1 text-xs font-semibold tracking-wide text-emerald-700 capitalize dark:bg-emerald-950/35 dark:text-emerald-400">
-                        {__('Present')}
-                    </span>
-                );
-            case 'absent':
-                return (
-                    <span className="inline-flex items-center rounded-full bg-rose-50 px-2.5 py-1 text-xs font-semibold tracking-wide text-rose-700 capitalize dark:bg-rose-950/35 dark:text-rose-400">
-                        {__('Absent')}
-                    </span>
-                );
-            case 'leave':
-                return (
-                    <span className="inline-flex items-center rounded-full bg-indigo-50 px-2.5 py-1 text-xs font-semibold tracking-wide text-indigo-700 capitalize dark:bg-indigo-950/35 dark:text-indigo-400">
-                        {__('Leave')}
-                    </span>
-                );
-            case 'overtime':
-                return (
-                    <span className="inline-flex items-center rounded-full bg-amber-50 px-2.5 py-1 text-xs font-semibold tracking-wide text-amber-700 capitalize dark:bg-amber-950/35 dark:text-amber-400">
-                        {__('Overtime')}
-                    </span>
-                );
-            case 'holiday':
-                return (
-                    <span className="inline-flex items-center rounded-full bg-zinc-100 px-2.5 py-1 text-xs font-semibold tracking-wide text-zinc-700 capitalize dark:bg-zinc-800 dark:text-zinc-400">
-                        {__('Holiday')}
-                    </span>
-                );
-            default:
-                return (
-                    <span className="inline-flex items-center rounded-full bg-zinc-100 px-2.5 py-1 text-xs font-semibold tracking-wide text-zinc-700 capitalize dark:bg-zinc-800 dark:text-zinc-400">
-                        {status}
-                    </span>
-                );
-        }
-    };
-
-    const formatTime = (dateTimeStr: string | null) => {
-        if (!dateTimeStr) {
-            return '-';
+    function confirmDelete(): void {
+        if (!deleting) {
+            return;
         }
 
-        return new Date(dateTimeStr).toLocaleTimeString(intlLocale(), {
-            hour: '2-digit',
-            minute: '2-digit',
+        router.delete(EmployeeAttendanceController.destroy.url(deleting.id), {
+            preserveScroll: true,
+            onStart: () => setIsDeleting(true),
+            onFinish: () => setIsDeleting(false),
+            onSuccess: () => setDeleting(null),
         });
-    };
+    }
 
     return (
-        <div className="container mx-auto space-y-6 px-4 py-8">
+        <>
             <Head title={__('Employee Attendance')} />
 
-            <div className="flex flex-col gap-4 border-b pb-5 sm:flex-row sm:items-center sm:justify-between dark:border-zinc-800">
-                <div>
-                    <h1 className="bg-gradient-to-r from-violet-600 to-indigo-600 bg-clip-text text-3xl font-bold tracking-tight text-transparent dark:from-violet-400 dark:to-indigo-400">
-                        {__('Employee Attendance')}
-                    </h1>
-                    <p className="mt-1 text-muted-foreground">
-                        {__(
-                            'Monitor and manage daily employee attendance records, statuses, work hours, and breaks.',
-                        )}
-                    </p>
-                </div>
-                <div className="flex items-center gap-3">
-                    {canViewHolidays && (
-                        <Link href={holidaysIndex()}>
+            <div className="container mx-auto max-w-7xl space-y-6 px-4 py-8">
+                <PageHeader
+                    title={__('Employee Attendance')}
+                    description={__(
+                        'Monitor and manage daily employee attendance records, statuses, work hours, and breaks.',
+                    )}
+                    actions={
+                        <>
+                            {can(auth, 'hr.view') && (
+                                <Button
+                                    variant="outline"
+                                    asChild
+                                    className="cursor-pointer gap-2"
+                                >
+                                    <Link href={holidaysIndex()}>
+                                        <CalendarOff className="size-4" />
+                                        {__('Holidays')}
+                                    </Link>
+                                </Button>
+                            )}
                             <Button
                                 variant="outline"
-                                className="cursor-pointer gap-2 border-zinc-200 font-medium shadow-xs dark:border-zinc-800"
+                                asChild
+                                className="cursor-pointer gap-2"
                             >
-                                <CalendarIcon className="h-4 w-4" />{' '}
-                                {__('Holidays')}
+                                <Link
+                                    href={reportIndex.url({
+                                        query: { month: date.slice(0, 7) },
+                                    })}
+                                >
+                                    <FileText className="size-4" />
+                                    {__('Monthly Report')}
+                                </Link>
                             </Button>
-                        </Link>
-                    )}
-                    <Link href={reportIndex.url()}>
-                        <Button
-                            variant="outline"
-                            className="cursor-pointer gap-2 border-zinc-200 font-medium shadow-xs dark:border-zinc-800"
-                        >
-                            <FileText className="h-4 w-4" />{' '}
-                            {__('Monthly Report')}
-                        </Button>
-                    </Link>
-                    {mayCreate && (
-                        <Link href={attendanceCreate()}>
-                            <Button className="cursor-pointer gap-2 bg-gradient-to-r from-violet-600 to-indigo-600 font-medium text-white shadow-md hover:from-violet-700 hover:to-indigo-700">
-                                <Plus className="h-4 w-4" /> {__('Add Record')}
-                            </Button>
-                        </Link>
-                    )}
-                </div>
-            </div>
+                            {canManage && (
+                                <Button
+                                    onClick={() => openForm(null)}
+                                    className="cursor-pointer gap-2"
+                                >
+                                    <Plus className="size-4" />
+                                    {__('Add Record')}
+                                </Button>
+                            )}
+                        </>
+                    }
+                />
 
-            <div className="flex flex-col items-center justify-between gap-4 rounded-xl border bg-zinc-50 p-4 md:flex-row dark:border-zinc-800 dark:bg-zinc-900/50">
-                <div className="relative w-full md:max-w-xs">
-                    <Search className="absolute top-3 left-3 h-4 w-4 text-muted-foreground" />
-                    <Input
-                        type="search"
-                        placeholder={__('Search employees...')}
-                        className="bg-white pr-9 pl-9 dark:bg-zinc-900"
-                        value={search}
-                        onChange={(e) => setSearch(e.target.value)}
+                <StatGroup columns={4}>
+                    <Stat
+                        label={__('Present')}
+                        icon={<UserCheck className="size-5" />}
+                        value={countOf('present')}
+                        hint={__(':count records on this day', {
+                            count: attendances.length,
+                        })}
                     />
-                    {search && (
-                        <button
-                            type="button"
-                            onClick={() => setSearch('')}
-                            className="absolute top-3 right-3 text-muted-foreground hover:text-foreground"
-                        >
-                            <X className="h-4 w-4" />
-                        </button>
-                    )}
-                </div>
+                    <Stat
+                        label={__('Absent')}
+                        icon={<UserX className="size-5" />}
+                        value={countOf('absent')}
+                    />
+                    <Stat
+                        label={__('On Leave')}
+                        icon={<Plane className="size-5" />}
+                        value={countOf('leave')}
+                    />
+                    <Stat
+                        label={__('Overtime')}
+                        icon={<Timer className="size-5" />}
+                        value={countOf('overtime')}
+                    />
+                </StatGroup>
 
-                <div className="flex w-full flex-wrap gap-3 md:w-auto">
-                    <div className="flex items-center gap-2 rounded-md border bg-white px-3 py-2 text-sm text-zinc-700 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-300">
-                        <CalendarIcon className="h-4 w-4 text-muted-foreground" />
-                        <input
-                            type="date"
-                            value={date}
-                            onChange={(e) => setDate(e.target.value)}
-                            className="w-32 border-0 bg-transparent p-0 text-sm outline-hidden focus:ring-0"
-                        />
-                    </div>
-                </div>
-            </div>
-
-            <div className="overflow-hidden rounded-2xl border bg-white shadow-xs dark:border-zinc-800 dark:bg-zinc-900">
-                <div className="overflow-x-auto">
-                    <table className="w-full border-collapse text-left">
+                <TableCard
+                    toolbar={
+                        <>
+                            <SearchInput
+                                value={search}
+                                onChange={setSearch}
+                                placeholder={__('Search employees...')}
+                            />
+                            <div className="relative">
+                                <CalendarDays className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" />
+                                <Input
+                                    type="date"
+                                    value={date}
+                                    onChange={(e) =>
+                                        setDate(e.target.value || todayString())
+                                    }
+                                    aria-label={__('Date')}
+                                    className="w-44 bg-background pl-9"
+                                />
+                            </div>
+                        </>
+                    }
+                    footer={
+                        attendances.length > 0 &&
+                        __('Showing :count records for :date', {
+                            count: attendances.length,
+                            date: formatAttendanceDate(date, {
+                                dateStyle: 'full',
+                            }),
+                        })
+                    }
+                >
+                    <table className="w-full min-w-[820px] border-collapse text-left">
                         <thead>
-                            <tr className="border-b bg-zinc-50 text-xs font-semibold tracking-wider text-muted-foreground uppercase dark:border-zinc-800 dark:bg-zinc-900">
-                                <th className="px-6 py-4">{__('Emp #')}</th>
-                                <th className="px-6 py-4">
-                                    {__('Employee Name')}
-                                </th>
-                                <th className="px-6 py-4">{__('Date')}</th>
-                                <th className="px-6 py-4">{__('Check In')}</th>
-                                <th className="px-6 py-4">{__('Check Out')}</th>
-                                <th className="px-6 py-4 text-center">
-                                    {__('Status')}
-                                </th>
-                                <th className="px-6 py-4 text-right">
-                                    {__('Actions')}
+                            <tr className={tableHeadRowClass}>
+                                <th className="px-6 py-3">{__('Employee')}</th>
+                                <th className="px-6 py-3">{__('Date')}</th>
+                                <th className="px-6 py-3">{__('Check In')}</th>
+                                <th className="px-6 py-3">{__('Check Out')}</th>
+                                <th className="px-6 py-3">{__('Status')}</th>
+                                <th className="w-16 px-6 py-3">
+                                    <span className="sr-only">
+                                        {__('Actions')}
+                                    </span>
                                 </th>
                             </tr>
                         </thead>
-                        <tbody className="divide-y divide-zinc-200 text-sm dark:divide-zinc-800">
-                            {attendances.length > 0 ? (
+                        <tbody className="divide-y text-sm">
+                            {attendances.length === 0 ? (
+                                <tr>
+                                    <td colSpan={6}>
+                                        <EmptyState
+                                            icon={
+                                                <ClipboardCheck className="size-6" />
+                                            }
+                                            title={
+                                                search
+                                                    ? __(
+                                                          'No attendance records match your search',
+                                                      )
+                                                    : __(
+                                                          'No attendance records found for this date.',
+                                                      )
+                                            }
+                                            action={
+                                                canManage &&
+                                                !search && (
+                                                    <Button
+                                                        variant="outline"
+                                                        onClick={() =>
+                                                            openForm(null)
+                                                        }
+                                                        className="cursor-pointer gap-2"
+                                                    >
+                                                        <Plus className="size-4" />
+                                                        {__('Add Record')}
+                                                    </Button>
+                                                )
+                                            }
+                                        />
+                                    </td>
+                                </tr>
+                            ) : (
                                 attendances.map((record) => (
                                     <tr
                                         key={record.id}
-                                        className="transition-colors hover:bg-zinc-50/50 dark:hover:bg-zinc-900/50"
+                                        onClick={() =>
+                                            router.visit(
+                                                attendanceShow.url(record.id),
+                                            )
+                                        }
+                                        className={tableRowClass}
                                     >
                                         <td className="px-6 py-4">
-                                            <code className="text-zinc-850 rounded bg-zinc-100 px-1.5 py-0.5 font-mono text-xs dark:bg-zinc-800 dark:text-zinc-300">
-                                                {record.employee.emp_number}
-                                            </code>
-                                        </td>
-                                        <td className="px-6 py-4">
-                                            <span className="font-semibold text-zinc-900 dark:text-zinc-50">
-                                                {record.employee.name}
-                                            </span>
-                                        </td>
-                                        <td className="px-6 py-4">
-                                            <span className="flex items-center gap-1.5 text-zinc-700 dark:text-zinc-300">
-                                                <CalendarIcon className="h-4 w-4 text-muted-foreground" />
-                                                {new Date(
-                                                    record.date,
-                                                ).toLocaleDateString(
-                                                    intlLocale(),
-                                                    { dateStyle: 'medium' },
-                                                )}
-                                            </span>
-                                        </td>
-                                        <td className="px-6 py-4 font-mono text-zinc-700 dark:text-zinc-300">
-                                            {formatTime(record.check_in)}
-                                        </td>
-                                        <td className="px-6 py-4 font-mono text-zinc-700 dark:text-zinc-300">
-                                            {formatTime(record.check_out)}
-                                        </td>
-                                        <td className="px-6 py-4 text-center">
-                                            {getStatusBadge(record.status)}
-                                        </td>
-                                        <td className="px-6 py-4 text-right">
-                                            <div className="flex items-center justify-end gap-2">
-                                                <Link
-                                                    href={attendanceShow.url(
-                                                        record.id,
-                                                    )}
-                                                >
-                                                    <Button
-                                                        variant="ghost"
-                                                        size="icon"
-                                                        className="h-8 w-8 cursor-pointer text-zinc-600 hover:text-zinc-900 dark:text-zinc-400 dark:hover:text-zinc-100"
-                                                    >
-                                                        <Eye className="h-4 w-4" />
-                                                    </Button>
-                                                </Link>
-                                                {mayUpdate && (
-                                                    <Link
-                                                        href={attendanceEdit.url(
-                                                            record.id,
+                                            <div className="flex items-center gap-3">
+                                                <Avatar className="size-9">
+                                                    <AvatarFallback className="bg-primary/10 text-xs font-medium text-primary">
+                                                        {getInitials(
+                                                            record.employee
+                                                                ?.name ?? '',
                                                         )}
+                                                    </AvatarFallback>
+                                                </Avatar>
+                                                <div className="min-w-0">
+                                                    <p className="truncate font-medium text-foreground">
+                                                        {record.employee?.name}
+                                                    </p>
+                                                    <p className="truncate font-mono text-xs text-muted-foreground">
+                                                        {
+                                                            record.employee
+                                                                ?.emp_number
+                                                        }
+                                                    </p>
+                                                </div>
+                                            </div>
+                                        </td>
+                                        <td className="px-6 py-4 whitespace-nowrap text-muted-foreground tabular-nums">
+                                            {formatAttendanceDate(record.date)}
+                                        </td>
+                                        <td className="px-6 py-4 font-mono text-foreground tabular-nums">
+                                            {timeOf(record.check_in) || '—'}
+                                        </td>
+                                        <td className="px-6 py-4 font-mono text-foreground tabular-nums">
+                                            {timeOf(record.check_out) || '—'}
+                                        </td>
+                                        <td className="px-6 py-4">
+                                            <AttendanceStatusBadge
+                                                status={record.status}
+                                            />
+                                        </td>
+                                        <td
+                                            className="px-6 py-4"
+                                            onClick={(e) => e.stopPropagation()}
+                                        >
+                                            <div className="flex items-center justify-end gap-1">
+                                                <DropdownMenu>
+                                                    <DropdownMenuTrigger
+                                                        asChild
                                                     >
                                                         <Button
                                                             variant="ghost"
                                                             size="icon"
-                                                            className="h-8 w-8 cursor-pointer text-indigo-600 hover:text-indigo-900 dark:text-indigo-400 dark:hover:text-indigo-300"
+                                                            aria-label={__(
+                                                                'Actions',
+                                                            )}
+                                                            className="size-8 cursor-pointer text-muted-foreground"
                                                         >
-                                                            <Pencil className="h-4 w-4" />
+                                                            <MoreHorizontal className="size-4" />
                                                         </Button>
-                                                    </Link>
-                                                )}
-                                                {mayDelete && (
-                                                    <Button
-                                                        onClick={() =>
-                                                            setDeletingAttendance(
-                                                                record,
-                                                            )
-                                                        }
-                                                        variant="ghost"
-                                                        size="icon"
-                                                        className="h-8 w-8 cursor-pointer text-rose-600 hover:text-rose-900 dark:text-rose-400 dark:hover:text-rose-300"
+                                                    </DropdownMenuTrigger>
+                                                    <DropdownMenuContent
+                                                        align="end"
+                                                        className="w-44"
                                                     >
-                                                        <Trash2 className="h-4 w-4" />
-                                                    </Button>
-                                                )}
+                                                        <DropdownMenuItem
+                                                            onSelect={() =>
+                                                                router.visit(
+                                                                    attendanceShow.url(
+                                                                        record.id,
+                                                                    ),
+                                                                )
+                                                            }
+                                                            className="cursor-pointer"
+                                                        >
+                                                            <Eye className="size-4" />
+                                                            {__('View')}
+                                                        </DropdownMenuItem>
+                                                        {canManage && (
+                                                            <>
+                                                                <DropdownMenuItem
+                                                                    onSelect={() =>
+                                                                        openForm(
+                                                                            record,
+                                                                        )
+                                                                    }
+                                                                    className="cursor-pointer"
+                                                                >
+                                                                    <Pencil className="size-4" />
+                                                                    {__('Edit')}
+                                                                </DropdownMenuItem>
+                                                                <DropdownMenuSeparator />
+                                                                <DropdownMenuItem
+                                                                    onSelect={() =>
+                                                                        setDeleting(
+                                                                            record,
+                                                                        )
+                                                                    }
+                                                                    className="cursor-pointer text-destructive focus:text-destructive"
+                                                                >
+                                                                    <Trash2 className="size-4" />
+                                                                    {__(
+                                                                        'Delete',
+                                                                    )}
+                                                                </DropdownMenuItem>
+                                                            </>
+                                                        )}
+                                                    </DropdownMenuContent>
+                                                </DropdownMenu>
                                             </div>
                                         </td>
                                     </tr>
                                 ))
-                            ) : (
-                                <tr>
-                                    <td
-                                        colSpan={7}
-                                        className="py-8 text-center text-muted-foreground"
-                                    >
-                                        {__(
-                                            'No attendance records found for this date.',
-                                        )}
-                                    </td>
-                                </tr>
                             )}
                         </tbody>
                     </table>
-                </div>
+                </TableCard>
             </div>
 
-            <Dialog
-                open={deletingAttendance !== null}
-                onOpenChange={(open) => !open && setDeletingAttendance(null)}
-            >
-                <DialogContent>
-                    <DialogHeader>
-                        <DialogTitle>
-                            {__('Delete Attendance Record')}
-                        </DialogTitle>
-                    </DialogHeader>
-                    <div className="text-sm text-muted-foreground italic">
-                        {__(
-                            'Are you sure you want to delete the attendance record for :name on :date?',
-                            {
-                                name: deletingAttendance?.employee.name,
-                                date: deletingAttendance?.date,
-                            },
-                        )}
-                    </div>
-                    <DialogFooter>
-                        <Button
-                            type="button"
-                            variant="outline"
-                            onClick={() => setDeletingAttendance(null)}
-                            className="cursor-pointer"
-                        >
-                            {__('Cancel')}
-                        </Button>
-                        <Button
-                            type="button"
-                            variant="destructive"
-                            onClick={destroyAttendance}
-                            className="cursor-pointer"
-                        >
-                            {__('Delete Record')}
-                        </Button>
-                    </DialogFooter>
-                </DialogContent>
-            </Dialog>
-        </div>
+            <AttendanceFormModal
+                key={formKey}
+                open={formOpen}
+                onOpenChange={setFormOpen}
+                attendance={editing}
+                employees={employees}
+                defaultDate={date}
+            />
+
+            <ConfirmDeleteDialog
+                open={deleting !== null}
+                title={__('Delete Attendance Record')}
+                description={__(
+                    'Are you sure you want to delete the attendance record for :name on :date?',
+                    {
+                        name: deleting?.employee?.name ?? '',
+                        date: deleting
+                            ? formatAttendanceDate(deleting.date)
+                            : '',
+                    },
+                )}
+                processing={isDeleting}
+                onCancel={() => setDeleting(null)}
+                onConfirm={confirmDelete}
+            />
+        </>
     );
 }
 

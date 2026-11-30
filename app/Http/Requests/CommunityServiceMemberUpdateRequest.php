@@ -20,9 +20,7 @@ class CommunityServiceMemberUpdateRequest extends FormRequest
     public function rules(): array
     {
         return [
-            'community_service_id' => ['required', 'string', 'exists:community_services,id'],
-            'user_id' => ['required', 'string', 'exists:users,id'],
-            'role' => ['nullable', 'string'],
+            'role' => ['nullable', 'string', 'max:255'],
         ];
     }
 }

@@ -2,7 +2,9 @@
 
 namespace App\Http\Requests;
 
+use App\Models\Equipment;
 use Illuminate\Foundation\Http\FormRequest;
+use Illuminate\Validation\Rule;
 
 class EquipmentMaintenanceRequestStoreRequest extends FormRequest
 {
@@ -16,15 +18,26 @@ class EquipmentMaintenanceRequestStoreRequest extends FormRequest
 
     /**
      * Get the validation rules that apply to the request.
+     *
+     * @return array<string, mixed>
      */
     public function rules(): array
     {
         return [
-            'equipment_id' => ['required', 'string', 'exists:equipment,id'],
-            'problem_description' => ['required', 'string'],
-            'priority' => ['nullable', 'in:low,medium,high'],
-            'notes' => ['nullable', 'string'],
-            'photo' => ['nullable', 'image', 'max:2048'],
+            'equipment_id' => ['required', 'string', Rule::exists(Equipment::class, 'id')],
+            'problem_description' => ['required', 'string', 'max:5000'],
+            'priority' => ['required', Rule::in(['low', 'medium', 'high'])],
+            'photo' => ['nullable', 'image', 'max:5120'],
         ];
+    }
+
+    /**
+     * A report filed without a priority is treated as medium.
+     */
+    protected function prepareForValidation(): void
+    {
+        if (! $this->filled('priority')) {
+            $this->merge(['priority' => 'medium']);
+        }
     }
 }

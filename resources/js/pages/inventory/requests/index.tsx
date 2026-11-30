@@ -1,245 +1,611 @@
-import { Head, Link, usePage } from '@inertiajs/react';
+import { Head, Link, router, usePage } from '@inertiajs/react';
 import {
-    Eye,
-    Plus,
-    Search,
-    X,
+    CircleCheck,
+    CircleX,
     ClipboardList,
-    Calendar,
-    User,
+    Eye,
+    Hourglass,
+    MoreHorizontal,
+    PackageCheck,
+    PackageOpen,
+    Pencil,
+    Plus,
+    Trash2,
 } from 'lucide-react';
-import { useState } from 'react';
-import { Badge } from '@/components/ui/badge';
-import { Button } from '@/components/ui/button';
-import { Input } from '@/components/ui/input';
-import { __, intlLocale } from '@/lib/i18n';
-import { index as issueIndex } from '@/routes/inventory-issues';
+import { useEffect, useState } from 'react';
+import InventoryRequestController from '@/actions/App/Http/Controllers/Inventory/InventoryRequestController';
+import type { ApprovalDecision } from '@/components/approval-decision-dialog';
+import { ApprovalDecisionDialog } from '@/components/approval-decision-dialog';
+import type { Paginated } from '@/components/management-ui';
 import {
-    index as requestIndex,
-    create as requestCreate,
+    EmptyState,
+    PageHeader,
+    PaginationFooter,
+    SearchInput,
+    Stat,
+    StatGroup,
+    TableCard,
+    tableHeadRowClass,
+    tableRowClass,
+} from '@/components/management-ui';
+import { Button } from '@/components/ui/button';
+import {
+    DropdownMenu,
+    DropdownMenuContent,
+    DropdownMenuItem,
+    DropdownMenuSeparator,
+    DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu';
+import {
+    Select,
+    SelectContent,
+    SelectItem,
+    SelectTrigger,
+    SelectValue,
+} from '@/components/ui/select';
+import { useDebounce } from '@/hooks/use-debounce';
+import { __ } from '@/lib/i18n';
+import { formatAttendanceDate } from '@/pages/employee-attendances/components/attendance-utils';
+import { can } from '@/pages/employees/components/employee-utils';
+import { ConfirmDeleteDialog } from '@/pages/employees/components/record-ui';
+import {
+    formatQuantity,
+    inventoryRequestStatusLabels,
+    WorkflowStatusBadge,
+} from '@/pages/inventory/procurements/components/workflow-utils';
+import { index as issuesIndex } from '@/routes/inventory-issues';
+import {
+    index as requestsIndex,
     show as requestShow,
 } from '@/routes/inventory-requests';
-import type { Auth, InventoryRequest } from '@/types';
+import type {
+    Auth,
+    InventoryItemOption,
+    InventoryPerson,
+    InventoryRequest,
+    InventoryRequestStatus,
+} from '@/types';
+import { RequestFormModal } from './components/request-form-modal';
 
-interface PageProps {
+type PageProps = {
     auth: Auth;
-    requests: {
-        data: InventoryRequest[];
-        links: any[];
+    requests: Paginated<InventoryRequest>;
+    summary: {
+        total: number;
+        pending: number;
+        approved: number;
+        rejected: number;
+        fulfilled: number;
     };
+    seesAll: boolean;
+    perPageOptions: number[];
+    filters: { search: string; status: string; per_page: number };
+    itemOptions: InventoryItemOption[];
+    employeeOptions: InventoryPerson[];
+    actingEmployeeId: string | null;
+};
+
+const statuses = Object.keys(
+    inventoryRequestStatusLabels,
+) as InventoryRequestStatus[];
+
+/** The items on a request as a short list, e.g. "Paper, Toner +2". */
+function itemSummary(request: InventoryRequest): string {
+    const names = (request.inventory_request_items ?? []).map(
+        (line) => line.item?.name ?? line.item_name ?? __('Unknown'),
+    );
+
+    if (names.length <= 2) {
+        return names.join(', ');
+    }
+
+    return `${names.slice(0, 2).join(', ')} +${names.length - 2}`;
 }
 
-const statusLabels: Record<string, string> = {
-    pending: __('Pending'),
-    approved: __('Approved'),
-    rejected: __('Rejected'),
-    fulfilled: __('Fulfilled'),
-};
-
-const formatDate = (dateString: string) => {
-    return new Date(dateString).toLocaleDateString(intlLocale(), {
-        year: 'numeric',
-        month: 'short',
-        day: 'numeric',
-    });
-};
-
-export default function RequestIndex({ requests }: PageProps) {
+export default function RequestIndex({
+    requests,
+    summary,
+    seesAll,
+    perPageOptions,
+    filters,
+    itemOptions,
+    employeeOptions,
+    actingEmployeeId,
+}: PageProps) {
     const { auth } = usePage<PageProps>().props;
-    const [search, setSearch] = useState('');
-    const [statusFilter, setStatusFilter] = useState('all');
+    const mayApprove = can(auth, 'inventory.approval');
+    const mayFile = can(auth, 'inventory.request') || mayApprove;
+    const mayIssue = can(auth, 'inventory.issue');
 
-    const filteredRequests = requests.data.filter((req) => {
-        const matchesSearch =
-            req.request_number.toLowerCase().includes(search.toLowerCase()) ||
-            (req.employee?.name &&
-                req.employee.name.toLowerCase().includes(search.toLowerCase()));
+    const [search, setSearch] = useState(filters.search || '');
+    const debouncedSearch = useDebounce(search, 400);
+    const currentSearch = filters.search || '';
+    const status = filters.status || 'all';
 
-        const matchesStatus =
-            statusFilter === 'all' || req.status === statusFilter;
+    // Old links to the create page land here with ?create=1 and open the form.
+    const [formOpen, setFormOpen] = useState(
+        () =>
+            mayFile &&
+            typeof window !== 'undefined' &&
+            new URLSearchParams(window.location.search).has('create'),
+    );
+    const [formKey, setFormKey] = useState(0);
+    const [editing, setEditing] = useState<InventoryRequest | null>(null);
+    const [deleting, setDeleting] = useState<InventoryRequest | null>(null);
+    const [isDeleting, setIsDeleting] = useState(false);
+    const [deciding, setDeciding] = useState<{
+        request: InventoryRequest;
+        decision: ApprovalDecision;
+    } | null>(null);
+    const [decisionKey, setDecisionKey] = useState(0);
 
-        return matchesSearch && matchesStatus;
-    });
+    /** Reload the list with changed filters, back on the first page. */
+    function applyFilters(changes: Partial<PageProps['filters']>): void {
+        const next = { ...filters, search: currentSearch, ...changes };
 
-    const canCreate =
-        auth.roles.includes('super-admin') ||
-        auth.permissions.includes('inventory.request');
-    const mayManage =
-        auth.roles.includes('super-admin') ||
-        auth.permissions.includes('inventory.manage');
+        router.get(
+            requestsIndex(),
+            {
+                search: next.search || undefined,
+                status:
+                    next.status && next.status !== 'all'
+                        ? next.status
+                        : undefined,
+                per_page: next.per_page,
+            },
+            { preserveState: true, preserveScroll: true, replace: true },
+        );
+    }
+
+    useEffect(() => {
+        if (debouncedSearch !== currentSearch) {
+            applyFilters({ search: debouncedSearch });
+        }
+        // applyFilters reads the current props; only the search drives this.
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [currentSearch, debouncedSearch]);
+
+    function openForm(request: InventoryRequest | null): void {
+        setEditing(request);
+        setFormKey((key) => key + 1);
+        setFormOpen(true);
+    }
+
+    /** The requester and approvers may change a request while it is pending. */
+    function mayChange(request: InventoryRequest): boolean {
+        return (
+            request.status === 'pending' &&
+            (mayApprove ||
+                (mayFile && request.employee_id === actingEmployeeId))
+        );
+    }
+
+    function decide(request: InventoryRequest, decision: ApprovalDecision) {
+        setDeciding({ request, decision });
+        setDecisionKey((key) => key + 1);
+    }
+
+    function confirmDelete(): void {
+        if (!deleting) {
+            return;
+        }
+
+        router.delete(InventoryRequestController.destroy.url(deleting.id), {
+            preserveScroll: true,
+            onStart: () => setIsDeleting(true),
+            onFinish: () => {
+                setIsDeleting(false);
+                setDeleting(null);
+            },
+        });
+    }
+
+    const isFiltered = currentSearch !== '' || status !== 'all';
 
     return (
-        <div className="container mx-auto space-y-6 px-4 py-8">
+        <>
             <Head title={__('Inventory Requests')} />
 
-            <div className="flex flex-col gap-4 border-b pb-5 sm:flex-row sm:items-center sm:justify-between dark:border-zinc-800">
-                <div>
-                    <h1 className="flex items-center gap-2 text-3xl font-bold tracking-tight text-zinc-900 dark:text-zinc-50">
-                        <ClipboardList className="h-8 w-8 text-primary" />{' '}
-                        {__('Inventory Requests')}
-                    </h1>
-                    <p className="mt-1 text-muted-foreground">
-                        {__(
-                            'Track and manage employee requests for inventory items, components, and office supplies.',
-                        )}
-                    </p>
-                </div>
-                <div className="flex items-center gap-2">
-                    {mayManage && (
-                        <Link href={issueIndex()}>
-                            <Button
-                                variant="outline"
-                                className="cursor-pointer gap-2"
-                            >
-                                <ClipboardList className="h-4 w-4" />{' '}
-                                {__('Issues')}
-                            </Button>
-                        </Link>
-                    )}
-                    {canCreate && (
-                        <Link href={requestCreate()}>
-                            <Button className="cursor-pointer gap-2 bg-primary font-medium text-primary-foreground shadow-md hover:bg-primary/90">
-                                <Plus className="h-4 w-4" /> {__('New Request')}
-                            </Button>
-                        </Link>
-                    )}
-                </div>
-            </div>
+            <div className="container mx-auto max-w-7xl space-y-6 px-4 py-8">
+                <PageHeader
+                    title={__('Inventory Requests')}
+                    description={
+                        seesAll
+                            ? __(
+                                  'Requests from staff for items held in the store, from approval to issue.',
+                              )
+                            : __(
+                                  'Your requests for items held in the store, from approval to issue.',
+                              )
+                    }
+                    icon={<ClipboardList />}
+                    actions={
+                        <>
+                            {mayIssue && (
+                                <Button
+                                    variant="outline"
+                                    asChild
+                                    className="gap-2"
+                                >
+                                    <Link href={issuesIndex()}>
+                                        <PackageOpen className="size-4" />
+                                        {__('Issues')}
+                                    </Link>
+                                </Button>
+                            )}
+                            {mayFile && (
+                                <Button
+                                    onClick={() => openForm(null)}
+                                    className="cursor-pointer gap-2"
+                                >
+                                    <Plus className="size-4" />
+                                    {__('New Request')}
+                                </Button>
+                            )}
+                        </>
+                    }
+                />
 
-            <div className="flex flex-col items-center justify-between gap-4 rounded-xl border bg-zinc-50 p-4 md:flex-row dark:border-zinc-800 dark:bg-zinc-900/50">
-                <div className="relative w-full md:max-w-xs">
-                    <Search className="absolute top-3 left-3 h-4 w-4 text-muted-foreground" />
-                    <Input
-                        type="search"
-                        placeholder={__('Search requests...')}
-                        className="bg-white pr-9 pl-9 dark:bg-zinc-900"
-                        value={search}
-                        onChange={(e) => setSearch(e.target.value)}
+                <StatGroup columns={4}>
+                    <Stat
+                        label={
+                            seesAll ? __('Total Requests') : __('My Requests')
+                        }
+                        icon={<ClipboardList className="size-5" />}
+                        value={summary.total}
+                        hint={__(':count rejected', {
+                            count: summary.rejected,
+                        })}
                     />
-                    {search && (
-                        <button
-                            type="button"
-                            onClick={() => setSearch('')}
-                            className="absolute top-3 right-3 text-muted-foreground hover:text-foreground"
-                        >
-                            <X className="h-4 w-4" />
-                        </button>
-                    )}
-                </div>
+                    <Stat
+                        label={__('Pending')}
+                        icon={<Hourglass className="size-5" />}
+                        value={summary.pending}
+                        hint={__('Awaiting approval')}
+                    />
+                    <Stat
+                        label={__('Approved')}
+                        icon={<CircleCheck className="size-5" />}
+                        value={summary.approved}
+                        hint={__('Ready to issue')}
+                    />
+                    <Stat
+                        label={__('Fulfilled')}
+                        icon={<PackageCheck className="size-5" />}
+                        value={summary.fulfilled}
+                    />
+                </StatGroup>
 
-                <div className="flex w-full flex-wrap gap-3 md:w-auto">
-                    <select
-                        value={statusFilter}
-                        onChange={(e) => setStatusFilter(e.target.value)}
-                        className="h-10 rounded-md border border-input bg-white px-3 py-2 text-sm focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-hidden dark:border-zinc-800 dark:bg-zinc-900"
-                    >
-                        <option value="all">{__('All Statuses')}</option>
-                        <option value="pending">{__('Pending')}</option>
-                        <option value="approved">{__('Approved')}</option>
-                        <option value="rejected">{__('Rejected')}</option>
-                        <option value="fulfilled">{__('Fulfilled')}</option>
-                    </select>
-                </div>
-            </div>
-
-            <div className="overflow-hidden rounded-2xl border bg-white shadow-xs dark:border-zinc-800 dark:bg-zinc-900">
-                <div className="overflow-x-auto">
-                    <table className="w-full border-collapse text-left">
+                <TableCard
+                    toolbar={
+                        <>
+                            <SearchInput
+                                value={search}
+                                onChange={setSearch}
+                                placeholder={__(
+                                    'Search number, requester or item...',
+                                )}
+                            />
+                            <Select
+                                value={status}
+                                onValueChange={(value) =>
+                                    applyFilters({ status: value })
+                                }
+                            >
+                                <SelectTrigger
+                                    className="w-40 bg-background"
+                                    aria-label={__('Status')}
+                                >
+                                    <SelectValue />
+                                </SelectTrigger>
+                                <SelectContent>
+                                    <SelectItem value="all">
+                                        {__('All Statuses')}
+                                    </SelectItem>
+                                    {statuses.map((option) => (
+                                        <SelectItem key={option} value={option}>
+                                            {__(
+                                                inventoryRequestStatusLabels[
+                                                    option
+                                                ],
+                                            )}
+                                        </SelectItem>
+                                    ))}
+                                </SelectContent>
+                            </Select>
+                        </>
+                    }
+                    footer={
+                        <PaginationFooter
+                            page={requests}
+                            perPage={filters.per_page}
+                            perPageOptions={perPageOptions}
+                            onPerPageChange={(per_page) =>
+                                applyFilters({ per_page })
+                            }
+                        />
+                    }
+                >
+                    <table className="w-full min-w-[960px] border-collapse text-left">
                         <thead>
-                            <tr className="border-b bg-zinc-50 text-xs font-semibold tracking-wider text-muted-foreground uppercase dark:border-zinc-800 dark:bg-zinc-900">
-                                <th className="w-[200px] px-6 py-4">
-                                    {__('Request Number')}
+                            <tr className={tableHeadRowClass}>
+                                <th className="px-6 py-3">{__('Request')}</th>
+                                <th className="px-6 py-3">
+                                    {__('Requested By')}
                                 </th>
-                                <th className="px-6 py-4">{__('Requester')}</th>
-                                <th className="w-[180px] px-6 py-4">
-                                    {__('Request Date')}
+                                <th className="px-6 py-3">{__('Items')}</th>
+                                <th className="w-28 px-6 py-3 text-right">
+                                    {__('Quantity')}
                                 </th>
-                                <th className="w-[160px] px-6 py-4 text-center">
-                                    {__('Status')}
-                                </th>
-                                <th className="w-[120px] px-6 py-4 text-right">
-                                    {__('Actions')}
+                                <th className="px-6 py-3">{__('Status')}</th>
+                                <th className="w-16 px-6 py-3">
+                                    <span className="sr-only">
+                                        {__('Actions')}
+                                    </span>
                                 </th>
                             </tr>
                         </thead>
-                        <tbody className="divide-y divide-zinc-200 text-sm dark:divide-zinc-800">
-                            {filteredRequests.length > 0 ? (
-                                filteredRequests.map((req) => (
-                                    <tr
-                                        key={req.id}
-                                        className="transition-colors hover:bg-zinc-50/50 dark:hover:bg-zinc-900/50"
-                                    >
-                                        <td className="px-6 py-4">
-                                            <code className="rounded bg-zinc-100 px-1.5 py-0.5 font-mono text-xs text-zinc-800 dark:bg-zinc-800 dark:text-zinc-300">
-                                                {req.request_number}
-                                            </code>
-                                        </td>
-                                        <td className="px-6 py-4 font-semibold text-zinc-900 dark:text-zinc-50">
-                                            <div className="flex items-center gap-2">
-                                                <User className="h-4 w-4 text-zinc-400" />
-                                                {req.employee?.name ||
-                                                    __('Unknown requester')}
-                                            </div>
-                                        </td>
-                                        <td className="px-6 py-4 text-zinc-600 dark:text-zinc-400">
-                                            <div className="flex items-center gap-1.5 text-xs">
-                                                <Calendar className="h-3.5 w-3.5 text-zinc-400" />
-                                                {formatDate(req.request_date)}
-                                            </div>
-                                        </td>
-                                        <td className="px-6 py-4 text-center">
-                                            <span
-                                                className={`inline-flex items-center rounded-full border px-2.5 py-0.5 text-xs font-semibold capitalize ${req.status === 'pending' ? 'border-amber-200 bg-amber-50 text-amber-700 dark:border-amber-900 dark:bg-amber-950/35 dark:text-amber-400' : ''} ${req.status === 'approved' ? 'border-indigo-200 bg-indigo-50 text-indigo-700 dark:border-indigo-900 dark:bg-indigo-950/35 dark:text-indigo-400' : ''} ${req.status === 'rejected' ? 'border-rose-200 bg-rose-50 text-rose-700 dark:border-rose-900 dark:bg-rose-950/35 dark:text-rose-400' : ''} ${req.status === 'fulfilled' ? 'border-emerald-200 bg-emerald-50 text-emerald-700 dark:border-emerald-900 dark:bg-emerald-950/35 dark:text-emerald-400' : ''} `}
-                                            >
-                                                {statusLabels[req.status] ??
-                                                    req.status}
-                                            </span>
-                                        </td>
-                                        <td className="px-6 py-4 text-right">
-                                            <div className="flex items-center justify-end gap-2">
-                                                <Link
-                                                    href={requestShow.url(
-                                                        req.id,
-                                                    )}
-                                                >
-                                                    <Button
-                                                        variant="ghost"
-                                                        size="icon"
-                                                        title={__(
-                                                            'View Detail',
-                                                        )}
-                                                        className="h-8 w-8 cursor-pointer text-zinc-600 hover:text-zinc-900 dark:text-zinc-400 dark:hover:text-zinc-100"
-                                                    >
-                                                        <Eye className="h-4 w-4" />
-                                                    </Button>
-                                                </Link>
-                                            </div>
-                                        </td>
-                                    </tr>
-                                ))
-                            ) : (
+                        <tbody className="divide-y text-sm">
+                            {requests.data.length === 0 ? (
                                 <tr>
-                                    <td
-                                        colSpan={5}
-                                        className="py-8 text-center text-muted-foreground"
-                                    >
-                                        {__(
-                                            'No inventory requests found matching the filters.',
-                                        )}
+                                    <td colSpan={6}>
+                                        <EmptyState
+                                            icon={
+                                                <ClipboardList className="size-6" />
+                                            }
+                                            title={
+                                                isFiltered
+                                                    ? __(
+                                                          'No requests match the filters',
+                                                      )
+                                                    : __('No requests yet.')
+                                            }
+                                            action={
+                                                mayFile &&
+                                                !isFiltered && (
+                                                    <Button
+                                                        variant="outline"
+                                                        onClick={() =>
+                                                            openForm(null)
+                                                        }
+                                                        className="cursor-pointer gap-2"
+                                                    >
+                                                        <Plus className="size-4" />
+                                                        {__('New Request')}
+                                                    </Button>
+                                                )
+                                            }
+                                        />
                                     </td>
                                 </tr>
+                            ) : (
+                                requests.data.map((request) => {
+                                    const changeable = mayChange(request);
+                                    const awaitingDecision =
+                                        mayApprove &&
+                                        request.status === 'pending';
+
+                                    return (
+                                        <tr
+                                            key={request.id}
+                                            onClick={() =>
+                                                router.visit(
+                                                    requestShow.url(request.id),
+                                                )
+                                            }
+                                            className={tableRowClass}
+                                        >
+                                            <td className="px-6 py-4">
+                                                <p className="font-mono font-medium text-foreground">
+                                                    {request.request_number}
+                                                </p>
+                                                <p className="text-xs text-muted-foreground tabular-nums">
+                                                    {formatAttendanceDate(
+                                                        request.request_date,
+                                                    )}
+                                                </p>
+                                            </td>
+                                            <td className="px-6 py-4">
+                                                <p className="font-medium text-foreground">
+                                                    {request.employee?.name ??
+                                                        '—'}
+                                                </p>
+                                                {request.employee
+                                                    ?.emp_number && (
+                                                    <p className="font-mono text-xs text-muted-foreground">
+                                                        {
+                                                            request.employee
+                                                                .emp_number
+                                                        }
+                                                    </p>
+                                                )}
+                                            </td>
+                                            <td className="max-w-72 px-6 py-4 text-muted-foreground">
+                                                <p className="truncate">
+                                                    {itemSummary(request)}
+                                                </p>
+                                                <p className="text-xs">
+                                                    {__(':count lines', {
+                                                        count:
+                                                            request.inventory_request_items_count ??
+                                                            0,
+                                                    })}
+                                                </p>
+                                            </td>
+                                            <td className="px-6 py-4 text-right font-mono text-foreground tabular-nums">
+                                                {formatQuantity(
+                                                    request.inventory_request_items_sum_quantity,
+                                                )}
+                                            </td>
+                                            <td className="px-6 py-4">
+                                                <WorkflowStatusBadge
+                                                    status={request.status}
+                                                />
+                                            </td>
+                                            <td
+                                                className="px-6 py-4"
+                                                onClick={(e) =>
+                                                    e.stopPropagation()
+                                                }
+                                            >
+                                                <div className="flex items-center justify-end gap-1">
+                                                    <DropdownMenu>
+                                                        <DropdownMenuTrigger
+                                                            asChild
+                                                        >
+                                                            <Button
+                                                                variant="ghost"
+                                                                size="icon"
+                                                                aria-label={__(
+                                                                    'Actions',
+                                                                )}
+                                                                className="size-8 cursor-pointer text-muted-foreground"
+                                                            >
+                                                                <MoreHorizontal className="size-4" />
+                                                            </Button>
+                                                        </DropdownMenuTrigger>
+                                                        <DropdownMenuContent
+                                                            align="end"
+                                                            className="w-52"
+                                                        >
+                                                            <DropdownMenuItem
+                                                                onSelect={() =>
+                                                                    router.visit(
+                                                                        requestShow.url(
+                                                                            request.id,
+                                                                        ),
+                                                                    )
+                                                                }
+                                                                className="cursor-pointer"
+                                                            >
+                                                                <Eye className="size-4" />
+                                                                {__('View')}
+                                                            </DropdownMenuItem>
+                                                            {awaitingDecision && (
+                                                                <>
+                                                                    <DropdownMenuItem
+                                                                        onSelect={() =>
+                                                                            decide(
+                                                                                request,
+                                                                                'approve',
+                                                                            )
+                                                                        }
+                                                                        className="cursor-pointer"
+                                                                    >
+                                                                        <CircleCheck className="size-4" />
+                                                                        {__(
+                                                                            'Approve',
+                                                                        )}
+                                                                    </DropdownMenuItem>
+                                                                    <DropdownMenuItem
+                                                                        onSelect={() =>
+                                                                            decide(
+                                                                                request,
+                                                                                'reject',
+                                                                            )
+                                                                        }
+                                                                        className="cursor-pointer"
+                                                                    >
+                                                                        <CircleX className="size-4" />
+                                                                        {__(
+                                                                            'Reject',
+                                                                        )}
+                                                                    </DropdownMenuItem>
+                                                                </>
+                                                            )}
+                                                            {changeable && (
+                                                                <>
+                                                                    <DropdownMenuItem
+                                                                        onSelect={() =>
+                                                                            openForm(
+                                                                                request,
+                                                                            )
+                                                                        }
+                                                                        className="cursor-pointer"
+                                                                    >
+                                                                        <Pencil className="size-4" />
+                                                                        {__(
+                                                                            'Edit',
+                                                                        )}
+                                                                    </DropdownMenuItem>
+                                                                    <DropdownMenuSeparator />
+                                                                    <DropdownMenuItem
+                                                                        onSelect={() =>
+                                                                            setDeleting(
+                                                                                request,
+                                                                            )
+                                                                        }
+                                                                        className="cursor-pointer text-destructive focus:text-destructive"
+                                                                    >
+                                                                        <Trash2 className="size-4" />
+                                                                        {__(
+                                                                            'Delete',
+                                                                        )}
+                                                                    </DropdownMenuItem>
+                                                                </>
+                                                            )}
+                                                        </DropdownMenuContent>
+                                                    </DropdownMenu>
+                                                </div>
+                                            </td>
+                                        </tr>
+                                    );
+                                })
                             )}
                         </tbody>
                     </table>
-                </div>
+                </TableCard>
             </div>
-        </div>
+
+            <RequestFormModal
+                key={formKey}
+                open={formOpen}
+                onOpenChange={setFormOpen}
+                inventoryRequest={editing}
+                itemOptions={itemOptions}
+                employeeOptions={employeeOptions}
+                actingEmployeeId={actingEmployeeId}
+            />
+
+            <ApprovalDecisionDialog
+                key={decisionKey}
+                decision={deciding?.decision ?? null}
+                onOpenChange={(open) => !open && setDeciding(null)}
+                url={
+                    deciding
+                        ? deciding.decision === 'approve'
+                            ? InventoryRequestController.approve.url(
+                                  deciding.request.id,
+                              )
+                            : InventoryRequestController.reject.url(
+                                  deciding.request.id,
+                              )
+                        : ''
+                }
+                description={__('Request :number from :name', {
+                    number: deciding?.request.request_number ?? '',
+                    name: deciding?.request.employee?.name ?? '',
+                })}
+            />
+
+            <ConfirmDeleteDialog
+                open={deleting !== null}
+                title={__('Delete Request')}
+                description={__(
+                    'Delete request :number and its item lines? This cannot be undone.',
+                    { number: deleting?.request_number ?? '' },
+                )}
+                processing={isDeleting}
+                onCancel={() => setDeleting(null)}
+                onConfirm={confirmDelete}
+            />
+        </>
     );
 }
 
 RequestIndex.layout = {
     breadcrumbs: [
         { title: __('Inventory'), href: '#' },
-        { title: __('Requests'), href: requestIndex() },
+        { title: __('Inventory Requests'), href: requestsIndex() },
     ],
 };

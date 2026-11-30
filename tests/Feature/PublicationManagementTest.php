@@ -1,9 +1,13 @@
 <?php
 
+use App\Models\ConferenceProceeding;
+use App\Models\JournalPublication;
 use App\Models\Permission;
 use App\Models\Publication;
+use App\Models\PublicationAuthor;
 use App\Models\User;
 use Illuminate\Foundation\Http\Middleware\PreventRequestForgery;
+use Inertia\Testing\AssertableInertia as Assert;
 
 beforeEach(function () {
     $this->withoutMiddleware(PreventRequestForgery::class);
@@ -34,6 +38,7 @@ test('user can create journal publication', function () {
     $this->user->givePermissionTo('publication.manage');
 
     $this->actingAs($this->user)
+        ->from(route('publications.index'))
         ->postJson(route('publications.store'), [
             'type' => 'journal',
             'title' => 'New Journal Publication',
@@ -58,6 +63,7 @@ test('user can create conference publication', function () {
     $this->user->givePermissionTo('publication.manage');
 
     $this->actingAs($this->user)
+        ->from(route('publications.index'))
         ->postJson(route('publications.store'), [
             'type' => 'conference',
             'title' => 'New Conference Publication',
@@ -93,6 +99,7 @@ test('user can update publication type from journal to conference', function () 
     $publication = Publication::where('title', 'Old Journal')->first();
 
     $this->actingAs($this->user)
+        ->from(route('publications.index'))
         ->patchJson(route('publications.update', $publication), [
             'type' => 'conference',
             'title' => 'Updated Conference',
@@ -148,4 +155,68 @@ test('user can add author to publication', function () {
         'author_order' => 1,
         'is_corresponding' => 1, // true in SQLite
     ]);
+});
+
+test('publication index filters by type and venue name', function () {
+    $this->user->givePermissionTo('publication.view');
+    $journal = Publication::factory()->create(['title' => 'Batik Recognition']);
+    JournalPublication::factory()->create(['id' => $journal->id, 'journal_name' => 'Jurnal Informatika']);
+    $conference = Publication::factory()->create(['title' => 'Songket Recognition']);
+    ConferenceProceeding::factory()->create(['id' => $conference->id, 'conference_name' => 'Informatika Summit']);
+
+    $this->actingAs($this->user)
+        ->get(route('publications.index', ['search' => 'informatika', 'type' => 'conference']))
+        ->assertInertia(fn (Assert $page) => $page
+            ->component('publications/index')
+            ->has('publications.data', 1)
+            ->where('publications.data.0.title', 'Songket Recognition')
+            ->where('publications.data.0.type', 'conference')
+            ->where('summary.journal', 1)
+            ->where('summary.conference', 1));
+});
+
+test('a publication saved without research is not linked to one', function () {
+    $this->user->givePermissionTo('publication.manage');
+
+    $this->actingAs($this->user)
+        ->post(route('publications.store'), [
+            'type' => 'journal',
+            'title' => 'Standalone Article',
+            'publication_date' => '2026-03-01',
+            'journal_name' => 'Tech Journal',
+            'research_id' => '',
+        ])
+        ->assertSessionHasNoErrors();
+
+    $this->assertDatabaseHas('publications', ['title' => 'Standalone Article', 'research_id' => null]);
+});
+
+test('an author added by person alone is recorded as that author and only once', function () {
+    $this->user->givePermissionTo('publication.manage');
+    $publication = Publication::factory()->create();
+    $authorUser = User::factory()->create();
+
+    $this->actingAs($this->user)
+        ->post(route('publication-authors.store'), [
+            'publication_id' => $publication->id,
+            'user_id' => $authorUser->id,
+            'author_order' => 1,
+        ])
+        ->assertSessionHasNoErrors();
+
+    $this->assertDatabaseHas('publication_authors', [
+        'publication_id' => $publication->id,
+        'user_id' => $authorUser->id,
+        'author_id' => $authorUser->id,
+    ]);
+
+    $this->actingAs($this->user)
+        ->post(route('publication-authors.store'), [
+            'publication_id' => $publication->id,
+            'user_id' => $authorUser->id,
+            'author_order' => 2,
+        ])
+        ->assertSessionHasErrors('user_id');
+
+    expect(PublicationAuthor::where('publication_id', $publication->id)->count())->toBe(1);
 });

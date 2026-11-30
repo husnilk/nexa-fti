@@ -7,6 +7,7 @@ use App\Http\Requests\EmployeeAttendanceStoreRequest;
 use App\Http\Requests\EmployeeAttendanceUpdateRequest;
 use App\Models\Employee;
 use App\Models\EmployeeAttendance;
+use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Inertia\Inertia;
@@ -17,7 +18,7 @@ class EmployeeAttendanceController extends Controller
     public function __construct()
     {
         $this->middleware('permission:hr.view')->only(['index', 'show']);
-        $this->middleware('permission:hr.manage')->only(['create', 'store', 'edit', 'update', 'destroy']);
+        $this->middleware('permission:hr.manage')->only(['store', 'update', 'destroy']);
     }
 
     public function index(Request $request): Response
@@ -25,7 +26,7 @@ class EmployeeAttendanceController extends Controller
         $search = $request->input('search');
         $date = $request->input('date', now()->toDateString());
 
-        $employeeAttendances = EmployeeAttendance::with('employee')
+        $employeeAttendances = EmployeeAttendance::with('employee:id,name,emp_number')
             ->when($search, function ($query, $search) {
                 $query->whereHas('employee', function ($q) use ($search) {
                     $q->where('name', 'like', "%{$search}%")
@@ -40,6 +41,7 @@ class EmployeeAttendanceController extends Controller
 
         return Inertia::render('employee-attendances/index', [
             'attendances' => $employeeAttendances,
+            'employees' => $this->employeeOptions(),
             'filters' => [
                 'search' => $search,
                 'date' => $date,
@@ -47,33 +49,20 @@ class EmployeeAttendanceController extends Controller
         ]);
     }
 
-    public function create(): Response
-    {
-        return Inertia::render('employee-attendances/create', [
-            'employees' => Employee::all(['id', 'name', 'emp_number']),
-        ]);
-    }
-
     public function store(EmployeeAttendanceStoreRequest $request): RedirectResponse
     {
         EmployeeAttendance::create($request->validated());
 
-        return redirect()->route('employee-attendances.index')
-            ->with('success', __('Attendance record created successfully.'));
+        Inertia::flash('toast', ['type' => 'success', 'message' => __('Attendance record created successfully.')]);
+
+        return back();
     }
 
     public function show(EmployeeAttendance $employeeAttendance): Response
     {
         return Inertia::render('employee-attendances/show', [
-            'attendance' => $employeeAttendance->load('employee'),
-        ]);
-    }
-
-    public function edit(EmployeeAttendance $employeeAttendance): Response
-    {
-        return Inertia::render('employee-attendances/edit', [
-            'attendance' => $employeeAttendance,
-            'employees' => Employee::all(['id', 'name', 'emp_number']),
+            'attendance' => $employeeAttendance->load('employee:id,name,emp_number'),
+            'employees' => $this->employeeOptions(),
         ]);
     }
 
@@ -81,15 +70,30 @@ class EmployeeAttendanceController extends Controller
     {
         $employeeAttendance->update($request->validated());
 
-        return redirect()->route('employee-attendances.index')
-            ->with('success', __('Attendance record updated successfully.'));
+        Inertia::flash('toast', ['type' => 'success', 'message' => __('Attendance record updated successfully.')]);
+
+        return back();
     }
 
     public function destroy(EmployeeAttendance $employeeAttendance): RedirectResponse
     {
         $employeeAttendance->delete();
 
-        return redirect()->route('employee-attendances.index')
-            ->with('success', __('Attendance record deleted successfully.'));
+        Inertia::flash('toast', ['type' => 'success', 'message' => __('Attendance record deleted successfully.')]);
+
+        return redirect()->route('employee-attendances.index');
+    }
+
+    /**
+     * The employees offered in the attendance form, active ones first by name.
+     *
+     * @return Collection<int, Employee>
+     */
+    private function employeeOptions(): Collection
+    {
+        return Employee::query()
+            ->orderByDesc('status')
+            ->orderBy('name')
+            ->get(['id', 'name', 'emp_number']);
     }
 }

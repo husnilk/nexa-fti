@@ -11,6 +11,12 @@ use Illuminate\View\View;
 
 class EventDocumentController extends Controller
 {
+    public function __construct()
+    {
+        $this->middleware('permission:event.view|event.manage')->only(['index', 'show']);
+        $this->middleware('permission:event.manage')->except(['index', 'show']);
+    }
+
     public function index(Request $request): View
     {
         $eventDocuments = EventDocument::all();

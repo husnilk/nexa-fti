@@ -9,10 +9,13 @@ use App\Models\Employee;
 use App\Models\Event;
 use App\Models\EventAttendance;
 use App\Models\EventRegistration;
+use App\Models\Permission;
+use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Foundation\Testing\WithFaker;
 use JMac\Testing\Traits\AdditionalAssertions;
 use PHPUnit\Framework\Attributes\Test;
+use Spatie\Permission\PermissionRegistrar;
 use Tests\TestCase;
 
 /**
@@ -21,6 +24,17 @@ use Tests\TestCase;
 final class EventAttendanceControllerTest extends TestCase
 {
     use AdditionalAssertions, RefreshDatabase, WithFaker;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+
+        // These routes need a signed-in user with event.manage.
+        app()[PermissionRegistrar::class]->forgetCachedPermissions();
+        $manager = User::factory()->create();
+        $manager->givePermissionTo(Permission::findOrCreate('event.manage', 'web'));
+        $this->actingAs($manager);
+    }
 
     #[Test]
     public function index_displays_view(): void

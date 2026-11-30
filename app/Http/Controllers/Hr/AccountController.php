@@ -25,7 +25,11 @@ class AccountController extends Controller
             'accounts' => Account::query()
                 ->withCount('employeeAccounts')
                 ->orderBy('name')
-                ->get(['id', 'name', 'logo', 'server_url', 'updated_at']),
+                ->get(['id', 'name', 'logo', 'server_url', 'updated_at'])
+                ->map(fn (Account $account): array => [
+                    ...$account->toArray(),
+                    'is_sister' => $account->isSister(),
+                ]),
             'employeeCount' => Employee::query()->where('status', Employee::STATUS_ACTIVE)->count(),
         ]);
     }
@@ -56,7 +60,10 @@ class AccountController extends Controller
             ]);
 
         return Inertia::render('accounts/show', [
-            'account' => $account->loadCount('employeeAccounts')->only(['id', 'name', 'logo_url', 'server_url', 'employee_accounts_count']),
+            'account' => [
+                ...$account->loadCount('employeeAccounts')->only(['id', 'name', 'logo_url', 'server_url', 'employee_accounts_count']),
+                'is_sister' => $account->isSister(),
+            ],
             'holders' => $holders,
             'employees' => Employee::query()
                 ->where('status', Employee::STATUS_ACTIVE)

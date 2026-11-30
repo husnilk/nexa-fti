@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Academic;
 
+use App\Http\Controllers\Academic\Concerns\ListsPeople;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\PublicationStoreRequest;
 use App\Http\Requests\PublicationUpdateRequest;
@@ -9,38 +10,67 @@ use App\Models\ConferenceProceeding;
 use App\Models\JournalPublication;
 use App\Models\Publication;
 use App\Models\Research;
-use App\Models\User;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Inertia\Inertia;
 use Inertia\Response;
 
 class PublicationController extends Controller
 {
+    use ListsPeople;
+
+    /**
+     * @var list<string>
+     */
+    public const TYPES = ['journal', 'conference'];
+
     public function __construct()
     {
         $this->middleware('permission:publication.view')->only(['index', 'show']);
-        $this->middleware('permission:publication.manage')->only(['create', 'store', 'edit', 'update', 'destroy']);
+        $this->middleware('permission:publication.manage')->only(['store', 'update', 'destroy']);
     }
 
+    /**
+     * Publications, newest first, filtered by search and type.
+     */
     public function index(Request $request): Response
     {
-        $publications = Publication::with(['journalPublication', 'conferenceProceeding'])
+        $search = trim((string) $request->input('search', ''));
+        $type = in_array($request->input('type'), self::TYPES, true) ? $request->input('type') : '';
+        $perPage = $this->perPage($request);
+
+        $publications = Publication::query()
+            ->with(['journalPublication', 'conferenceProceeding', 'research:id,title'])
             ->withCount('publicationAuthors')
-            ->get()
-            ->map(function ($publication) {
-                $type = $publication->journalPublication ? 'journal' : ($publication->conferenceProceeding ? 'conference' : 'unknown');
-                $publication->type = $type;
-
-                return $publication;
-            });
-
-        $researchProjects = Research::all(['id', 'title']);
+            ->when($search !== '', fn ($query) => $query->where(fn ($query) => $query
+                ->where('title', 'like', "%{$search}%")
+                ->orWhere('doi', 'like', "%{$search}%")
+                ->orWhereHas('journalPublication', fn ($query) => $query->where('journal_name', 'like', "%{$search}%"))
+                ->orWhereHas('conferenceProceeding', fn ($query) => $query->where('conference_name', 'like', "%{$search}%"))))
+            ->when($type === 'journal', fn ($query) => $query->has('journalPublication'))
+            ->when($type === 'conference', fn ($query) => $query->has('conferenceProceeding'))
+            ->orderByDesc('publication_date')
+            ->paginate($perPage)
+            ->withQueryString()
+            ->through(fn (Publication $publication) => $this->withType($publication));
 
         return Inertia::render('publications/index', [
             'publications' => $publications,
-            'researchProjects' => $researchProjects,
+            'summary' => [
+                'total' => Publication::count(),
+                'journal' => JournalPublication::count(),
+                'conference' => ConferenceProceeding::count(),
+                'this_year' => Publication::query()->whereYear('publication_date', now()->year)->count(),
+            ],
+            'researchProjects' => $this->researchOptions(),
+            'perPageOptions' => self::PER_PAGE_OPTIONS,
+            'filters' => [
+                'search' => $search,
+                'type' => $type,
+                'per_page' => $perPage,
+            ],
         ]);
     }
 
@@ -84,20 +114,27 @@ class PublicationController extends Controller
             }
         });
 
-        return redirect()->route('publications.index')->with('success', __('Publication created successfully.'));
+        Inertia::flash('toast', ['type' => 'success', 'message' => __('Publication created successfully.')]);
+
+        return back();
     }
 
-    public function show(Request $request, Publication $publication): Response
+    /**
+     * A publication with its venue details and authors in byline order.
+     */
+    public function show(Publication $publication): Response
     {
-        $publication->load(['journalPublication', 'conferenceProceeding', 'publicationAuthors.author', 'research']);
-        $type = $publication->journalPublication ? 'journal' : ($publication->conferenceProceeding ? 'conference' : 'unknown');
-        $publication->type = $type;
-
-        $users = User::all(['id', 'name']);
+        $publication->load([
+            'journalPublication',
+            'conferenceProceeding',
+            'research:id,title,status',
+            'publicationAuthors' => fn ($query) => $query->with('user:id,name')->orderBy('author_order'),
+        ]);
 
         return Inertia::render('publications/show', [
-            'publication' => $publication,
-            'users' => $users,
+            'publication' => $this->withType($publication),
+            'people' => $this->peopleOptions(),
+            'researchProjects' => $this->researchOptions(),
         ]);
     }
 
@@ -155,13 +192,41 @@ class PublicationController extends Controller
             }
         });
 
-        return redirect()->route('publications.index')->with('success', __('Publication updated successfully.'));
+        Inertia::flash('toast', ['type' => 'success', 'message' => __('Publication updated successfully.')]);
+
+        return back();
     }
 
-    public function destroy(Request $request, Publication $publication): RedirectResponse
+    public function destroy(Publication $publication): RedirectResponse
     {
         $publication->delete();
 
-        return redirect()->route('publications.index')->with('success', __('Publication deleted successfully.'));
+        Inertia::flash('toast', ['type' => 'success', 'message' => __('Publication deleted successfully.')]);
+
+        return to_route('publications.index');
+    }
+
+    /**
+     * Mark whether the publication appeared in a journal or at a conference.
+     */
+    private function withType(Publication $publication): Publication
+    {
+        $publication->setAttribute('type', match (true) {
+            $publication->journalPublication !== null => 'journal',
+            $publication->conferenceProceeding !== null => 'conference',
+            default => 'unknown',
+        });
+
+        return $publication;
+    }
+
+    /**
+     * Research projects a publication can be linked to.
+     *
+     * @return Collection<int, Research>
+     */
+    private function researchOptions(): Collection
+    {
+        return Research::query()->orderBy('title')->get(['id', 'title']);
     }
 }

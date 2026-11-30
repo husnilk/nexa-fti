@@ -6,76 +6,63 @@ use App\Http\Requests\CommitteeExpenseItemStoreRequest;
 use App\Http\Requests\CommitteeExpenseItemUpdateRequest;
 use App\Models\CommitteeExpenseItem;
 use Illuminate\Http\RedirectResponse;
-use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Storage;
 use Inertia\Inertia;
-use Inertia\Response;
 
 class CommitteeExpenseItemController extends Controller
 {
-    public function index(Request $request): Response
-    {
-        $committeeExpenseItems = CommitteeExpenseItem::with(['committeeExpense', 'committeeBudgetItem'])->get();
-
-        return Inertia::render('committees/expense-items/index', [
-            'committeeExpenseItems' => $committeeExpenseItems,
-        ]);
-    }
-
-    public function create(Request $request): Response
-    {
-        return Inertia::render('committees/expense-items/create');
-    }
-
+    /**
+     * Add an item to an expense, with an optional receipt scan. Its total is
+     * worked out here, not taken from the form.
+     */
     public function store(CommitteeExpenseItemStoreRequest $request): RedirectResponse
     {
-        $committeeExpenseItem = CommitteeExpenseItem::create($request->validated());
+        $data = $request->safe()->except('receipt_file');
 
-        $request->session()->flash('committeeExpenseItem.id', $committeeExpenseItem->id);
-
-        if ($request->header('X-Inertia')) {
-            return redirect()->back()->with('success', __('Committee expense item created successfully.'));
-        }
-
-        return redirect()->route('committee-expense-items.index')->with('success', __('Committee expense item created successfully.'));
-    }
-
-    public function show(Request $request, CommitteeExpenseItem $committeeExpenseItem): Response
-    {
-        $committeeExpenseItem->load(['committeeExpense', 'committeeBudgetItem']);
-
-        return Inertia::render('committees/expense-items/show', [
-            'committeeExpenseItem' => $committeeExpenseItem,
+        CommitteeExpenseItem::create([
+            ...$data,
+            'total_amount' => round($data['quantity'] * $data['unit_price'], 2),
+            'receipt_file' => $request->file('receipt_file')?->store('committee-receipts', 'public'),
         ]);
+
+        Inertia::flash('toast', ['type' => 'success', 'message' => __('Expense item added successfully.')]);
+
+        return back();
     }
 
-    public function edit(Request $request, CommitteeExpenseItem $committeeExpenseItem): Response
-    {
-        return Inertia::render('committees/expense-items/edit', [
-            'committeeExpenseItem' => $committeeExpenseItem,
-        ]);
-    }
-
+    /**
+     * Change an expense item. A new receipt replaces the old one.
+     */
     public function update(CommitteeExpenseItemUpdateRequest $request, CommitteeExpenseItem $committeeExpenseItem): RedirectResponse
     {
-        $committeeExpenseItem->update($request->validated());
+        $data = $request->safe()->except('receipt_file');
+        $data['total_amount'] = round($data['quantity'] * $data['unit_price'], 2);
 
-        $request->session()->flash('committeeExpenseItem.id', $committeeExpenseItem->id);
+        if ($request->hasFile('receipt_file')) {
+            if ($committeeExpenseItem->receipt_file) {
+                Storage::disk('public')->delete($committeeExpenseItem->receipt_file);
+            }
 
-        if ($request->header('X-Inertia')) {
-            return redirect()->back()->with('success', __('Committee expense item updated successfully.'));
+            $data['receipt_file'] = $request->file('receipt_file')->store('committee-receipts', 'public');
         }
 
-        return redirect()->route('committee-expense-items.index')->with('success', __('Committee expense item updated successfully.'));
+        $committeeExpenseItem->update($data);
+
+        Inertia::flash('toast', ['type' => 'success', 'message' => __('Expense item updated successfully.')]);
+
+        return back();
     }
 
-    public function destroy(Request $request, CommitteeExpenseItem $committeeExpenseItem): RedirectResponse
+    public function destroy(CommitteeExpenseItem $committeeExpenseItem): RedirectResponse
     {
-        $committeeExpenseItem->delete();
-
-        if ($request->header('X-Inertia')) {
-            return redirect()->back()->with('success', __('Committee expense item deleted successfully.'));
+        if ($committeeExpenseItem->receipt_file) {
+            Storage::disk('public')->delete($committeeExpenseItem->receipt_file);
         }
 
-        return redirect()->route('committee-expense-items.index')->with('success', __('Committee expense item deleted successfully.'));
+        $committeeExpenseItem->delete();
+
+        Inertia::flash('toast', ['type' => 'success', 'message' => __('Expense item removed successfully.')]);
+
+        return back();
     }
 }

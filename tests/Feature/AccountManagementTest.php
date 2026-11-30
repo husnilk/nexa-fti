@@ -60,6 +60,26 @@ it('lists the accounts with the number of employees holding each', function () {
             ->where('accounts.1.employee_accounts_count', 2));
 });
 
+it('flags the SISTER account so its downloaded employees can be opened from it', function () {
+    $sister = Account::factory()->create(['name' => Account::SISTER]);
+
+    actingAs($this->admin)
+        ->get(route('accounts.index'))
+        ->assertInertia(fn (Assert $page) => $page
+            ->where('accounts.0.name', Account::SISTER)
+            ->where('accounts.0.is_sister', true)
+            ->where('accounts.1.name', 'SSO Unand')
+            ->where('accounts.1.is_sister', false));
+
+    actingAs($this->admin)
+        ->get(route('accounts.show', $sister))
+        ->assertInertia(fn (Assert $page) => $page->where('account.is_sister', true));
+
+    actingAs($this->admin)
+        ->get(route('accounts.show', $this->account))
+        ->assertInertia(fn (Assert $page) => $page->where('account.is_sister', false));
+});
+
 it('adds, renames and deletes accounts', function () {
     actingAs($this->admin)->post(route('accounts.store'), ['name' => '  SISTER  '])->assertRedirect();
     $account = Account::firstWhere('name', 'SISTER');

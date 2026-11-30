@@ -45,7 +45,6 @@ class Meeting extends Model
     {
         return [
             'meeting_date' => 'date',
-            'room_id' => 'integer',
             'is_confidential' => 'boolean',
             'organizer_id_id' => 'string',
             'chairman_id_id' => 'string',

@@ -3,6 +3,7 @@
 namespace App\Http\Requests;
 
 use Illuminate\Foundation\Http\FormRequest;
+use Illuminate\Validation\Rule;
 
 class MeetingExternalParticipantStoreRequest extends FormRequest
 {
@@ -16,20 +17,51 @@ class MeetingExternalParticipantStoreRequest extends FormRequest
 
     /**
      * Get the validation rules that apply to the request.
+     *
+     * @return array<string, mixed>
      */
     public function rules(): array
     {
         return [
-            'meeting_id' => ['required'],
-            'name' => ['required', 'string'],
-            'institution' => ['nullable', 'string'],
-            'email' => ['nullable', 'email'],
-            'phone' => ['nullable', 'string'],
-            'role' => ['required', 'in:participant,speaker,guest'],
-            'attendance_status' => ['required', 'in:invited,attended,absent'],
-            'check_in_time' => ['nullable'],
-            'check_out_time' => ['nullable'],
-            'attendance_method' => ['required', 'in:manual,qr_scan'],
+            'meeting_id' => ['required', 'string', 'exists:meetings,id'],
+            'attendance_method' => ['required', Rule::in(['manual', 'qr_scan'])],
+            ...$this->guestRules(),
+        ];
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    protected function guestRules(): array
+    {
+        return [
+            'name' => ['required', 'string', 'max:255'],
+            'institution' => ['nullable', 'string', 'max:255'],
+            'email' => ['nullable', 'email', 'max:255'],
+            'phone' => ['nullable', 'string', 'max:50'],
+            ...MeetingParticipantStoreRequest::attendanceRules(['participant', 'speaker', 'guest']),
+        ];
+    }
+
+    /**
+     * Prepare the data for validation.
+     */
+    protected function prepareForValidation(): void
+    {
+        $this->merge([
+            'attendance_method' => $this->input('attendance_method') ?: 'manual',
+            'check_in_time' => $this->input('check_in_time') ?: null,
+            'check_out_time' => $this->input('check_out_time') ?: null,
+        ]);
+    }
+
+    /**
+     * @return array<string, string>
+     */
+    public function messages(): array
+    {
+        return [
+            'check_out_time.after_or_equal' => __('Check-out cannot be before check-in.'),
         ];
     }
 }

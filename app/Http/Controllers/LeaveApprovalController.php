@@ -2,7 +2,10 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\Employee;
+use App\Models\LeaveApproval;
 use App\Models\LeaveRequest;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -16,23 +19,54 @@ class LeaveApprovalController extends Controller
         $this->middleware('permission:leave.approval');
     }
 
+    /** Which requests the list shows: those waiting on the approver, or every one they are in. */
+    private const SCOPES = ['awaiting', 'all'];
+
+    /**
+     * Leave requests the signed-in employee is an approver on, newest first.
+     * "awaiting" (the default) keeps only those whose next pending level is
+     * theirs; they can also be searched by employee or leave type.
+     */
     public function index(Request $request): Response
     {
-        $employee = auth()->user()->employee;
+        $employee = $this->currentEmployee();
 
-        if (! $employee) {
-            abort(403, __('You do not have an employee profile associated with your user account.'));
-        }
+        $search = trim((string) $request->query('search', ''));
+        $perPage = $this->perPage($request);
+        $scope = in_array($request->query('scope'), self::SCOPES, true) ? $request->query('scope') : 'awaiting';
 
-        $leaveRequests = LeaveRequest::whereHas('leaveApprovals', function ($query) use ($employee) {
-            $query->where('approver_id', $employee->id);
-        })
-            ->with(['employee', 'leaveType', 'leaveApprovals.approver'])
+        $leaveRequests = LeaveRequest::query()
+            ->whereHas('leaveApprovals', fn (Builder $query) => $query->where('approver_id', $employee->id))
+            ->when($scope === 'awaiting', fn (Builder $query) => $this->awaiting($query, $employee))
+            ->when($search !== '', fn (Builder $query) => $query->where(fn (Builder $query) => $query
+                ->whereHas('employee', fn (Builder $query) => $query
+                    ->where('name', 'like', "%{$search}%")
+                    ->orWhere('emp_number', 'like', "%{$search}%"))
+                ->orWhereHas('leaveType', fn (Builder $query) => $query->where('name', 'like', "%{$search}%"))))
+            ->with(['employee:id,name,emp_number', 'leaveType:id,name', 'leaveApprovals.approver:id,name'])
             ->latest()
-            ->paginate(10);
+            ->paginate($perPage)
+            ->withQueryString();
+
+        $decisions = LeaveApproval::query()
+            ->where('approver_id', $employee->id)
+            ->selectRaw('status, count(*) as total')
+            ->groupBy('status')
+            ->pluck('total', 'status');
 
         return Inertia::render('leave-approvals/index', [
             'leaveRequests' => $leaveRequests,
+            'summary' => [
+                'awaiting' => $this->awaiting(LeaveRequest::query(), $employee)->count(),
+                'approved' => (int) $decisions->get('approved', 0),
+                'rejected' => (int) $decisions->get('rejected', 0),
+                'assigned' => LeaveRequest::query()
+                    ->whereHas('leaveApprovals', fn (Builder $query) => $query->where('approver_id', $employee->id))
+                    ->count(),
+            ],
+            'currentEmployeeId' => $employee->id,
+            'perPageOptions' => self::PER_PAGE_OPTIONS,
+            'filters' => ['search' => $search, 'scope' => $scope, 'per_page' => $perPage],
         ]);
     }
 
@@ -56,6 +90,7 @@ class LeaveApprovalController extends Controller
 
         return Inertia::render('leave-approvals/show', [
             'leaveRequest' => $leaveRequest,
+            'currentEmployeeId' => $employee->id,
         ]);
     }
 
@@ -100,8 +135,9 @@ class LeaveApprovalController extends Controller
             }
         });
 
-        return redirect()->route('leave-approvals.index')
-            ->with('success', __('Leave request approved successfully.'));
+        Inertia::flash('toast', ['type' => 'success', 'message' => __('Leave request approved successfully.')]);
+
+        return back();
     }
 
     public function reject(Request $request, LeaveRequest $leaveRequest): RedirectResponse
@@ -137,7 +173,42 @@ class LeaveApprovalController extends Controller
             ]);
         });
 
-        return redirect()->route('leave-approvals.index')
-            ->with('success', __('Leave request rejected.'));
+        Inertia::flash('toast', ['type' => 'success', 'message' => __('Leave request rejected.')]);
+
+        return back();
+    }
+
+    /**
+     * Narrow a leave request query to pending requests whose lowest pending
+     * approval level belongs to the given employee, i.e. it is their turn.
+     *
+     * @param  Builder<LeaveRequest>  $query
+     * @return Builder<LeaveRequest>
+     */
+    private function awaiting(Builder $query, Employee $employee): Builder
+    {
+        return $query
+            ->where('status', 'pending')
+            ->whereHas('leaveApprovals', fn (Builder $query) => $query
+                ->where('approver_id', $employee->id)
+                ->where('status', 'pending')
+                ->whereNotExists(fn ($earlier) => $earlier
+                    ->selectRaw('1')
+                    ->from('leave_approvals as earlier')
+                    ->whereColumn('earlier.leave_request_id', 'leave_approvals.leave_request_id')
+                    ->where('earlier.status', 'pending')
+                    ->whereColumn('earlier.level', '<', 'leave_approvals.level')));
+    }
+
+    /** The signed-in user's employee profile; approvals are always acted on as that employee. */
+    private function currentEmployee(): Employee
+    {
+        $employee = auth()->user()->employee;
+
+        if (! $employee) {
+            abort(403, __('You do not have an employee profile associated with your user account.'));
+        }
+
+        return $employee;
     }
 }

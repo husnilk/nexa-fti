@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Models\OvertimeRequest;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -16,6 +17,13 @@ class OvertimeApprovalController extends Controller
         $this->middleware('permission:overtime.approval');
     }
 
+    /** What the list can be narrowed to; "pending" is what still needs a decision. */
+    private const STATUSES = ['pending', 'approved', 'rejected', 'completed', 'all'];
+
+    /**
+     * Overtime requests to decide on, newest first. Those still pending are
+     * shown by default; they can also be searched by number, title or requester.
+     */
     public function index(Request $request): Response
     {
         $employee = auth()->user()->employee;
@@ -24,13 +32,37 @@ class OvertimeApprovalController extends Controller
             abort(403, __('You do not have an employee profile associated with your user account.'));
         }
 
-        $overtimeRequests = OvertimeRequest::with(['requester', 'approver', 'approvalLogs.approver'])
+        $search = trim((string) $request->query('search', ''));
+        $perPage = $this->perPage($request);
+        $status = in_array($request->query('status'), self::STATUSES, true) ? $request->query('status') : 'pending';
+
+        $overtimeRequests = OvertimeRequest::query()
+            ->with(['requester:id,name,emp_number'])
             ->withCount('members')
+            ->when($status !== 'all', fn (Builder $query) => $query->where('status', $status))
+            ->when($search !== '', fn (Builder $query) => $query->where(fn (Builder $query) => $query
+                ->where('request_number', 'like', "%{$search}%")
+                ->orWhere('title', 'like', "%{$search}%")
+                ->orWhereHas('requester', fn (Builder $query) => $query->where('name', 'like', "%{$search}%"))))
             ->latest()
-            ->paginate(10);
+            ->paginate($perPage)
+            ->withQueryString();
+
+        $counts = OvertimeRequest::query()
+            ->selectRaw('status, count(*) as total')
+            ->groupBy('status')
+            ->pluck('total', 'status');
 
         return Inertia::render('overtime-approvals/index', [
             'overtimeRequests' => $overtimeRequests,
+            'summary' => [
+                'pending' => (int) $counts->get('pending', 0),
+                'approved' => (int) $counts->get('approved', 0),
+                'rejected' => (int) $counts->get('rejected', 0),
+                'completed' => (int) $counts->get('completed', 0),
+            ],
+            'perPageOptions' => self::PER_PAGE_OPTIONS,
+            'filters' => ['search' => $search, 'status' => $status, 'per_page' => $perPage],
         ]);
     }
 
@@ -80,8 +112,9 @@ class OvertimeApprovalController extends Controller
             ]);
         });
 
-        return redirect()->route('overtime-approvals.index')
-            ->with('success', __('Overtime request approved successfully.'));
+        Inertia::flash('toast', ['type' => 'success', 'message' => __('Overtime request approved successfully.')]);
+
+        return redirect()->route('overtime-approvals.index');
     }
 
     public function reject(Request $request, OvertimeRequest $overtimeRequest): RedirectResponse
@@ -113,7 +146,8 @@ class OvertimeApprovalController extends Controller
             ]);
         });
 
-        return redirect()->route('overtime-approvals.index')
-            ->with('success', __('Overtime request rejected.'));
+        Inertia::flash('toast', ['type' => 'success', 'message' => __('Overtime request rejected.')]);
+
+        return redirect()->route('overtime-approvals.index');
     }
 }

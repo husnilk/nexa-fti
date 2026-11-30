@@ -13,8 +13,8 @@ class RoleController extends Controller
 {
     public function __construct()
     {
-        $this->middleware('permission:account.view')->only('index');
-        $this->middleware('permission:account.manage')->only(['store', 'update', 'destroy']);
+        $this->middleware('permission:account.view|account.manage')->only(['index', 'show']);
+        $this->middleware('permission:account.manage')->only(['create', 'store', 'edit', 'update', 'destroy']);
     }
 
     /**
@@ -23,7 +23,7 @@ class RoleController extends Controller
     public function index()
     {
         return Inertia::render('roles/index', [
-            'roles' => Role::with('permissions')->orderBy('name')->get(),
+            'roles' => Role::with('permissions')->withCount('users')->orderBy('name')->get(),
             'permissions' => Permission::orderBy('name')->get(),
         ]);
     }
@@ -55,18 +55,23 @@ class RoleController extends Controller
             $role->syncPermissions($request->input('permissions'));
         }
 
-        return redirect()->route('roles.index')->with('toast', [
+        return redirect()->route('roles.show', $role)->with('toast', [
             'type' => 'success',
             'message' => __('Role created.'),
         ]);
     }
 
     /**
-     * Display the specified resource.
+     * The role with its permissions and the users that hold it.
      */
-    public function show(string $id)
+    public function show(Role $role)
     {
-        //
+        return Inertia::render('roles/show', [
+            'role' => $role->load(['permissions' => fn ($query) => $query->orderBy('category')->orderBy('name')]),
+            'users' => $role->users()
+                ->orderBy('name')
+                ->get(['users.id', 'users.name', 'users.email', 'users.is_active']),
+        ]);
     }
 
     /**
@@ -86,16 +91,21 @@ class RoleController extends Controller
     public function update(Request $request, Role $role)
     {
         $request->validate([
-            'name' => ['required', 'string', 'max:255', Rule::unique('roles')->ignore($role, 'uuid')],
+            'name' => [
+                'required', 'string', 'max:255', Rule::unique('roles')->ignore($role, 'uuid'),
+                Rule::when($role->isProtected(), [Rule::in([$role->name])]),
+            ],
             'permissions' => ['nullable', 'array'],
             'permissions.*' => ['uuid', 'exists:permissions,uuid'],
+        ], [
+            'name.in' => __('Built-in roles cannot be renamed.'),
         ]);
 
         $role->update($request->only('name'));
 
         $role->syncPermissions($request->input('permissions', []));
 
-        return redirect()->route('roles.index')->with('toast', [
+        return redirect()->route('roles.show', $role)->with('toast', [
             'type' => 'success',
             'message' => __('Role updated.'),
         ]);
@@ -106,6 +116,12 @@ class RoleController extends Controller
      */
     public function destroy(Role $role)
     {
+        if ($role->isProtected()) {
+            return redirect()->back(fallback: route('roles.index'))->withErrors([
+                'role' => __('The :name role is built in and cannot be deleted.', ['name' => $role->name]),
+            ]);
+        }
+
         $role->delete();
 
         return redirect()->route('roles.index');

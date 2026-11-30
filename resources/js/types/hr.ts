@@ -40,6 +40,72 @@ export interface EmployeeRank {
     updated_at?: string;
 }
 
+export type AttendanceStatus =
+    | 'present'
+    | 'absent'
+    | 'leave'
+    | 'overtime'
+    | 'holiday';
+
+/** One employee's attendance on one day. Times are ISO datetimes. */
+export interface EmployeeAttendance {
+    id: string;
+    employee_id: string;
+    employee?: { id: string; name: string; emp_number: string };
+    date: string;
+    check_in: string | null;
+    check_out: string | null;
+    break_in: string | null;
+    break_out: string | null;
+    status: AttendanceStatus;
+    notes: string | null;
+}
+
+/** A public holiday or other non-working day. */
+export interface Holiday {
+    id: string;
+    date: string;
+    name: string;
+}
+
+/** An employee offered in the attendance form. */
+export interface AttendanceEmployeeOption {
+    id: string;
+    name: string;
+    emp_number: string;
+}
+
+/** An employee rank row on the Employee Ranks page. */
+export interface EmployeeRankRow extends EmployeeRank {
+    histories_count: number;
+}
+
+/** An employee type row on the Employee Types page. */
+export interface EmployeeTypeRow {
+    id: string;
+    name: string;
+    description: string | null;
+    employment_types_count: number;
+}
+
+/** An employment contract row on the Employment Contracts page. */
+export interface EmploymentContractRow {
+    id: number;
+    name: string;
+    description: string | null;
+    employment_types_count: number;
+}
+
+/** An employment type row (employee type × contract) on the Employment Types page. */
+export interface EmploymentTypeRow {
+    id: string;
+    employee_type_id: string;
+    employment_contract_id: number;
+    employee_type?: { id: string; name: string };
+    employment_contract?: { id: number; name: string };
+    employees_count: number;
+}
+
 export interface EmployeeRankHistory {
     id: string;
     employee_id: string;
@@ -160,3 +226,78 @@ export interface EmployeeDetail extends Employee {
 
 export type * from './leave';
 export type * from './overtime';
+
+export type AssignmentStatus =
+    | 'assigned'
+    | 'in_progress'
+    | 'delegated'
+    | 'completed'
+    | 'cancelled';
+
+export type AssignmentPriority = 'low' | 'medium' | 'high';
+
+/** A progress entry logged against an assignment. */
+export interface AssignmentProgressEntry {
+    id: number;
+    description: string | null;
+    progress_date: string;
+    status: 'in_progress' | 'completed';
+    employee_id: string;
+    employee?: { id: string; name: string } | null;
+}
+
+/** A task given by one employee to another. */
+export interface Assignment {
+    id: number;
+    title: string;
+    description: string | null;
+    assigned_by: string;
+    assigned_to: string;
+    parent_id: number | null;
+    start_date: string | null;
+    due_date: string | null;
+    status: AssignmentStatus;
+    priority: AssignmentPriority;
+    assigned_by_employee?: {
+        id: string;
+        name: string;
+        emp_number?: string;
+    } | null;
+    assigned_to_employee?: {
+        id: string;
+        name: string;
+        emp_number?: string;
+    } | null;
+    parent?: { id: number; title: string } | null;
+    progresses?: AssignmentProgressEntry[];
+}
+
+/** A training course and the employees who followed it. */
+export interface Training {
+    id: string;
+    title: string;
+    description: string | null;
+    provider: string;
+    location: string | null;
+    start_date: string;
+    end_date: string;
+    hours: number | null;
+    certificate_file: string | null;
+    certificate_url: string | null;
+    employees?: { id: string; name: string; emp_number?: string }[];
+    employees_count?: number;
+}
+
+/** A certification an employee holds. */
+export interface Certification {
+    id: string;
+    employee_id: string;
+    name: string;
+    institution: string;
+    certification_number: string | null;
+    issue_date: string;
+    expiry_date: string | null;
+    certificate_file: string | null;
+    certificate_url: string | null;
+    employee?: { id: string; name: string; emp_number: string } | null;
+}

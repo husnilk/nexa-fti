@@ -1,417 +1,652 @@
-import { Head, Link, router, usePage } from '@inertiajs/react';
+import { Head, router } from '@inertiajs/react';
 import {
-    CheckCircle2,
+    AlarmClock,
+    CircleCheck,
+    CircleX,
+    Clock,
     Eye,
+    HandHelping,
+    MoreHorizontal,
+    PackageCheck,
+    Pencil,
     Plus,
-    Search,
     Trash2,
     Undo2,
-    X,
-    XCircle,
 } from 'lucide-react';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
+import EquipmentUsageApprovalController from '@/actions/App/Http/Controllers/EquipmentUsageApprovalController';
+import EquipmentUsageController from '@/actions/App/Http/Controllers/EquipmentUsageController';
+import type { ApprovalDecision } from '@/components/approval-decision-dialog';
+import { ApprovalDecisionDialog } from '@/components/approval-decision-dialog';
+import type { Paginated } from '@/components/management-ui';
 import {
-    approve,
-    reject,
-} from '@/actions/App/Http/Controllers/EquipmentUsageApprovalController';
-import {
-    create,
-    destroy,
-    index as usageIndex,
-    returnMethod as returnAction,
-    show,
-} from '@/actions/App/Http/Controllers/EquipmentUsageController';
-import Heading from '@/components/heading';
-import { Badge } from '@/components/ui/badge';
+    EmptyState,
+    PageHeader,
+    PaginationFooter,
+    SearchInput,
+    Stat,
+    StatGroup,
+    TableCard,
+    tableHeadRowClass,
+    tableRowClass,
+} from '@/components/management-ui';
 import { Button } from '@/components/ui/button';
 import {
-    Dialog,
-    DialogContent,
-    DialogDescription,
-    DialogFooter,
-    DialogHeader,
-    DialogTitle,
-} from '@/components/ui/dialog';
-import { Input } from '@/components/ui/input';
-import { Label } from '@/components/ui/label';
+    DropdownMenu,
+    DropdownMenuContent,
+    DropdownMenuItem,
+    DropdownMenuSeparator,
+    DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu';
+import {
+    Select,
+    SelectContent,
+    SelectItem,
+    SelectTrigger,
+    SelectValue,
+} from '@/components/ui/select';
 import { useDebounce } from '@/hooks/use-debounce';
-import { __, intlLocale } from '@/lib/i18n';
-import type { Auth, EquipmentUsage } from '@/types';
+import { __ } from '@/lib/i18n';
+import { ConfirmDeleteDialog } from '@/pages/employees/components/record-ui';
+import {
+    index as equipmentUsagesIndex,
+    show as equipmentUsageShow,
+} from '@/routes/equipment-usages';
+import type {
+    EquipmentLoan,
+    EquipmentLoanStatus,
+    EquipmentOption,
+} from '@/types';
+import {
+    ConfirmActionDialog,
+    equipmentTitle,
+    formatPlannedDateTime,
+    LoanStatusBadge,
+    loanStatusLabels,
+} from './components/equipment-flow-utils';
+import { LoanFormModal } from './components/loan-form-modal';
 
-interface PageProps {
-    auth: Auth;
-    equipmentUsages: EquipmentUsage[];
-    isAdmin: boolean;
-}
-
-const statusLabels: Record<string, string> = {
-    requested: __('Requested'),
-    approved: __('Approved'),
-    borrowed: __('Borrowed'),
-    rejected: __('Rejected'),
-    returned: __('Returned'),
-    cancelled: __('Cancelled'),
+type PageProps = {
+    usages: Paginated<EquipmentLoan>;
+    summary: {
+        requested: number;
+        on_loan: number;
+        overdue: number;
+        returned: number;
+    };
+    equipment: EquipmentOption[];
+    canSeeAll: boolean;
+    canBorrow: boolean;
+    statuses: EquipmentLoanStatus[];
+    perPageOptions: number[];
+    filters: { search: string; status: string; per_page: number };
 };
 
-function can(auth: Auth, ability: string): boolean {
-    return (
-        auth.roles.includes('super-admin') || auth.permissions.includes(ability)
-    );
-}
-
-function getStatusBadgeVariant(
-    status: string,
-): 'default' | 'destructive' | 'secondary' | 'outline' {
-    switch (status) {
-        case 'approved':
-        case 'borrowed':
-            return 'default';
-        case 'rejected':
-            return 'destructive';
-        case 'returned':
-            return 'secondary';
-        default:
-            return 'outline';
+/** The `?create=1&equipment_id=` a "borrow this" link arrives with. */
+function requestedFromLink(): { open: boolean; equipmentId: string } {
+    if (typeof window === 'undefined') {
+        return { open: false, equipmentId: '' };
     }
+
+    const query = new URLSearchParams(window.location.search);
+
+    return {
+        open: query.has('create'),
+        equipmentId: query.get('equipment_id') ?? '',
+    };
 }
 
-const dateFormatter = new Intl.DateTimeFormat(intlLocale(), {
-    dateStyle: 'medium',
-    timeStyle: 'short',
-});
-
-export default function EquipmentUsageIndex({
-    equipmentUsages = [],
-    isAdmin,
+export default function EquipmentUsagesIndex({
+    usages,
+    summary,
+    equipment,
+    canSeeAll,
+    canBorrow,
+    statuses,
+    perPageOptions,
+    filters,
 }: PageProps) {
-    const { auth } = usePage<PageProps>().props;
-    const [search, setSearch] = useState('');
-    const debouncedSearch = useDebounce(search, 300);
-    const [deletingUsage, setDeletingUsage] = useState<EquipmentUsage | null>(
-        null,
-    );
-    const [rejectingUsage, setRejectingUsage] = useState<EquipmentUsage | null>(
-        null,
-    );
-    const [rejectionNotes, setRejectionNotes] = useState('');
+    const [search, setSearch] = useState(filters.search || '');
+    const debouncedSearch = useDebounce(search, 400);
+    const currentSearch = filters.search || '';
+    const status = filters.status || 'all';
 
-    const mayBorrow = can(auth, 'equipment.borrow');
+    const [fromLink] = useState(requestedFromLink);
+    const [formOpen, setFormOpen] = useState(fromLink.open && canBorrow);
+    const [formKey, setFormKey] = useState(0);
+    const [editing, setEditing] = useState<EquipmentLoan | null>(null);
+    const [deciding, setDeciding] = useState<{
+        loan: EquipmentLoan;
+        decision: ApprovalDecision;
+    } | null>(null);
+    const [decisionKey, setDecisionKey] = useState(0);
+    const [returning, setReturning] = useState<EquipmentLoan | null>(null);
+    const [isReturning, setIsReturning] = useState(false);
+    const [deleting, setDeleting] = useState<EquipmentLoan | null>(null);
+    const [isDeleting, setIsDeleting] = useState(false);
 
-    const filteredUsages = equipmentUsages.filter((u) =>
-        `${u.equipment?.equipment_number} ${u.borrower?.name} ${u.purpose}`
-            .toLowerCase()
-            .includes(debouncedSearch.toLowerCase()),
-    );
+    /** Reload the list with changed filters, back on the first page. */
+    function applyFilters(changes: Partial<PageProps['filters']>): void {
+        const next = { ...filters, search: currentSearch, ...changes };
 
-    const handleApprove = (id: string) => {
-        router.post(approve.url(id), {}, { preserveScroll: true });
-    };
+        router.get(
+            equipmentUsagesIndex(),
+            {
+                search: next.search || undefined,
+                status:
+                    next.status && next.status !== 'all'
+                        ? next.status
+                        : undefined,
+                per_page: next.per_page,
+            },
+            { preserveState: true, preserveScroll: true, replace: true },
+        );
+    }
 
-    const handleReject = () => {
-        if (!rejectingUsage) {
+    useEffect(() => {
+        if (debouncedSearch !== currentSearch) {
+            applyFilters({ search: debouncedSearch });
+        }
+        // applyFilters reads the current props; only the search drives this.
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [currentSearch, debouncedSearch]);
+
+    function openForm(loan: EquipmentLoan | null): void {
+        setEditing(loan);
+        setFormKey((key) => key + 1);
+        setFormOpen(true);
+    }
+
+    function openDecision(loan: EquipmentLoan, decision: ApprovalDecision) {
+        setDecisionKey((key) => key + 1);
+        setDeciding({ loan, decision });
+    }
+
+    function confirmReturn(): void {
+        if (!returning) {
             return;
         }
 
         router.post(
-            reject.url(rejectingUsage.id),
-            { notes: rejectionNotes },
+            EquipmentUsageController.return.url(returning.id),
+            {},
             {
                 preserveScroll: true,
-                onSuccess: () => {
-                    setRejectingUsage(null);
-                    setRejectionNotes('');
+                onStart: () => setIsReturning(true),
+                onFinish: () => {
+                    setIsReturning(false);
+                    setReturning(null);
                 },
             },
         );
-    };
+    }
 
-    const handleDelete = () => {
-        if (!deletingUsage) {
+    function confirmDelete(): void {
+        if (!deleting) {
             return;
         }
 
-        router.delete(destroy.url(deletingUsage.id), {
+        router.delete(EquipmentUsageController.destroy.url(deleting.id), {
             preserveScroll: true,
-            onSuccess: () => setDeletingUsage(null),
+            onStart: () => setIsDeleting(true),
+            onFinish: () => {
+                setIsDeleting(false);
+                setDeleting(null);
+            },
         });
-    };
+    }
 
-    const handleReturn = (id: string) => {
-        router.post(returnAction.url(id), {}, { preserveScroll: true });
-    };
+    const isFiltered = currentSearch !== '' || status !== 'all';
+    const columnCount = canSeeAll ? 6 : 5;
+    // "approved" and "borrowed" both mean the equipment is out; offer one filter.
+    const statusOptions = statuses.filter((option) => option !== 'borrowed');
 
     return (
         <>
-            <Head title={__('Equipment Loan Requests')} />
-            <div className="flex h-full flex-1 flex-col gap-6 overflow-x-auto p-4">
-                <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
-                    <Heading
-                        title={__('Equipment Loan Requests')}
-                        description={__(
-                            'Request and monitor equipment borrowing',
-                        )}
-                    />
-                    <div className="flex items-center gap-4">
-                        <div className="relative w-full max-w-sm">
-                            <Search className="absolute top-2.5 left-2.5 size-4 text-muted-foreground" />
-                            <Input
-                                type="search"
-                                placeholder={__('Search requests...')}
-                                className="pr-10 pl-8"
-                                value={search}
-                                onChange={(e) => setSearch(e.target.value)}
-                            />
-                            {search && (
-                                <button
-                                    type="button"
-                                    onClick={() => setSearch('')}
-                                    className="absolute top-2.5 right-2.5 text-muted-foreground hover:text-foreground"
-                                >
-                                    <X className="size-4" />
-                                </button>
-                            )}
-                        </div>
-                        {mayBorrow && (
-                            <Button asChild>
-                                <Link href={create.url()}>
-                                    <Plus /> {__('Request Loan')}
-                                </Link>
+            <Head title={__('Equipment Loans')} />
+
+            <div className="container mx-auto max-w-7xl space-y-6 px-4 py-8">
+                <PageHeader
+                    title={__('Equipment Loans')}
+                    description={
+                        canSeeAll
+                            ? __(
+                                  'Requests to borrow equipment, their approval and return.',
+                              )
+                            : __(
+                                  'Your requests to borrow equipment and their status.',
+                              )
+                    }
+                    icon={<HandHelping />}
+                    actions={
+                        canBorrow && (
+                            <Button
+                                onClick={() => openForm(null)}
+                                className="cursor-pointer gap-2"
+                            >
+                                <Plus className="size-4" />
+                                {__('Request Loan')}
                             </Button>
-                        )}
-                    </div>
-                </div>
+                        )
+                    }
+                />
 
-                <div className="overflow-hidden rounded-lg border border-sidebar-border/70 dark:border-sidebar-border">
-                    <div className="grid min-w-[900px] grid-cols-[160px_160px_160px_160px_1fr_100px_120px] gap-4 border-b bg-muted/40 px-4 py-3 text-sm font-medium text-muted-foreground">
-                        <span>{__('Borrower')}</span>
-                        <span>{__('Equipment')}</span>
-                        <span>{__('Planned Start')}</span>
-                        <span>{__('Planned Return')}</span>
-                        <span>{__('Purpose')}</span>
-                        <span>{__('Status')}</span>
-                        <span className="text-right">{__('Actions')}</span>
-                    </div>
+                <StatGroup columns={4}>
+                    <Stat
+                        label={__('Requested')}
+                        icon={<Clock className="size-5" />}
+                        value={summary.requested}
+                        hint={__('Waiting for approval')}
+                    />
+                    <Stat
+                        label={__('On Loan')}
+                        icon={<HandHelping className="size-5" />}
+                        value={summary.on_loan}
+                        hint={__('Equipment currently out')}
+                    />
+                    <Stat
+                        label={__('Overdue')}
+                        icon={<AlarmClock className="size-5" />}
+                        value={summary.overdue}
+                        hint={__('Past the planned return')}
+                    />
+                    <Stat
+                        label={__('Returned')}
+                        icon={<PackageCheck className="size-5" />}
+                        value={summary.returned}
+                    />
+                </StatGroup>
 
-                    {filteredUsages.length === 0 ? (
-                        <div className="px-4 py-10 text-center text-sm text-muted-foreground">
-                            {__('No loan requests found.')}
-                        </div>
-                    ) : (
-                        <div className="min-w-[900px] divide-y">
-                            {filteredUsages.map((u) => (
-                                <div
-                                    key={u.id}
-                                    className="grid grid-cols-[160px_160px_160px_160px_1fr_100px_120px] items-center gap-4 px-4 py-3"
+                <TableCard
+                    toolbar={
+                        <>
+                            <SearchInput
+                                value={search}
+                                onChange={setSearch}
+                                placeholder={
+                                    canSeeAll
+                                        ? __(
+                                              'Search equipment, purpose or borrower...',
+                                          )
+                                        : __('Search equipment or purpose...')
+                                }
+                            />
+                            <Select
+                                value={status}
+                                onValueChange={(value) =>
+                                    applyFilters({ status: value })
+                                }
+                            >
+                                <SelectTrigger
+                                    className="w-44 bg-background"
+                                    aria-label={__('Status')}
                                 >
-                                    <span className="truncate font-medium">
-                                        {u.borrower?.name}
+                                    <SelectValue />
+                                </SelectTrigger>
+                                <SelectContent>
+                                    <SelectItem value="all">
+                                        {__('All Statuses')}
+                                    </SelectItem>
+                                    {statusOptions.map((option) => (
+                                        <SelectItem key={option} value={option}>
+                                            {__(loanStatusLabels[option])}
+                                        </SelectItem>
+                                    ))}
+                                    <SelectItem value="overdue">
+                                        {__('Overdue')}
+                                    </SelectItem>
+                                </SelectContent>
+                            </Select>
+                        </>
+                    }
+                    footer={
+                        <PaginationFooter
+                            page={usages}
+                            perPage={filters.per_page}
+                            perPageOptions={perPageOptions}
+                            onPerPageChange={(per_page) =>
+                                applyFilters({ per_page })
+                            }
+                        />
+                    }
+                >
+                    <table className="w-full min-w-[900px] border-collapse text-left">
+                        <thead>
+                            <tr className={tableHeadRowClass}>
+                                <th className="px-6 py-3">{__('Equipment')}</th>
+                                {canSeeAll && (
+                                    <th className="px-6 py-3">
+                                        {__('Borrower')}
+                                    </th>
+                                )}
+                                <th className="px-6 py-3">
+                                    {__('Planned Period')}
+                                </th>
+                                <th className="px-6 py-3">{__('Purpose')}</th>
+                                <th className="px-6 py-3">{__('Status')}</th>
+                                <th className="w-16 px-6 py-3">
+                                    <span className="sr-only">
+                                        {__('Actions')}
                                     </span>
-                                    <div className="truncate text-sm">
-                                        <div className="font-medium">
-                                            {u.equipment?.equipment_number}
-                                        </div>
-                                        <div className="text-xs text-muted-foreground">
-                                            {
-                                                u.equipment?.equipment_model
-                                                    ?.model_name
+                                </th>
+                            </tr>
+                        </thead>
+                        <tbody className="divide-y text-sm">
+                            {usages.data.length === 0 ? (
+                                <tr>
+                                    <td colSpan={columnCount}>
+                                        <EmptyState
+                                            icon={
+                                                <HandHelping className="size-6" />
                                             }
-                                        </div>
-                                    </div>
-                                    <span className="text-sm">
-                                        {dateFormatter.format(
-                                            new Date(u.planned_start_date),
-                                        )}
-                                    </span>
-                                    <span className="text-sm">
-                                        {dateFormatter.format(
-                                            new Date(u.planned_return_date),
-                                        )}
-                                    </span>
-                                    <span className="truncate text-sm text-muted-foreground">
-                                        {u.purpose}
-                                    </span>
-                                    <div>
-                                        <Badge
-                                            variant={getStatusBadgeVariant(
-                                                u.status,
-                                            )}
-                                            className="capitalize"
-                                        >
-                                            {statusLabels[u.status] ?? u.status}
-                                        </Badge>
-                                    </div>
-                                    <div className="flex justify-end gap-1">
-                                        <Button
-                                            asChild
-                                            variant="ghost"
-                                            size="icon"
-                                            title={__('View Detail')}
-                                        >
-                                            <Link href={show.url(u.id)}>
-                                                <Eye />
-                                            </Link>
-                                        </Button>
-
-                                        {isAdmin &&
-                                            u.status === 'requested' && (
-                                                <>
+                                            title={
+                                                isFiltered
+                                                    ? __(
+                                                          'No loans match the filters',
+                                                      )
+                                                    : __(
+                                                          'No equipment loans yet',
+                                                      )
+                                            }
+                                            description={
+                                                isFiltered
+                                                    ? undefined
+                                                    : __(
+                                                          'Loan requests appear here once they are submitted.',
+                                                      )
+                                            }
+                                            action={
+                                                canBorrow &&
+                                                !isFiltered && (
                                                     <Button
-                                                        variant="ghost"
-                                                        size="icon"
-                                                        title={__('Approve')}
+                                                        variant="outline"
                                                         onClick={() =>
-                                                            handleApprove(u.id)
+                                                            openForm(null)
                                                         }
-                                                        className="text-green-600 hover:bg-green-100 hover:text-green-700 dark:hover:bg-green-900/50"
+                                                        className="cursor-pointer gap-2"
                                                     >
-                                                        <CheckCircle2 />
+                                                        <Plus className="size-4" />
+                                                        {__('Request Loan')}
                                                     </Button>
-                                                    <Button
-                                                        variant="ghost"
-                                                        size="icon"
-                                                        title={__('Reject')}
-                                                        onClick={() =>
-                                                            setRejectingUsage(u)
-                                                        }
-                                                        className="text-red-600 hover:bg-red-100 hover:text-red-700 dark:hover:bg-red-900/50"
+                                                )
+                                            }
+                                        />
+                                    </td>
+                                </tr>
+                            ) : (
+                                usages.data.map((loan) => (
+                                    <tr
+                                        key={loan.id}
+                                        onClick={() =>
+                                            router.visit(
+                                                equipmentUsageShow.url(loan.id),
+                                            )
+                                        }
+                                        className={tableRowClass}
+                                    >
+                                        <td className="px-6 py-4">
+                                            <p className="font-medium text-foreground">
+                                                {equipmentTitle(loan.equipment)}
+                                            </p>
+                                            <p className="font-mono text-xs text-muted-foreground">
+                                                {
+                                                    loan.equipment
+                                                        ?.equipment_number
+                                                }
+                                            </p>
+                                        </td>
+                                        {canSeeAll && (
+                                            <td className="px-6 py-4 text-foreground">
+                                                {loan.borrower?.name ?? '—'}
+                                            </td>
+                                        )}
+                                        <td className="px-6 py-4 whitespace-nowrap">
+                                            <p className="text-foreground tabular-nums">
+                                                {formatPlannedDateTime(
+                                                    loan.planned_start_date,
+                                                )}
+                                            </p>
+                                            <p className="text-xs text-muted-foreground tabular-nums">
+                                                {__('until :date', {
+                                                    date: formatPlannedDateTime(
+                                                        loan.planned_return_date,
+                                                    ),
+                                                })}
+                                            </p>
+                                        </td>
+                                        <td className="max-w-72 px-6 py-4">
+                                            <p className="line-clamp-2 text-muted-foreground">
+                                                {loan.purpose || '—'}
+                                            </p>
+                                        </td>
+                                        <td className="px-6 py-4">
+                                            <LoanStatusBadge
+                                                status={loan.status}
+                                                overdue={loan.is_overdue}
+                                            />
+                                        </td>
+                                        <td
+                                            className="px-6 py-4"
+                                            onClick={(e) => e.stopPropagation()}
+                                        >
+                                            <div className="flex items-center justify-end gap-1">
+                                                <DropdownMenu>
+                                                    <DropdownMenuTrigger
+                                                        asChild
                                                     >
-                                                        <XCircle />
-                                                    </Button>
-                                                </>
-                                            )}
-
-                                        {(u.status === 'approved' ||
-                                            u.status === 'borrowed') &&
-                                            (u.borrower_id === auth.user.id ||
-                                                isAdmin) && (
-                                                <Button
-                                                    variant="ghost"
-                                                    size="icon"
-                                                    title={__(
-                                                        'Return Equipment',
-                                                    )}
-                                                    onClick={() =>
-                                                        handleReturn(u.id)
-                                                    }
-                                                    className="text-blue-600 hover:bg-blue-100 hover:text-blue-700 dark:hover:bg-blue-900/50"
-                                                >
-                                                    <Undo2 />
-                                                </Button>
-                                            )}
-
-                                        {u.status === 'requested' &&
-                                            (u.borrower_id === auth.user.id ||
-                                                isAdmin) && (
-                                                <Button
-                                                    type="button"
-                                                    variant="ghost"
-                                                    size="icon"
-                                                    title={__('Cancel Request')}
-                                                    onClick={() =>
-                                                        setDeletingUsage(u)
-                                                    }
-                                                >
-                                                    <Trash2 />
-                                                </Button>
-                                            )}
-                                    </div>
-                                </div>
-                            ))}
-                        </div>
-                    )}
-                </div>
+                                                        <Button
+                                                            variant="ghost"
+                                                            size="icon"
+                                                            aria-label={__(
+                                                                'Actions',
+                                                            )}
+                                                            className="size-8 cursor-pointer text-muted-foreground"
+                                                        >
+                                                            <MoreHorizontal className="size-4" />
+                                                        </Button>
+                                                    </DropdownMenuTrigger>
+                                                    <DropdownMenuContent
+                                                        align="end"
+                                                        className="w-48"
+                                                    >
+                                                        <DropdownMenuItem
+                                                            onSelect={() =>
+                                                                router.visit(
+                                                                    equipmentUsageShow.url(
+                                                                        loan.id,
+                                                                    ),
+                                                                )
+                                                            }
+                                                            className="cursor-pointer"
+                                                        >
+                                                            <Eye className="size-4" />
+                                                            {__('View')}
+                                                        </DropdownMenuItem>
+                                                        {loan.can.edit && (
+                                                            <DropdownMenuItem
+                                                                onSelect={() =>
+                                                                    openForm(
+                                                                        loan,
+                                                                    )
+                                                                }
+                                                                className="cursor-pointer"
+                                                            >
+                                                                <Pencil className="size-4" />
+                                                                {__('Edit')}
+                                                            </DropdownMenuItem>
+                                                        )}
+                                                        {loan.can.decide && (
+                                                            <>
+                                                                <DropdownMenuSeparator />
+                                                                <DropdownMenuItem
+                                                                    onSelect={() =>
+                                                                        openDecision(
+                                                                            loan,
+                                                                            'approve',
+                                                                        )
+                                                                    }
+                                                                    className="cursor-pointer"
+                                                                >
+                                                                    <CircleCheck className="size-4" />
+                                                                    {__(
+                                                                        'Approve',
+                                                                    )}
+                                                                </DropdownMenuItem>
+                                                                <DropdownMenuItem
+                                                                    onSelect={() =>
+                                                                        openDecision(
+                                                                            loan,
+                                                                            'reject',
+                                                                        )
+                                                                    }
+                                                                    className="cursor-pointer"
+                                                                >
+                                                                    <CircleX className="size-4" />
+                                                                    {__(
+                                                                        'Reject',
+                                                                    )}
+                                                                </DropdownMenuItem>
+                                                            </>
+                                                        )}
+                                                        {loan.can.return && (
+                                                            <>
+                                                                <DropdownMenuSeparator />
+                                                                <DropdownMenuItem
+                                                                    onSelect={() =>
+                                                                        setReturning(
+                                                                            loan,
+                                                                        )
+                                                                    }
+                                                                    className="cursor-pointer"
+                                                                >
+                                                                    <Undo2 className="size-4" />
+                                                                    {__(
+                                                                        'Record Return',
+                                                                    )}
+                                                                </DropdownMenuItem>
+                                                            </>
+                                                        )}
+                                                        {loan.can.delete && (
+                                                            <>
+                                                                <DropdownMenuSeparator />
+                                                                <DropdownMenuItem
+                                                                    onSelect={() =>
+                                                                        setDeleting(
+                                                                            loan,
+                                                                        )
+                                                                    }
+                                                                    className="cursor-pointer text-destructive focus:text-destructive"
+                                                                >
+                                                                    <Trash2 className="size-4" />
+                                                                    {__(
+                                                                        'Delete',
+                                                                    )}
+                                                                </DropdownMenuItem>
+                                                            </>
+                                                        )}
+                                                    </DropdownMenuContent>
+                                                </DropdownMenu>
+                                            </div>
+                                        </td>
+                                    </tr>
+                                ))
+                            )}
+                        </tbody>
+                    </table>
+                </TableCard>
             </div>
 
-            {/* Delete Dialog */}
-            <Dialog
-                open={deletingUsage !== null}
-                onOpenChange={(open) => !open && setDeletingUsage(null)}
-            >
-                <DialogContent>
-                    <DialogHeader>
-                        <DialogTitle>{__('Cancel Loan Request')}</DialogTitle>
-                        <DialogDescription>
-                            {__(
-                                'Are you sure you want to cancel this equipment loan request? This action cannot be undone.',
-                            )}
-                        </DialogDescription>
-                    </DialogHeader>
-                    <DialogFooter>
-                        <Button
-                            type="button"
-                            variant="outline"
-                            onClick={() => setDeletingUsage(null)}
-                        >
-                            {__('Keep Request')}
-                        </Button>
-                        <Button
-                            type="button"
-                            variant="destructive"
-                            onClick={handleDelete}
-                        >
-                            {__('Cancel Request')}
-                        </Button>
-                    </DialogFooter>
-                </DialogContent>
-            </Dialog>
+            <LoanFormModal
+                key={formKey}
+                open={formOpen}
+                onOpenChange={setFormOpen}
+                loan={editing}
+                equipment={
+                    editing?.equipment &&
+                    !equipment.some(
+                        (option) => option.id === editing.equipment_id,
+                    )
+                        ? [
+                              {
+                                  id: editing.equipment.id,
+                                  equipment_number:
+                                      editing.equipment.equipment_number,
+                                  serial_number:
+                                      editing.equipment.serial_number,
+                                  model: equipmentTitle(editing.equipment),
+                              },
+                              ...equipment,
+                          ]
+                        : equipment
+                }
+                initialEquipmentId={fromLink.equipmentId}
+            />
 
-            {/* Reject Dialog */}
-            <Dialog
-                open={rejectingUsage !== null}
-                onOpenChange={(open) => !open && setRejectingUsage(null)}
-            >
-                <DialogContent>
-                    <DialogHeader>
-                        <DialogTitle>{__('Reject Loan Request')}</DialogTitle>
-                        <DialogDescription>
-                            {__(
-                                'Please provide a reason for rejecting this request.',
-                            )}
-                        </DialogDescription>
-                    </DialogHeader>
-                    <div className="grid gap-4 py-4">
-                        <div className="grid gap-2">
-                            <Label htmlFor="rejection-reason">
-                                {__('Rejection Reason')}
-                            </Label>
-                            <Input
-                                id="rejection-reason"
-                                value={rejectionNotes}
-                                onChange={(e) =>
-                                    setRejectionNotes(e.target.value)
-                                }
-                                placeholder={__(
-                                    'e.g., Equipment already booked for that period...',
-                                )}
-                            />
-                        </div>
-                    </div>
-                    <DialogFooter>
-                        <Button
-                            type="button"
-                            variant="outline"
-                            onClick={() => setRejectingUsage(null)}
-                        >
-                            {__('Cancel')}
-                        </Button>
-                        <Button
-                            type="button"
-                            variant="destructive"
-                            onClick={handleReject}
-                            disabled={!rejectionNotes}
-                        >
-                            {__('Reject Request')}
-                        </Button>
-                    </DialogFooter>
-                </DialogContent>
-            </Dialog>
+            <ApprovalDecisionDialog
+                key={decisionKey}
+                decision={deciding?.decision ?? null}
+                onOpenChange={(open) => !open && setDeciding(null)}
+                url={
+                    deciding
+                        ? EquipmentUsageApprovalController[
+                              deciding.decision
+                          ].url(deciding.loan.id)
+                        : ''
+                }
+                description={
+                    deciding?.decision === 'reject'
+                        ? __(
+                              'Reject the loan of :equipment to :name. Tell them why.',
+                              {
+                                  equipment: equipmentTitle(
+                                      deciding.loan.equipment,
+                                  ),
+                                  name: deciding.loan.borrower?.name ?? '',
+                              },
+                          )
+                        : __(
+                              'Approve the loan of :equipment to :name. The equipment is marked as in use.',
+                              {
+                                  equipment: equipmentTitle(
+                                      deciding?.loan.equipment,
+                                  ),
+                                  name: deciding?.loan.borrower?.name ?? '',
+                              },
+                          )
+                }
+            />
+
+            <ConfirmActionDialog
+                open={returning !== null}
+                title={__('Record Return')}
+                description={__(
+                    'Confirm that :equipment has been returned. It becomes available again.',
+                    { equipment: equipmentTitle(returning?.equipment) },
+                )}
+                confirmLabel={__('Record Return')}
+                icon={<Undo2 className="size-4" />}
+                processing={isReturning}
+                onCancel={() => setReturning(null)}
+                onConfirm={confirmReturn}
+            />
+
+            <ConfirmDeleteDialog
+                open={deleting !== null}
+                title={__('Delete Loan Request')}
+                description={__(
+                    'Delete the loan request for :equipment? This cannot be undone.',
+                    { equipment: equipmentTitle(deleting?.equipment) },
+                )}
+                processing={isDeleting}
+                onCancel={() => setDeleting(null)}
+                onConfirm={confirmDelete}
+            />
         </>
     );
 }
 
-EquipmentUsageIndex.layout = {
+EquipmentUsagesIndex.layout = {
     breadcrumbs: [
-        { title: __('Assets & Facilities'), href: '#' },
-        { title: __('Equipment Loans'), href: usageIndex.url() },
+        { title: __('Equipment Loans'), href: equipmentUsagesIndex() },
     ],
 };

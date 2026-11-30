@@ -12,6 +12,11 @@ class CommitteeDocument extends Model
     use HasFactory, HasUuids;
 
     /**
+     * @var list<string>
+     */
+    public const TYPES = ['proposal', 'tor', 'budget', 'report', 'photo', 'certificate', 'other'];
+
+    /**
      * The attributes that are mass assignable.
      *
      * @var array
@@ -34,7 +39,7 @@ class CommitteeDocument extends Model
     protected function casts(): array
     {
         return [
-            'uploaded_at' => 'timestamp',
+            'uploaded_at' => 'datetime',
             'uploaded_by_id' => 'string',
         ];
     }
@@ -46,6 +51,6 @@ class CommitteeDocument extends Model
 
     public function uploadedBy(): BelongsTo
     {
-        return $this->belongsTo(Employee::class);
+        return $this->belongsTo(Employee::class, 'uploaded_by');
     }
 }

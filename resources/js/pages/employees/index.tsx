@@ -1,7 +1,5 @@
-import { Head, Link, router, usePage } from '@inertiajs/react';
-import type { LucideIcon } from 'lucide-react';
+import { Head, router, usePage } from '@inertiajs/react';
 import {
-    ArrowRightLeft,
     BookOpen,
     Briefcase,
     Download,
@@ -9,25 +7,30 @@ import {
     MoreHorizontal,
     Pencil,
     Plus,
-    Search,
-    Settings2,
     Trash2,
     UserCheck,
     Users,
 } from 'lucide-react';
 import { useState } from 'react';
+import {
+    EmptyState,
+    PageHeader,
+    SearchInput,
+    Stat,
+    StatGroup,
+    TableCard,
+    tableHeadRowClass,
+    tableRowClass,
+} from '@/components/management-ui';
 import { Avatar, AvatarFallback } from '@/components/ui/avatar';
 import { Button } from '@/components/ui/button';
-import { Card } from '@/components/ui/card';
 import {
     DropdownMenu,
     DropdownMenuContent,
     DropdownMenuItem,
-    DropdownMenuLabel,
     DropdownMenuSeparator,
     DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
-import { Input } from '@/components/ui/input';
 import {
     Select,
     SelectContent,
@@ -40,19 +43,13 @@ import { __ } from '@/lib/i18n';
 import { EmployeeFormModal } from '@/pages/employees/components/employee-form-modal';
 import { EmployeeStatusBadge } from '@/pages/employees/components/employee-status-badge';
 import { can, formatDate } from '@/pages/employees/components/employee-utils';
+import { HrConfigurationMenu } from '@/pages/employees/components/hr-configuration-menu';
 import { ConfirmDeleteDialog } from '@/pages/employees/components/record-ui';
-import { index as accountsIndex } from '@/routes/accounts';
-import { index as employeeRanksIndex } from '@/routes/employee-ranks';
-import { index as employeeTransfersIndex } from '@/routes/employee-transfers';
-import { index as employeeTypesIndex } from '@/routes/employee-types';
 import {
     exportMethod as employeesExport,
     index as employeesIndex,
     show as employeeShow,
 } from '@/routes/employees';
-import { index as employmentContractsIndex } from '@/routes/employment-contracts';
-import { index as employmentTypesIndex } from '@/routes/employment-types';
-import { index as sisterAccountsIndex } from '@/routes/sister-accounts';
 import type { Auth } from '@/types';
 import type { Employee } from '@/types/hr';
 
@@ -67,7 +64,6 @@ type PageProps = {
     positions?: any[];
     supervisors?: any[];
     organizations?: { id: string; name: string }[];
-    can?: { transfer: boolean };
 };
 
 type TypeFilter = 'all' | 'lecturer' | 'staff';
@@ -81,7 +77,6 @@ export default function EmployeesIndex({
     positions = [],
     supervisors = [],
     organizations = [],
-    can: abilities = { transfer: false },
 }: PageProps) {
     const { auth } = usePage<PageProps>().props;
     const getInitials = useInitials();
@@ -122,25 +117,6 @@ export default function EmployeesIndex({
     const hasActiveFilters =
         searchTerm !== '' || typeFilter !== 'all' || statusFilter !== 'all';
 
-    const stats: { label: string; value: number; icon: LucideIcon }[] = [
-        { label: __('Total Employees'), value: employees.length, icon: Users },
-        {
-            label: __('Lecturers'),
-            value: employees.filter((e) => !!e.lecturer).length,
-            icon: BookOpen,
-        },
-        {
-            label: __('Staff'),
-            value: employees.filter((e) => !!e.staff).length,
-            icon: Briefcase,
-        },
-        {
-            label: __('Active'),
-            value: employees.filter((e) => e.status === 1).length,
-            icon: UserCheck,
-        },
-    ];
-
     function resetFilters(): void {
         setSearch('');
         setTypeFilter('all');
@@ -164,323 +140,289 @@ export default function EmployeesIndex({
         <>
             <Head title={__('Employees')} />
 
-            <div className="mx-auto flex w-full max-w-7xl flex-1 flex-col gap-6 px-4 py-6">
-                {/* Header */}
-                <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
-                    <div className="space-y-1">
-                        <h1 className="text-2xl font-semibold tracking-tight">
-                            {__('Employees')}
-                        </h1>
-                        <p className="text-sm text-muted-foreground">
-                            {__(
-                                'Manage all university employees — Lecturers & Staff.',
-                            )}
-                        </p>
-                    </div>
-                    <div className="flex items-center gap-2">
-                        <DropdownMenu>
-                            <DropdownMenuTrigger asChild>
-                                <Button variant="outline">
-                                    <Settings2 className="size-4" />
-                                    {__('Settings')}
-                                </Button>
-                            </DropdownMenuTrigger>
-                            <DropdownMenuContent align="end" className="w-56">
-                                <DropdownMenuLabel className="text-xs font-normal text-muted-foreground">
-                                    {__('HR Configuration')}
-                                </DropdownMenuLabel>
-                                <DropdownMenuSeparator />
-                                {[
-                                    {
-                                        label: __('Employee Types'),
-                                        href: employeeTypesIndex(),
-                                    },
-                                    {
-                                        label: __('Employment Contracts'),
-                                        href: employmentContractsIndex(),
-                                    },
-                                    {
-                                        label: __('Employment Types'),
-                                        href: employmentTypesIndex(),
-                                    },
-                                    {
-                                        label: __('Employee Ranks'),
-                                        href: employeeRanksIndex(),
-                                    },
-                                    ...(can(auth, 'hr.admin')
-                                        ? [
-                                              {
-                                                  label: __('Accounts'),
-                                                  href: accountsIndex(),
-                                              },
-                                              {
-                                                  label: __('SISTER Accounts'),
-                                                  href: sisterAccountsIndex(),
-                                              },
-                                          ]
-                                        : []),
-                                ].map((item) => (
-                                    <DropdownMenuItem key={item.label} asChild>
-                                        <Link
-                                            href={item.href}
-                                            className="w-full cursor-pointer"
-                                        >
-                                            {item.label}
-                                        </Link>
-                                    </DropdownMenuItem>
-                                ))}
-                            </DropdownMenuContent>
-                        </DropdownMenu>
-
-                        <Button variant="outline" asChild>
-                            <a
-                                href={
-                                    employeesExport({
-                                        query: {
-                                            search: search.trim() || undefined,
-                                            type:
-                                                typeFilter === 'all'
-                                                    ? undefined
-                                                    : typeFilter,
-                                            status:
-                                                statusFilter === 'all'
-                                                    ? undefined
-                                                    : statusFilter,
-                                        },
-                                    }).url
-                                }
+            <div className="container mx-auto max-w-7xl space-y-6 px-4 py-8">
+                <PageHeader
+                    title={__('Employees')}
+                    description={__(
+                        'Manage all university employees — Lecturers & Staff.',
+                    )}
+                    actions={
+                        <>
+                            <HrConfigurationMenu current="employees" />
+                            <Button
+                                variant="outline"
+                                asChild
+                                className="cursor-pointer gap-2"
                             >
-                                <Download className="size-4" />
-                                {__('Download Excel')}
-                            </a>
-                        </Button>
-
-                        {abilities.transfer && (
-                            <Button variant="outline" asChild>
-                                <Link href={employeeTransfersIndex()}>
-                                    <ArrowRightLeft className="size-4" />
-                                    {__('Transfers')}
-                                </Link>
+                                <a
+                                    href={
+                                        employeesExport({
+                                            query: {
+                                                search:
+                                                    search.trim() || undefined,
+                                                type:
+                                                    typeFilter === 'all'
+                                                        ? undefined
+                                                        : typeFilter,
+                                                status:
+                                                    statusFilter === 'all'
+                                                        ? undefined
+                                                        : statusFilter,
+                                            },
+                                        }).url
+                                    }
+                                >
+                                    <Download className="size-4" />
+                                    {__('Download Excel')}
+                                </a>
                             </Button>
-                        )}
+                            {canManage && (
+                                <Button
+                                    onClick={() => setIsCreateOpen(true)}
+                                    className="cursor-pointer gap-2"
+                                >
+                                    <Plus className="size-4" />
+                                    {__('Add Employee')}
+                                </Button>
+                            )}
+                        </>
+                    }
+                />
 
-                        {canManage && (
-                            <Button onClick={() => setIsCreateOpen(true)}>
-                                <Plus className="size-4" />
-                                {__('Add Employee')}
-                            </Button>
-                        )}
-                    </div>
-                </div>
+                <StatGroup columns={4}>
+                    <Stat
+                        label={__('Total Employees')}
+                        icon={<Users className="size-5" />}
+                        value={employees.length}
+                    />
+                    <Stat
+                        label={__('Lecturers')}
+                        icon={<BookOpen className="size-5" />}
+                        value={employees.filter((e) => !!e.lecturer).length}
+                    />
+                    <Stat
+                        label={__('Staff')}
+                        icon={<Briefcase className="size-5" />}
+                        value={employees.filter((e) => !!e.staff).length}
+                    />
+                    <Stat
+                        label={__('Active')}
+                        icon={<UserCheck className="size-5" />}
+                        value={employees.filter((e) => e.status === 1).length}
+                    />
+                </StatGroup>
 
-                {/* Summary */}
-                <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-                    {stats.map((stat) => (
-                        <Card
-                            key={stat.label}
-                            className="flex-row items-center justify-between gap-4 px-5 py-4"
-                        >
-                            <div className="space-y-1">
-                                <p className="text-sm text-muted-foreground">
-                                    {stat.label}
-                                </p>
-                                <p className="text-2xl font-semibold tabular-nums">
-                                    {stat.value}
-                                </p>
-                            </div>
-                            <stat.icon className="size-5 text-muted-foreground" />
-                        </Card>
-                    ))}
-                </div>
-
-                {/* Table */}
-                <Card className="gap-0 overflow-hidden py-0">
-                    <div className="flex flex-col gap-3 border-b p-4 md:flex-row md:items-center md:justify-between">
-                        <div className="relative w-full md:max-w-sm">
-                            <Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" />
-                            <Input
-                                type="search"
-                                placeholder={__('Search employees...')}
-                                className="pl-9"
+                <TableCard
+                    toolbar={
+                        <>
+                            <SearchInput
                                 value={search}
-                                onChange={(e) => setSearch(e.target.value)}
-                                aria-label={__('Search employees...')}
+                                onChange={setSearch}
+                                placeholder={__('Search employees...')}
                             />
-                        </div>
-                        <div className="flex flex-wrap items-center gap-2">
-                            <Select
-                                value={typeFilter}
-                                onValueChange={(value) =>
-                                    setTypeFilter(value as TypeFilter)
-                                }
-                            >
-                                <SelectTrigger
-                                    className="w-36"
-                                    aria-label={__('Type')}
+                            <div className="flex flex-wrap items-center gap-2">
+                                <Select
+                                    value={typeFilter}
+                                    onValueChange={(value) =>
+                                        setTypeFilter(value as TypeFilter)
+                                    }
                                 >
-                                    <SelectValue />
-                                </SelectTrigger>
-                                <SelectContent>
-                                    <SelectItem value="all">
-                                        {__('All Types')}
-                                    </SelectItem>
-                                    <SelectItem value="lecturer">
-                                        {__('Lecturer')}
-                                    </SelectItem>
-                                    <SelectItem value="staff">
-                                        {__('Staff')}
-                                    </SelectItem>
-                                </SelectContent>
-                            </Select>
-                            <Select
-                                value={statusFilter}
-                                onValueChange={(value) =>
-                                    setStatusFilter(value as StatusFilter)
-                                }
-                            >
-                                <SelectTrigger
-                                    className="w-36"
-                                    aria-label={__('Status')}
+                                    <SelectTrigger
+                                        className="w-36"
+                                        aria-label={__('Type')}
+                                    >
+                                        <SelectValue />
+                                    </SelectTrigger>
+                                    <SelectContent>
+                                        <SelectItem value="all">
+                                            {__('All Types')}
+                                        </SelectItem>
+                                        <SelectItem value="lecturer">
+                                            {__('Lecturer')}
+                                        </SelectItem>
+                                        <SelectItem value="staff">
+                                            {__('Staff')}
+                                        </SelectItem>
+                                    </SelectContent>
+                                </Select>
+                                <Select
+                                    value={statusFilter}
+                                    onValueChange={(value) =>
+                                        setStatusFilter(value as StatusFilter)
+                                    }
                                 >
-                                    <SelectValue />
-                                </SelectTrigger>
-                                <SelectContent>
-                                    <SelectItem value="all">
-                                        {__('All Statuses')}
-                                    </SelectItem>
-                                    <SelectItem value="active">
-                                        {__('Active')}
-                                    </SelectItem>
-                                    <SelectItem value="inactive">
-                                        {__('Inactive')}
-                                    </SelectItem>
-                                </SelectContent>
-                            </Select>
-                            {hasActiveFilters && (
-                                <Button variant="ghost" onClick={resetFilters}>
-                                    {__('Reset')}
-                                </Button>
-                            )}
-                        </div>
-                    </div>
-
-                    <div className="overflow-x-auto">
-                        <table className="w-full min-w-[860px] text-left text-sm">
-                            <thead className="border-b bg-muted/40 text-xs text-muted-foreground">
+                                    <SelectTrigger
+                                        className="w-36"
+                                        aria-label={__('Status')}
+                                    >
+                                        <SelectValue />
+                                    </SelectTrigger>
+                                    <SelectContent>
+                                        <SelectItem value="all">
+                                            {__('All Statuses')}
+                                        </SelectItem>
+                                        <SelectItem value="active">
+                                            {__('Active')}
+                                        </SelectItem>
+                                        <SelectItem value="inactive">
+                                            {__('Inactive')}
+                                        </SelectItem>
+                                    </SelectContent>
+                                </Select>
+                                {hasActiveFilters && (
+                                    <Button
+                                        variant="ghost"
+                                        onClick={resetFilters}
+                                        className="cursor-pointer"
+                                    >
+                                        {__('Reset')}
+                                    </Button>
+                                )}
+                            </div>
+                        </>
+                    }
+                    footer={
+                        filteredEmployees.length > 0 &&
+                        __('Showing :count of :total employees', {
+                            count: filteredEmployees.length,
+                            total: employees.length,
+                        })
+                    }
+                >
+                    <table className="w-full min-w-[860px] border-collapse text-left">
+                        <thead>
+                            <tr className={tableHeadRowClass}>
+                                <th className="px-6 py-3">{__('Employee')}</th>
+                                <th className="px-6 py-3">
+                                    {__('Employee Number')}
+                                </th>
+                                <th className="px-6 py-3">
+                                    {__('Type / Category')}
+                                </th>
+                                <th className="px-6 py-3">{__('Join Date')}</th>
+                                <th className="px-6 py-3">{__('Status')}</th>
+                                <th className="w-16 px-6 py-3">
+                                    <span className="sr-only">
+                                        {__('Actions')}
+                                    </span>
+                                </th>
+                            </tr>
+                        </thead>
+                        <tbody className="divide-y text-sm">
+                            {filteredEmployees.length === 0 ? (
                                 <tr>
-                                    <th className="px-4 py-3 font-medium">
-                                        {__('Employee')}
-                                    </th>
-                                    <th className="px-4 py-3 font-medium">
-                                        {__('Employee Number')}
-                                    </th>
-                                    <th className="px-4 py-3 font-medium">
-                                        {__('Type / Category')}
-                                    </th>
-                                    <th className="px-4 py-3 font-medium">
-                                        {__('Join Date')}
-                                    </th>
-                                    <th className="px-4 py-3 font-medium">
-                                        {__('Status')}
-                                    </th>
-                                    <th className="w-12 px-4 py-3">
-                                        <span className="sr-only">
-                                            {__('Actions')}
-                                        </span>
-                                    </th>
-                                </tr>
-                            </thead>
-                            <tbody className="divide-y">
-                                {filteredEmployees.length === 0 ? (
-                                    <tr>
-                                        <td colSpan={6} className="px-4 py-16">
-                                            <div className="flex flex-col items-center gap-2 text-center">
-                                                <Users className="size-6 text-muted-foreground/60" />
-                                                <p className="text-sm text-muted-foreground">
-                                                    {__(
-                                                        'No employees found matching the filters.',
-                                                    )}
-                                                </p>
-                                                {hasActiveFilters && (
+                                    <td colSpan={6}>
+                                        {employees.length === 0 ? (
+                                            <EmptyState
+                                                icon={
+                                                    <Users className="size-6" />
+                                                }
+                                                title={__('No employees yet')}
+                                                action={
+                                                    canManage && (
+                                                        <Button
+                                                            variant="outline"
+                                                            onClick={() =>
+                                                                setIsCreateOpen(
+                                                                    true,
+                                                                )
+                                                            }
+                                                            className="cursor-pointer gap-2"
+                                                        >
+                                                            <Plus className="size-4" />
+                                                            {__('Add Employee')}
+                                                        </Button>
+                                                    )
+                                                }
+                                            />
+                                        ) : (
+                                            <EmptyState
+                                                icon={
+                                                    <Users className="size-6" />
+                                                }
+                                                title={__(
+                                                    'No employees found matching the filters.',
+                                                )}
+                                                action={
                                                     <Button
-                                                        variant="link"
-                                                        size="sm"
+                                                        variant="outline"
                                                         onClick={resetFilters}
+                                                        className="cursor-pointer"
                                                     >
                                                         {__('Reset filters')}
                                                     </Button>
-                                                )}
+                                                }
+                                            />
+                                        )}
+                                    </td>
+                                </tr>
+                            ) : (
+                                filteredEmployees.map((employee) => (
+                                    <tr
+                                        key={employee.id}
+                                        onClick={() =>
+                                            router.visit(
+                                                employeeShow.url(employee.id),
+                                            )
+                                        }
+                                        className={tableRowClass}
+                                    >
+                                        <td className="px-6 py-4">
+                                            <div className="flex items-center gap-3">
+                                                <Avatar className="size-9">
+                                                    <AvatarFallback className="bg-primary/10 text-xs font-medium text-primary">
+                                                        {getInitials(
+                                                            employee.name,
+                                                        )}
+                                                    </AvatarFallback>
+                                                </Avatar>
+                                                <div className="min-w-0">
+                                                    <p className="truncate font-medium text-foreground">
+                                                        {employee.name}
+                                                    </p>
+                                                    <p className="truncate text-xs text-muted-foreground">
+                                                        {employee.email}
+                                                    </p>
+                                                </div>
                                             </div>
                                         </td>
-                                    </tr>
-                                ) : (
-                                    filteredEmployees.map((employee) => (
-                                        <tr
-                                            key={employee.id}
-                                            className="transition-colors hover:bg-muted/30"
-                                        >
-                                            <td className="px-4 py-3">
-                                                <Link
-                                                    href={employeeShow(
-                                                        employee.id,
-                                                    )}
-                                                    className="group flex items-center gap-3"
-                                                >
-                                                    <Avatar className="size-9">
-                                                        <AvatarFallback className="bg-muted text-xs font-medium text-muted-foreground">
-                                                            {getInitials(
-                                                                employee.name,
-                                                            )}
-                                                        </AvatarFallback>
-                                                    </Avatar>
-                                                    <div className="min-w-0">
-                                                        <p className="truncate font-medium text-foreground group-hover:underline">
-                                                            {employee.name}
-                                                        </p>
-                                                        <p className="truncate text-xs text-muted-foreground">
-                                                            {employee.email}
-                                                        </p>
-                                                    </div>
-                                                </Link>
-                                            </td>
-                                            <td className="px-4 py-3 font-mono text-xs text-muted-foreground">
-                                                {employee.emp_number}
-                                            </td>
-                                            <td className="px-4 py-3">
-                                                <p className="font-medium">
-                                                    {employee.lecturer
-                                                        ? __('Lecturer')
-                                                        : __('Staff')}
-                                                </p>
-                                                {employee.employment_type && (
-                                                    <p className="text-xs text-muted-foreground">
-                                                        {
-                                                            employee
-                                                                .employment_type
-                                                                .employee_type
-                                                                .name
-                                                        }
-                                                        {' · '}
-                                                        {
-                                                            employee
-                                                                .employment_type
-                                                                .employment_contract
-                                                                .name
-                                                        }
-                                                    </p>
-                                                )}
-                                            </td>
-                                            <td className="px-4 py-3 text-muted-foreground">
-                                                {formatDate(employee.join_date)}
-                                            </td>
-                                            <td className="px-4 py-3">
-                                                <EmployeeStatusBadge
-                                                    isActive={
-                                                        employee.status === 1
+                                        <td className="px-6 py-4 font-mono text-xs text-muted-foreground tabular-nums">
+                                            {employee.emp_number}
+                                        </td>
+                                        <td className="px-6 py-4">
+                                            <p className="font-medium text-foreground">
+                                                {employee.lecturer
+                                                    ? __('Lecturer')
+                                                    : __('Staff')}
+                                            </p>
+                                            {employee.employment_type && (
+                                                <p className="text-xs text-muted-foreground">
+                                                    {
+                                                        employee.employment_type
+                                                            .employee_type.name
                                                     }
-                                                />
-                                            </td>
-                                            <td className="px-4 py-3 text-right">
+                                                    {' · '}
+                                                    {
+                                                        employee.employment_type
+                                                            .employment_contract
+                                                            .name
+                                                    }
+                                                </p>
+                                            )}
+                                        </td>
+                                        <td className="px-6 py-4 whitespace-nowrap text-muted-foreground tabular-nums">
+                                            {formatDate(employee.join_date)}
+                                        </td>
+                                        <td className="px-6 py-4">
+                                            <EmployeeStatusBadge
+                                                isActive={employee.status === 1}
+                                            />
+                                        </td>
+                                        <td
+                                            className="px-6 py-4"
+                                            onClick={(e) => e.stopPropagation()}
+                                        >
+                                            <div className="flex items-center justify-end gap-1">
                                                 <DropdownMenu>
                                                     <DropdownMenuTrigger
                                                         asChild
@@ -488,53 +430,52 @@ export default function EmployeesIndex({
                                                         <Button
                                                             variant="ghost"
                                                             size="icon"
-                                                            className="size-8 text-muted-foreground"
                                                             aria-label={__(
                                                                 'Actions',
                                                             )}
+                                                            className="size-8 cursor-pointer text-muted-foreground"
                                                         >
                                                             <MoreHorizontal className="size-4" />
                                                         </Button>
                                                     </DropdownMenuTrigger>
                                                     <DropdownMenuContent
                                                         align="end"
-                                                        className="w-40"
+                                                        className="w-44"
                                                     >
                                                         <DropdownMenuItem
-                                                            asChild
+                                                            onSelect={() =>
+                                                                router.visit(
+                                                                    employeeShow.url(
+                                                                        employee.id,
+                                                                    ),
+                                                                )
+                                                            }
+                                                            className="cursor-pointer"
                                                         >
-                                                            <Link
-                                                                href={employeeShow(
-                                                                    employee.id,
-                                                                )}
-                                                                className="w-full cursor-pointer"
-                                                            >
-                                                                <Eye className="size-4" />
-                                                                {__('View')}
-                                                            </Link>
+                                                            <Eye className="size-4" />
+                                                            {__('View')}
                                                         </DropdownMenuItem>
                                                         {canManage && (
                                                             <>
                                                                 <DropdownMenuItem
-                                                                    className="cursor-pointer"
                                                                     onSelect={() =>
                                                                         setEditingEmployee(
                                                                             employee,
                                                                         )
                                                                     }
+                                                                    className="cursor-pointer"
                                                                 >
                                                                     <Pencil className="size-4" />
                                                                     {__('Edit')}
                                                                 </DropdownMenuItem>
                                                                 <DropdownMenuSeparator />
                                                                 <DropdownMenuItem
-                                                                    variant="destructive"
-                                                                    className="cursor-pointer"
                                                                     onSelect={() =>
                                                                         setDeletingEmployee(
                                                                             employee,
                                                                         )
                                                                     }
+                                                                    className="cursor-pointer text-destructive focus:text-destructive"
                                                                 >
                                                                     <Trash2 className="size-4" />
                                                                     {__(
@@ -545,21 +486,14 @@ export default function EmployeesIndex({
                                                         )}
                                                     </DropdownMenuContent>
                                                 </DropdownMenu>
-                                            </td>
-                                        </tr>
-                                    ))
-                                )}
-                            </tbody>
-                        </table>
-                    </div>
-
-                    <div className="border-t px-4 py-3 text-xs text-muted-foreground">
-                        {__('Showing :count of :total employees', {
-                            count: filteredEmployees.length,
-                            total: employees.length,
-                        })}
-                    </div>
-                </Card>
+                                            </div>
+                                        </td>
+                                    </tr>
+                                ))
+                            )}
+                        </tbody>
+                    </table>
+                </TableCard>
             </div>
 
             <EmployeeFormModal

@@ -118,3 +118,44 @@ test('authorized user can reject overtime request', function () {
         'notes' => 'Requires more details',
     ]);
 });
+
+test('index shows pending requests by default and can be switched to another status', function () {
+    $this->user->givePermissionTo('overtime.approval');
+
+    $pending = OvertimeRequest::factory()->create(['status' => 'pending']);
+    $approved = OvertimeRequest::factory()->create(['status' => 'approved']);
+
+    $this->actingAs($this->user)
+        ->get(route('overtime-approvals.index'))
+        ->assertInertia(fn ($page) => $page
+            ->component('overtime-approvals/index')
+            ->has('overtimeRequests.data', 1)
+            ->where('overtimeRequests.data.0.id', $pending->id)
+            ->where('filters.status', 'pending')
+            ->where('summary.pending', 1)
+            ->where('summary.approved', 1));
+
+    $this->actingAs($this->user)
+        ->get(route('overtime-approvals.index', ['status' => 'approved']))
+        ->assertInertia(fn ($page) => $page
+            ->has('overtimeRequests.data', 1)
+            ->where('overtimeRequests.data.0.id', $approved->id));
+
+    $this->actingAs($this->user)
+        ->get(route('overtime-approvals.index', ['status' => 'all']))
+        ->assertInertia(fn ($page) => $page->has('overtimeRequests.data', 2));
+});
+
+test('index can be searched by requester name', function () {
+    $this->user->givePermissionTo('overtime.approval');
+
+    $requester = Employee::factory()->create(['name' => 'Siti Rahmawati']);
+    $match = OvertimeRequest::factory()->create(['status' => 'pending', 'submitted_by' => $requester->id]);
+    OvertimeRequest::factory()->create(['status' => 'pending']);
+
+    $this->actingAs($this->user)
+        ->get(route('overtime-approvals.index', ['search' => 'Rahmawati']))
+        ->assertInertia(fn ($page) => $page
+            ->has('overtimeRequests.data', 1)
+            ->where('overtimeRequests.data.0.id', $match->id));
+});

@@ -42,16 +42,9 @@ final class EmployeeAttendanceControllerTest extends TestCase
         $response = $this->actingAs($this->admin)->get(route('employee-attendances.index'));
 
         $response->assertOk();
-        $response->assertInertia(fn ($page) => $page->component('employee-attendances/index'));
-    }
-
-    #[Test]
-    public function create_displays_view(): void
-    {
-        $response = $this->actingAs($this->admin)->get(route('employee-attendances.create'));
-
-        $response->assertOk();
-        $response->assertInertia(fn ($page) => $page->component('employee-attendances/create'));
+        $response->assertInertia(fn ($page) => $page
+            ->component('employee-attendances/index')
+            ->has('employees'));
     }
 
     #[Test]
@@ -71,11 +64,13 @@ final class EmployeeAttendanceControllerTest extends TestCase
         $date = fake()->date();
         $status = fake()->randomElement(['present', 'absent', 'leave', 'overtime', 'holiday']);
 
-        $response = $this->actingAs($this->admin)->post(route('employee-attendances.store'), [
-            'employee_id' => $employee->id,
-            'date' => $date,
-            'status' => $status,
-        ]);
+        $response = $this->actingAs($this->admin)
+            ->from(route('employee-attendances.index'))
+            ->post(route('employee-attendances.store'), [
+                'employee_id' => $employee->id,
+                'date' => $date,
+                'status' => $status,
+            ]);
 
         $response->assertSessionHasNoErrors();
 
@@ -96,18 +91,51 @@ final class EmployeeAttendanceControllerTest extends TestCase
         $response = $this->actingAs($this->admin)->get(route('employee-attendances.show', $employeeAttendance));
 
         $response->assertOk();
-        $response->assertInertia(fn ($page) => $page->component('employee-attendances/show'));
+        $response->assertInertia(fn ($page) => $page
+            ->component('employee-attendances/show')
+            ->has('employees'));
     }
 
     #[Test]
-    public function edit_displays_view(): void
+    public function store_accepts_the_times_sent_by_the_form(): void
     {
-        $employeeAttendance = EmployeeAttendance::factory()->create();
+        $employee = Employee::factory()->create();
 
-        $response = $this->actingAs($this->admin)->get(route('employee-attendances.edit', $employeeAttendance));
+        $this->actingAs($this->admin)
+            ->from(route('employee-attendances.index'))
+            ->post(route('employee-attendances.store'), [
+                'employee_id' => $employee->id,
+                'date' => '2026-11-25',
+                'status' => 'present',
+                'check_in' => '2026-11-25 07:45:00',
+                'check_out' => '2026-11-25 16:15:00',
+                'break_in' => null,
+                'break_out' => null,
+            ])
+            ->assertSessionHasNoErrors()
+            ->assertRedirect(route('employee-attendances.index'));
 
-        $response->assertOk();
-        $response->assertInertia(fn ($page) => $page->component('employee-attendances/edit'));
+        $attendance = EmployeeAttendance::firstWhere('employee_id', $employee->id);
+
+        $this->assertSame('2026-11-25 07:45:00', $attendance->check_in->format('Y-m-d H:i:s'));
+        $this->assertSame('2026-11-25 16:15:00', $attendance->check_out->format('Y-m-d H:i:s'));
+        $this->assertNull($attendance->break_in);
+    }
+
+    #[Test]
+    public function store_rejects_a_bare_time(): void
+    {
+        $employee = Employee::factory()->create();
+
+        $this->actingAs($this->admin)
+            ->from(route('employee-attendances.index'))
+            ->post(route('employee-attendances.store'), [
+                'employee_id' => $employee->id,
+                'date' => '2026-11-25',
+                'status' => 'present',
+                'check_in' => '07:45',
+            ])
+            ->assertSessionHasErrors('check_in');
     }
 
     #[Test]
@@ -128,15 +156,17 @@ final class EmployeeAttendanceControllerTest extends TestCase
         $date = fake()->date();
         $status = fake()->randomElement(['present', 'absent', 'leave', 'overtime', 'holiday']);
 
-        $response = $this->actingAs($this->admin)->put(route('employee-attendances.update', $employeeAttendance), [
-            'employee_id' => $employee->id,
-            'date' => $date,
-            'status' => $status,
-        ]);
+        $response = $this->actingAs($this->admin)
+            ->from(route('employee-attendances.show', $employeeAttendance))
+            ->put(route('employee-attendances.update', $employeeAttendance), [
+                'employee_id' => $employee->id,
+                'date' => $date,
+                'status' => $status,
+            ]);
 
         $employeeAttendance->refresh();
 
-        $response->assertRedirect(route('employee-attendances.index'));
+        $response->assertRedirect(route('employee-attendances.show', $employeeAttendance));
 
         $this->assertEquals($employee->id, $employeeAttendance->employee_id);
         $this->assertEquals($date, $employeeAttendance->date->toDateString());

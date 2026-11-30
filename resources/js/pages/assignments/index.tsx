@@ -1,391 +1,486 @@
-import { Head, Link, router, usePage } from '@inertiajs/react';
+import { Head, router, usePage } from '@inertiajs/react';
 import {
+    AlarmClock,
+    CircleCheck,
+    ClipboardList,
+    Eye,
+    Hourglass,
+    ListTodo,
+    MoreHorizontal,
     Pencil,
     Plus,
-    Search,
     Trash2,
-    Eye,
-    ClipboardList,
-    CheckCircle2,
-    Clock,
-    XCircle,
-    ArrowUpDown,
 } from 'lucide-react';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
+import AssignmentController from '@/actions/App/Http/Controllers/AssignmentController';
+import {
+    EmptyState,
+    PageHeader,
+    SearchInput,
+    Stat,
+    StatGroup,
+    TableCard,
+    tableHeadRowClass,
+    tableRowClass,
+} from '@/components/management-ui';
+import { Avatar, AvatarFallback } from '@/components/ui/avatar';
 import { Button } from '@/components/ui/button';
-import { Input } from '@/components/ui/input';
-import { __, intlLocale } from '@/lib/i18n';
-import { index, create, show, edit, destroy } from '@/routes/assignments';
+import {
+    DropdownMenu,
+    DropdownMenuContent,
+    DropdownMenuItem,
+    DropdownMenuSeparator,
+    DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu';
+import {
+    Select,
+    SelectContent,
+    SelectItem,
+    SelectTrigger,
+    SelectValue,
+} from '@/components/ui/select';
+import { useDebounce } from '@/hooks/use-debounce';
+import { useInitials } from '@/hooks/use-initials';
+import { __ } from '@/lib/i18n';
+import { cn } from '@/lib/utils';
+import { formatAttendanceDate } from '@/pages/employee-attendances/components/attendance-utils';
+import { can } from '@/pages/employees/components/employee-utils';
+import { ConfirmDeleteDialog } from '@/pages/employees/components/record-ui';
+import {
+    index as assignmentsIndex,
+    show as assignmentShow,
+} from '@/routes/assignments';
 import type { Auth } from '@/types';
-
-type Employee = {
-    id: string;
-    name: string;
-};
-
-type Assignment = {
-    id: number;
-    title: string;
-    description?: string;
-    assigned_by: string;
-    assigned_to: string;
-    parent_id?: number;
-    start_date?: string;
-    due_date?: string;
-    status:
-        | 'assigned'
-        | 'in_progress'
-        | 'completed'
-        | 'delegated'
-        | 'cancelled';
-    priority: 'low' | 'medium' | 'high';
-    assignedByEmployee?: Employee;
-    assignedToEmployee?: Employee;
-};
+import type { Assignment, AssignmentStatus } from '@/types/hr';
+import {
+    AssignmentPriorityLabel,
+    AssignmentStatusBadge,
+    assignmentStatusLabels,
+} from './components/assignment-badges';
+import type { EmployeeOption } from './components/assignment-form-modal';
+import { AssignmentFormModal } from './components/assignment-form-modal';
+import { isOverdue } from './components/assignment-utils';
 
 type PageProps = {
     auth: Auth;
     assignments: Assignment[];
-    filters: {
-        search: string;
-        status: string;
+    summary: {
+        assigned: number;
+        in_progress: number;
+        completed: number;
+        overdue: number;
     };
-};
-
-const statusConfig: Record<
-    string,
-    {
-        label: string;
-        color: string;
-        icon: React.ComponentType<{ className?: string }>;
-    }
-> = {
-    assigned: {
-        label: __('Assigned'),
-        color: 'bg-blue-50 text-blue-700 border-blue-200 dark:bg-blue-950/40 dark:text-blue-400 dark:border-blue-800',
-        icon: ClipboardList,
-    },
-    in_progress: {
-        label: __('In Progress'),
-        color: 'bg-amber-50 text-amber-700 border-amber-200 dark:bg-amber-950/40 dark:text-amber-400 dark:border-amber-800',
-        icon: Clock,
-    },
-    completed: {
-        label: __('Completed'),
-        color: 'bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-950/40 dark:text-emerald-400 dark:border-emerald-800',
-        icon: CheckCircle2,
-    },
-    delegated: {
-        label: __('Delegated'),
-        color: 'bg-indigo-50 text-indigo-700 border-indigo-200 dark:bg-indigo-950/40 dark:text-indigo-400 dark:border-indigo-800',
-        icon: ArrowUpDown,
-    },
-    cancelled: {
-        label: __('Cancelled'),
-        color: 'bg-rose-50 text-rose-700 border-rose-200 dark:bg-rose-950/40 dark:text-rose-400 dark:border-rose-800',
-        icon: XCircle,
-    },
-};
-
-const priorityLabels: Record<string, string> = {
-    low: __('Low'),
-    medium: __('Medium'),
-    high: __('High'),
-};
-
-const priorityConfig: Record<string, string> = {
-    low: 'bg-zinc-100 text-zinc-600 dark:bg-zinc-800 dark:text-zinc-400',
-    medium: 'bg-amber-100 text-amber-700 dark:bg-amber-950/40 dark:text-amber-400',
-    high: 'bg-rose-100 text-rose-700 dark:bg-rose-950/40 dark:text-rose-400',
+    employees: EmployeeOption[];
+    parentAssignments: { id: number; title: string }[];
+    filters: { search: string; status: string };
 };
 
 export default function AssignmentsIndex({
-    assignments = [],
+    assignments,
+    summary,
+    employees,
+    parentAssignments,
     filters,
 }: PageProps) {
     const { auth } = usePage<PageProps>().props;
+    const getInitials = useInitials();
+    const canManage = can(auth, 'assignment.manage');
+
     const [search, setSearch] = useState(filters.search || '');
-    const [statusFilter, setStatusFilter] = useState(filters.status || 'all');
+    const debouncedSearch = useDebounce(search, 400);
+    const currentSearch = filters.search || '';
+    const status = filters.status || 'all';
 
-    const hasRole = (name: string) => auth.roles.includes(name);
-    const hasPermission = (module: string) =>
-        hasRole('super-admin') ||
-        auth.permissions.some(
-            (p) => p === module || p.startsWith(`${module}.`),
-        );
+    const [formOpen, setFormOpen] = useState(false);
+    const [formKey, setFormKey] = useState(0);
+    const [editing, setEditing] = useState<Assignment | null>(null);
+    const [deleting, setDeleting] = useState<Assignment | null>(null);
+    const [isDeleting, setIsDeleting] = useState(false);
 
-    const canManage = hasPermission('assignment.manage');
+    function applyFilters(changes: Partial<PageProps['filters']>): void {
+        const next = { ...filters, search: currentSearch, ...changes };
 
-    const handleSearchChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-        const value = e.target.value;
-        setSearch(value);
         router.get(
-            index.url(),
+            assignmentsIndex(),
             {
-                search: value,
-                status: statusFilter !== 'all' ? statusFilter : '',
+                search: next.search || undefined,
+                status:
+                    next.status && next.status !== 'all'
+                        ? next.status
+                        : undefined,
             },
-            {
-                preserveState: true,
-                replace: true,
-            },
+            { preserveState: true, preserveScroll: true, replace: true },
         );
-    };
+    }
 
-    const handleStatusFilter = (status: string) => {
-        setStatusFilter(status);
-        router.get(
-            index.url(),
-            { search, status: status !== 'all' ? status : '' },
-            {
-                preserveState: true,
-                replace: true,
-            },
-        );
-    };
-
-    const handleDelete = (id: number) => {
-        if (confirm(__('Are you sure you want to delete this assignment?'))) {
-            router.delete(destroy.url(id));
+    useEffect(() => {
+        if (debouncedSearch !== currentSearch) {
+            applyFilters({ search: debouncedSearch });
         }
-    };
+        // applyFilters reads the current props; only the search drives this.
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [currentSearch, debouncedSearch]);
+
+    function openForm(assignment: Assignment | null): void {
+        setEditing(assignment);
+        setFormKey((key) => key + 1);
+        setFormOpen(true);
+    }
+
+    function confirmDelete(): void {
+        if (!deleting) {
+            return;
+        }
+
+        router.delete(AssignmentController.destroy.url(deleting.id), {
+            preserveScroll: true,
+            onStart: () => setIsDeleting(true),
+            onFinish: () => setIsDeleting(false),
+            onSuccess: () => setDeleting(null),
+        });
+    }
+
+    const isFiltered = currentSearch !== '' || status !== 'all';
 
     return (
-        <div className="container mx-auto space-y-6 px-4 py-8">
+        <>
             <Head title={__('Assignments')} />
 
-            <div className="flex flex-col gap-4 border-b pb-5 sm:flex-row sm:items-center sm:justify-between dark:border-zinc-800">
-                <div>
-                    <h1 className="bg-gradient-to-r from-indigo-600 to-violet-600 bg-clip-text text-3xl font-bold tracking-tight text-transparent dark:from-indigo-400 dark:to-violet-400">
-                        {__('Assignments')}
-                    </h1>
-                    <p className="mt-1 text-muted-foreground">
-                        {__(
-                            'Manage and track task assignments across the organization.',
-                        )}
-                    </p>
-                </div>
-                {canManage && (
-                    <Link href={create.url()}>
-                        <Button className="cursor-pointer gap-2 bg-gradient-to-r from-indigo-600 to-violet-600 font-medium text-white shadow-md hover:from-indigo-700 hover:to-violet-700">
-                            <Plus className="h-4 w-4" /> {__('New Assignment')}
-                        </Button>
-                    </Link>
-                )}
-            </div>
-
-            <div className="flex flex-col items-center justify-between gap-4 rounded-xl border bg-zinc-50 p-4 md:flex-row dark:border-zinc-800 dark:bg-zinc-900/50">
-                <div className="relative w-full md:max-w-xs">
-                    <Search className="absolute top-3 left-3 h-4 w-4 text-muted-foreground" />
-                    <Input
-                        value={search}
-                        onChange={handleSearchChange}
-                        placeholder={__('Search assignments...')}
-                        className="bg-white pl-9 dark:bg-zinc-900"
-                    />
-                </div>
-
-                <div className="flex items-center gap-2">
-                    <span className="text-sm font-medium text-zinc-500">
-                        {__('Status:')}
-                    </span>
-                    <div className="flex overflow-hidden rounded-lg border bg-zinc-50 dark:border-zinc-800 dark:bg-zinc-950">
-                        {[
-                            'all',
-                            'assigned',
-                            'in_progress',
-                            'completed',
-                            'delegated',
-                            'cancelled',
-                        ].map((status) => (
-                            <button
-                                key={status}
-                                onClick={() => handleStatusFilter(status)}
-                                className={`cursor-pointer px-3 py-2 text-xs font-semibold capitalize transition-all duration-200 ${
-                                    statusFilter === status
-                                        ? 'bg-indigo-600 text-white shadow-xs'
-                                        : 'text-zinc-600 hover:bg-zinc-100 dark:text-zinc-400 dark:hover:bg-zinc-900'
-                                }`}
+            <div className="container mx-auto max-w-7xl space-y-6 px-4 py-8">
+                <PageHeader
+                    title={__('Assignments')}
+                    description={__(
+                        'Tasks given to employees, with their schedule, priority and progress.',
+                    )}
+                    actions={
+                        canManage && (
+                            <Button
+                                onClick={() => openForm(null)}
+                                className="cursor-pointer gap-2"
                             >
-                                {status === 'all'
-                                    ? __('All')
-                                    : statusConfig[status].label}
-                            </button>
-                        ))}
-                    </div>
-                </div>
-            </div>
+                                <Plus className="size-4" />
+                                {__('New Assignment')}
+                            </Button>
+                        )
+                    }
+                />
 
-            <div className="overflow-hidden rounded-2xl border bg-white shadow-xs dark:border-zinc-800 dark:bg-zinc-900">
-                {assignments.length === 0 ? (
-                    <div className="flex flex-col items-center justify-center py-16">
-                        <ClipboardList className="mb-4 h-16 w-16 animate-pulse text-zinc-300 dark:text-zinc-700" />
-                        <h3 className="text-lg font-semibold text-zinc-900 dark:text-white">
-                            {__('No Assignments Found')}
-                        </h3>
-                        <p className="mt-1 max-w-md text-center text-sm text-zinc-500">
-                            {__(
-                                'No assignments match your current filters. Try adjusting your search or create a new assignment.',
-                            )}
-                        </p>
-                        {canManage && (
-                            <Link href={create.url()} className="mt-4">
-                                <Button
-                                    variant="outline"
-                                    className="cursor-pointer gap-2"
+                <StatGroup columns={4}>
+                    <Stat
+                        label={__('Assigned')}
+                        icon={<ListTodo className="size-5" />}
+                        value={summary.assigned}
+                        hint={__('Not started yet')}
+                    />
+                    <Stat
+                        label={__('In Progress')}
+                        icon={<Hourglass className="size-5" />}
+                        value={summary.in_progress}
+                    />
+                    <Stat
+                        label={__('Completed')}
+                        icon={<CircleCheck className="size-5" />}
+                        value={summary.completed}
+                    />
+                    <Stat
+                        label={__('Overdue')}
+                        icon={<AlarmClock className="size-5" />}
+                        value={summary.overdue}
+                        hint={__('Open and past the due date')}
+                    />
+                </StatGroup>
+
+                <TableCard
+                    toolbar={
+                        <>
+                            <SearchInput
+                                value={search}
+                                onChange={setSearch}
+                                placeholder={__('Search assignments...')}
+                            />
+                            <Select
+                                value={status}
+                                onValueChange={(value) =>
+                                    applyFilters({ status: value })
+                                }
+                            >
+                                <SelectTrigger
+                                    className="w-40 bg-background"
+                                    aria-label={__('Status')}
                                 >
-                                    <Plus className="h-4 w-4" />{' '}
-                                    {__('Create Assignment')}
-                                </Button>
-                            </Link>
-                        )}
-                    </div>
-                ) : (
-                    <div className="overflow-x-auto">
-                        <table className="w-full border-collapse text-left">
-                            <thead>
-                                <tr className="border-b bg-zinc-50 text-xs font-semibold tracking-wider text-muted-foreground uppercase dark:border-zinc-800 dark:bg-zinc-900">
-                                    <th className="px-6 py-4">
-                                        {__('Assignment')}
-                                    </th>
-                                    <th className="px-6 py-4">
-                                        {__('Assigned By')}
-                                    </th>
-                                    <th className="px-6 py-4">
-                                        {__('Assigned To')}
-                                    </th>
-                                    <th className="px-6 py-4">
-                                        {__('Due Date')}
-                                    </th>
-                                    <th className="px-6 py-4 text-center">
-                                        {__('Priority')}
-                                    </th>
-                                    <th className="px-6 py-4 text-center">
-                                        {__('Status')}
-                                    </th>
-                                    <th className="px-6 py-4 text-right">
+                                    <SelectValue />
+                                </SelectTrigger>
+                                <SelectContent>
+                                    <SelectItem value="all">
+                                        {__('All Statuses')}
+                                    </SelectItem>
+                                    {(
+                                        Object.keys(
+                                            assignmentStatusLabels,
+                                        ) as AssignmentStatus[]
+                                    ).map((option) => (
+                                        <SelectItem key={option} value={option}>
+                                            {__(assignmentStatusLabels[option])}
+                                        </SelectItem>
+                                    ))}
+                                </SelectContent>
+                            </Select>
+                        </>
+                    }
+                    footer={
+                        assignments.length > 0 &&
+                        __('Showing :count assignments', {
+                            count: assignments.length,
+                        })
+                    }
+                >
+                    <table className="w-full min-w-[900px] border-collapse text-left">
+                        <thead>
+                            <tr className={tableHeadRowClass}>
+                                <th className="px-6 py-3">
+                                    {__('Assignment')}
+                                </th>
+                                <th className="px-6 py-3">
+                                    {__('Assigned To')}
+                                </th>
+                                <th className="px-6 py-3">{__('Due Date')}</th>
+                                <th className="px-6 py-3">{__('Priority')}</th>
+                                <th className="px-6 py-3">{__('Status')}</th>
+                                <th className="w-16 px-6 py-3">
+                                    <span className="sr-only">
                                         {__('Actions')}
-                                    </th>
+                                    </span>
+                                </th>
+                            </tr>
+                        </thead>
+                        <tbody className="divide-y text-sm">
+                            {assignments.length === 0 ? (
+                                <tr>
+                                    <td colSpan={6}>
+                                        <EmptyState
+                                            icon={
+                                                <ClipboardList className="size-6" />
+                                            }
+                                            title={
+                                                isFiltered
+                                                    ? __(
+                                                          'No assignments match the filters',
+                                                      )
+                                                    : __('No assignments yet')
+                                            }
+                                            action={
+                                                canManage &&
+                                                !isFiltered && (
+                                                    <Button
+                                                        variant="outline"
+                                                        onClick={() =>
+                                                            openForm(null)
+                                                        }
+                                                        className="cursor-pointer gap-2"
+                                                    >
+                                                        <Plus className="size-4" />
+                                                        {__('New Assignment')}
+                                                    </Button>
+                                                )
+                                            }
+                                        />
+                                    </td>
                                 </tr>
-                            </thead>
-                            <tbody className="divide-y divide-zinc-200 text-sm dark:divide-zinc-800">
-                                {assignments.map((assignment) => {
-                                    const status =
-                                        statusConfig[assignment.status];
-                                    const StatusIcon = status?.icon;
+                            ) : (
+                                assignments.map((assignment) => {
+                                    const overdue = isOverdue(assignment);
 
                                     return (
                                         <tr
                                             key={assignment.id}
-                                            className="transition-colors hover:bg-zinc-50/50 dark:hover:bg-zinc-900/50"
+                                            onClick={() =>
+                                                router.visit(
+                                                    assignmentShow.url(
+                                                        assignment.id,
+                                                    ),
+                                                )
+                                            }
+                                            className={tableRowClass}
                                         >
-                                            <td className="max-w-xs px-6 py-4">
-                                                <div className="truncate font-semibold text-zinc-900 dark:text-zinc-50">
+                                            <td className="max-w-80 px-6 py-4">
+                                                <p className="truncate font-medium text-foreground">
                                                     {assignment.title}
+                                                </p>
+                                                <p className="truncate text-xs text-muted-foreground">
+                                                    {assignment.parent
+                                                        ? __('Part of :title', {
+                                                              title: assignment
+                                                                  .parent.title,
+                                                          })
+                                                        : __('By :name', {
+                                                              name:
+                                                                  assignment
+                                                                      .assigned_by_employee
+                                                                      ?.name ??
+                                                                  '—',
+                                                          })}
+                                                </p>
+                                            </td>
+                                            <td className="px-6 py-4">
+                                                <div className="flex items-center gap-3">
+                                                    <Avatar className="size-8">
+                                                        <AvatarFallback className="bg-primary/10 text-xs font-medium text-primary">
+                                                            {getInitials(
+                                                                assignment
+                                                                    .assigned_to_employee
+                                                                    ?.name ??
+                                                                    '',
+                                                            )}
+                                                        </AvatarFallback>
+                                                    </Avatar>
+                                                    <span className="truncate text-foreground">
+                                                        {assignment
+                                                            .assigned_to_employee
+                                                            ?.name ?? '—'}
+                                                    </span>
                                                 </div>
-                                                {assignment.description && (
-                                                    <div className="mt-0.5 truncate text-xs text-muted-foreground">
-                                                        {assignment.description}
-                                                    </div>
+                                            </td>
+                                            <td
+                                                className={cn(
+                                                    'px-6 py-4 whitespace-nowrap tabular-nums',
+                                                    overdue
+                                                        ? 'font-medium text-destructive'
+                                                        : 'text-muted-foreground',
                                                 )}
-                                            </td>
-                                            <td className="px-6 py-4 text-zinc-700 dark:text-zinc-300">
-                                                {assignment.assignedByEmployee
-                                                    ?.name ??
-                                                    assignment.assigned_by}
-                                            </td>
-                                            <td className="px-6 py-4 text-zinc-700 dark:text-zinc-300">
-                                                {assignment.assignedToEmployee
-                                                    ?.name ??
-                                                    assignment.assigned_to}
-                                            </td>
-                                            <td className="px-6 py-4 text-xs text-zinc-600 dark:text-zinc-400">
-                                                {assignment.due_date ? (
-                                                    new Date(
-                                                        assignment.due_date,
-                                                    ).toLocaleDateString(
-                                                        intlLocale(),
-                                                        { dateStyle: 'medium' },
-                                                    )
-                                                ) : (
-                                                    <span className="text-zinc-400">
-                                                        —
+                                            >
+                                                {assignment.due_date
+                                                    ? formatAttendanceDate(
+                                                          assignment.due_date,
+                                                      )
+                                                    : '—'}
+                                                {overdue && (
+                                                    <span className="block text-xs font-normal">
+                                                        {__('Overdue')}
                                                     </span>
                                                 )}
                                             </td>
-                                            <td className="px-6 py-4 text-center">
-                                                <span
-                                                    className={`inline-flex items-center rounded px-2 py-0.5 text-xs font-semibold capitalize ${priorityConfig[assignment.priority]}`}
-                                                >
-                                                    {priorityLabels[
+                                            <td className="px-6 py-4">
+                                                <AssignmentPriorityLabel
+                                                    priority={
                                                         assignment.priority
-                                                    ] ?? assignment.priority}
-                                                </span>
+                                                    }
+                                                />
                                             </td>
-                                            <td className="px-6 py-4 text-center">
-                                                <span
-                                                    className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-xs font-semibold ${status?.color}`}
-                                                >
-                                                    {StatusIcon && (
-                                                        <StatusIcon className="h-3 w-3" />
-                                                    )}
-                                                    {status?.label}
-                                                </span>
+                                            <td className="px-6 py-4">
+                                                <AssignmentStatusBadge
+                                                    status={assignment.status}
+                                                />
                                             </td>
-                                            <td className="px-6 py-4 text-right">
+                                            <td
+                                                className="px-6 py-4"
+                                                onClick={(e) =>
+                                                    e.stopPropagation()
+                                                }
+                                            >
                                                 <div className="flex items-center justify-end gap-1">
-                                                    <Link
-                                                        href={show.url(
-                                                            assignment.id,
-                                                        )}
-                                                    >
-                                                        <Button
-                                                            variant="ghost"
-                                                            size="icon"
-                                                            className="h-8 w-8 cursor-pointer text-zinc-600 hover:text-zinc-900 dark:text-zinc-400 dark:hover:text-zinc-100"
+                                                    <DropdownMenu>
+                                                        <DropdownMenuTrigger
+                                                            asChild
                                                         >
-                                                            <Eye className="h-4 w-4" />
-                                                        </Button>
-                                                    </Link>
-                                                    {canManage && (
-                                                        <>
-                                                            <Link
-                                                                href={edit.url(
-                                                                    assignment.id,
-                                                                )}
-                                                            >
-                                                                <Button
-                                                                    variant="ghost"
-                                                                    size="icon"
-                                                                    className="h-8 w-8 cursor-pointer text-indigo-600 hover:text-indigo-900 dark:text-indigo-400 dark:hover:text-indigo-300"
-                                                                >
-                                                                    <Pencil className="h-4 w-4" />
-                                                                </Button>
-                                                            </Link>
                                                             <Button
-                                                                onClick={() =>
-                                                                    handleDelete(
-                                                                        assignment.id,
-                                                                    )
-                                                                }
                                                                 variant="ghost"
                                                                 size="icon"
-                                                                className="h-8 w-8 cursor-pointer text-rose-600 hover:text-rose-900 dark:text-rose-400 dark:hover:text-rose-300"
+                                                                aria-label={__(
+                                                                    'Actions',
+                                                                )}
+                                                                className="size-8 cursor-pointer text-muted-foreground"
                                                             >
-                                                                <Trash2 className="h-4 w-4" />
+                                                                <MoreHorizontal className="size-4" />
                                                             </Button>
-                                                        </>
-                                                    )}
+                                                        </DropdownMenuTrigger>
+                                                        <DropdownMenuContent
+                                                            align="end"
+                                                            className="w-44"
+                                                        >
+                                                            <DropdownMenuItem
+                                                                onSelect={() =>
+                                                                    router.visit(
+                                                                        assignmentShow.url(
+                                                                            assignment.id,
+                                                                        ),
+                                                                    )
+                                                                }
+                                                                className="cursor-pointer"
+                                                            >
+                                                                <Eye className="size-4" />
+                                                                {__('View')}
+                                                            </DropdownMenuItem>
+                                                            {canManage && (
+                                                                <>
+                                                                    <DropdownMenuItem
+                                                                        onSelect={() =>
+                                                                            openForm(
+                                                                                assignment,
+                                                                            )
+                                                                        }
+                                                                        className="cursor-pointer"
+                                                                    >
+                                                                        <Pencil className="size-4" />
+                                                                        {__(
+                                                                            'Edit',
+                                                                        )}
+                                                                    </DropdownMenuItem>
+                                                                    <DropdownMenuSeparator />
+                                                                    <DropdownMenuItem
+                                                                        onSelect={() =>
+                                                                            setDeleting(
+                                                                                assignment,
+                                                                            )
+                                                                        }
+                                                                        className="cursor-pointer text-destructive focus:text-destructive"
+                                                                    >
+                                                                        <Trash2 className="size-4" />
+                                                                        {__(
+                                                                            'Delete',
+                                                                        )}
+                                                                    </DropdownMenuItem>
+                                                                </>
+                                                            )}
+                                                        </DropdownMenuContent>
+                                                    </DropdownMenu>
                                                 </div>
                                             </td>
                                         </tr>
                                     );
-                                })}
-                            </tbody>
-                        </table>
-                    </div>
-                )}
+                                })
+                            )}
+                        </tbody>
+                    </table>
+                </TableCard>
             </div>
-        </div>
+
+            <AssignmentFormModal
+                key={formKey}
+                open={formOpen}
+                onOpenChange={setFormOpen}
+                assignment={editing}
+                employees={employees}
+                parentAssignments={parentAssignments}
+            />
+
+            <ConfirmDeleteDialog
+                open={deleting !== null}
+                title={__('Delete Assignment')}
+                description={__(
+                    'Delete the assignment ":title"? Its sub-assignments and progress log are removed too. This cannot be undone.',
+                    { title: deleting?.title ?? '' },
+                )}
+                processing={isDeleting}
+                onCancel={() => setDeleting(null)}
+                onConfirm={confirmDelete}
+            />
+        </>
     );
 }
+
+AssignmentsIndex.layout = {
+    breadcrumbs: [
+        { title: __('HR'), href: '#' },
+        { title: __('Assignments'), href: assignmentsIndex() },
+    ],
+};

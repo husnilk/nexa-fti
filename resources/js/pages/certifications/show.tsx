@@ -1,238 +1,225 @@
-import { Head, Link } from '@inertiajs/react';
+import { Head, Link, router } from '@inertiajs/react';
 import {
     ArrowLeft,
     Award,
-    Calendar,
-    ClipboardCheck,
-    Download,
+    Building2,
+    CalendarDays,
+    FileText,
+    Hash,
     Pencil,
-    ShieldAlert,
-    ShieldCheck,
+    Trash2,
     User,
 } from 'lucide-react';
-import { Badge } from '@/components/ui/badge';
+import { useState } from 'react';
+import CertificationController from '@/actions/App/Http/Controllers/CertificationController';
+import { Metric, SectionCard } from '@/components/management-ui';
 import { Button } from '@/components/ui/button';
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
-import { Separator } from '@/components/ui/separator';
-import { __, intlLocale } from '@/lib/i18n';
-import {
-    index as certificationsIndex,
-    edit as certificationEdit,
-} from '@/routes/certifications';
-
-type EmployeeCertification = {
-    id: string;
-    employee_id: string;
-    name: string;
-    institution: string;
-    certification_number: string | null;
-    issue_date: string;
-    expiry_date: string | null;
-    certificate_file: string | null;
-    employee?: {
-        id: string;
-        name: string;
-    };
-};
+import { __ } from '@/lib/i18n';
+import { formatAttendanceDate } from '@/pages/employee-attendances/components/attendance-utils';
+import { ConfirmDeleteDialog } from '@/pages/employees/components/record-ui';
+import { index as certificationsIndex } from '@/routes/certifications';
+import { show as employeeShow } from '@/routes/employees';
+import type { Certification } from '@/types/hr';
+import type { EmployeeOption } from './components/certification-form-modal';
+import { CertificationFormModal } from './components/certification-form-modal';
+import { ValidityBadge, validityOf } from './components/certification-validity';
 
 type PageProps = {
-    certification: EmployeeCertification;
+    certification: Certification;
+    expiringDays: number;
+    employees: EmployeeOption[];
 };
 
-const formatDate = (dateString: string) => {
-    return new Date(dateString).toLocaleDateString(intlLocale(), {
-        year: 'numeric',
-        month: 'long',
-        day: 'numeric',
-    });
-};
+export default function CertificationShow({
+    certification,
+    expiringDays,
+    employees,
+}: PageProps) {
+    const [formOpen, setFormOpen] = useState(false);
+    const [formKey, setFormKey] = useState(0);
+    const [deleteOpen, setDeleteOpen] = useState(false);
+    const [isDeleting, setIsDeleting] = useState(false);
 
-export default function CertificationShow({ certification }: PageProps) {
-    const isExpired = certification.expiry_date
-        ? new Date(certification.expiry_date) < new Date()
-        : false;
+    const employee = certification.employee;
+
+    function destroyCertification(): void {
+        router.delete(CertificationController.destroy.url(certification.id), {
+            onStart: () => setIsDeleting(true),
+            onFinish: () => setIsDeleting(false),
+        });
+    }
 
     return (
-        <div className="container mx-auto space-y-6 px-4 py-8">
-            <Head
-                title={__('Certification: :name', { name: certification.name })}
-            />
+        <>
+            <Head title={certification.name} />
 
-            <div className="flex flex-col gap-4 border-b pb-5 sm:flex-row sm:items-center sm:justify-between dark:border-zinc-800">
-                <div className="flex items-center gap-4">
-                    <Link href={certificationsIndex()}>
-                        <Button
-                            variant="outline"
-                            size="icon"
-                            className="cursor-pointer"
-                        >
-                            <ArrowLeft className="h-4 w-4" />
-                        </Button>
-                    </Link>
-                    <div>
-                        <h1 className="flex items-center gap-2 text-3xl font-bold tracking-tight text-zinc-900 dark:text-zinc-50">
-                            {certification.name}
-                        </h1>
-                        <p className="mt-1 text-muted-foreground">
-                            {__('Issued by: :institution', {
-                                institution: certification.institution,
-                            })}
-                        </p>
-                    </div>
-                </div>
-                <Link href={certificationEdit.url(certification.id)}>
-                    <Button className="cursor-pointer gap-2 bg-primary font-medium text-primary-foreground shadow-md hover:bg-primary/90">
-                        <Pencil className="h-4 w-4" />{' '}
-                        {__('Edit Certification')}
-                    </Button>
+            <div className="mx-auto flex w-full max-w-6xl flex-1 flex-col gap-6 px-4 py-6">
+                <Link
+                    href={certificationsIndex()}
+                    className="inline-flex w-fit items-center gap-1.5 text-sm text-muted-foreground transition-colors hover:text-foreground"
+                >
+                    <ArrowLeft className="size-4" />
+                    {__('Back to Certifications')}
                 </Link>
-            </div>
 
-            <div className="grid gap-6 md:grid-cols-2">
-                {/* Certification Information */}
-                <Card className="border shadow-sm dark:border-zinc-800">
-                    <CardHeader>
-                        <CardTitle className="flex items-center gap-2 text-xl font-semibold">
-                            <Award className="size-5 text-primary" />
-                            {__('Certification Details')}
-                        </CardTitle>
-                    </CardHeader>
-                    <CardContent className="grid gap-4">
-                        <div className="flex items-center justify-between">
-                            <span className="text-sm font-medium text-muted-foreground">
-                                {__('Certification Name')}
-                            </span>
-                            <span className="font-semibold text-zinc-900 dark:text-zinc-100">
+                <div className="flex flex-col gap-5 sm:flex-row sm:items-center">
+                    <span className="flex size-16 shrink-0 items-center justify-center rounded-full bg-muted text-muted-foreground">
+                        <Award className="size-7" />
+                    </span>
+                    <div className="min-w-0 flex-1 space-y-2">
+                        <div className="flex flex-wrap items-center gap-2">
+                            <h1 className="text-2xl font-semibold tracking-tight">
                                 {certification.name}
-                            </span>
+                            </h1>
+                            <ValidityBadge
+                                validity={validityOf(
+                                    certification.expiry_date,
+                                    expiringDays,
+                                )}
+                            />
                         </div>
-                        <Separator className="dark:bg-zinc-800" />
-                        <div className="flex items-center justify-between">
-                            <span className="text-sm font-medium text-muted-foreground">
-                                {__('Issuing Institution')}
-                            </span>
-                            <span className="font-medium text-zinc-800 dark:text-zinc-200">
+                        <div className="flex flex-wrap items-center gap-x-5 gap-y-1 text-sm text-muted-foreground">
+                            <span className="inline-flex items-center gap-1.5">
+                                <Building2 className="size-3.5" />
                                 {certification.institution}
                             </span>
-                        </div>
-                        <Separator className="dark:bg-zinc-800" />
-                        <div className="flex items-center justify-between">
-                            <span className="text-sm font-medium text-muted-foreground">
-                                {__('Credential Number / ID')}
-                            </span>
-                            {certification.certification_number ? (
-                                <code className="rounded bg-zinc-100 px-1.5 py-0.5 font-mono text-xs text-zinc-800 dark:bg-zinc-800 dark:text-zinc-300">
-                                    {certification.certification_number}
-                                </code>
-                            ) : (
-                                <span className="font-medium text-zinc-400">
-                                    —
-                                </span>
-                            )}
-                        </div>
-                        <Separator className="dark:bg-zinc-800" />
-                        <div className="flex items-center justify-between">
-                            <span className="text-sm font-medium text-muted-foreground">
-                                {__('Status')}
-                            </span>
-                            {isExpired ? (
-                                <Badge
-                                    variant="destructive"
-                                    className="gap-1.5 px-2.5 py-0.5"
-                                >
-                                    <ShieldAlert className="h-3.5 w-3.5" />{' '}
-                                    {__('Expired')}
-                                </Badge>
-                            ) : (
-                                <Badge
-                                    variant="default"
-                                    className="border border-emerald-200 bg-emerald-50 px-2.5 py-0.5 text-emerald-700 hover:bg-emerald-100 dark:border-emerald-900 dark:bg-emerald-950/35 dark:text-emerald-400"
-                                >
-                                    <ShieldCheck className="mr-1 inline h-3.5 w-3.5" />{' '}
-                                    {__('Active')}
-                                </Badge>
-                            )}
-                        </div>
-                    </CardContent>
-                </Card>
-
-                {/* Validity and Document Information */}
-                <Card className="border shadow-sm dark:border-zinc-800">
-                    <CardHeader>
-                        <CardTitle className="flex items-center gap-2 text-xl font-semibold">
-                            <ClipboardCheck className="size-5 text-primary" />
-                            {__('Validity & Document')}
-                        </CardTitle>
-                    </CardHeader>
-                    <CardContent className="grid gap-4">
-                        <div className="flex items-center justify-between">
-                            <span className="text-sm font-medium text-muted-foreground">
-                                {__('Employee Name')}
-                            </span>
-                            <div className="flex items-center gap-2 font-semibold text-zinc-900 dark:text-zinc-100">
-                                <User className="size-4 text-zinc-500" />
-                                {certification.employee?.name ||
-                                    __('Unknown Employee')}
-                            </div>
-                        </div>
-                        <Separator className="dark:bg-zinc-800" />
-                        <div className="flex items-center justify-between">
-                            <span className="text-sm font-medium text-muted-foreground">
-                                {__('Issue Date')}
-                            </span>
-                            <div className="flex items-center gap-2 font-medium text-zinc-700 dark:text-zinc-300">
-                                <Calendar className="size-4 text-zinc-500" />
-                                {formatDate(certification.issue_date)}
-                            </div>
-                        </div>
-                        <Separator className="dark:bg-zinc-800" />
-                        <div className="flex items-center justify-between">
-                            <span className="text-sm font-medium text-muted-foreground">
-                                {__('Expiry Date')}
-                            </span>
-                            <div className="flex items-center gap-2 font-medium text-zinc-700 dark:text-zinc-300">
-                                <Calendar className="size-4 text-zinc-500" />
-                                {certification.expiry_date ? (
-                                    formatDate(certification.expiry_date)
-                                ) : (
-                                    <span className="font-semibold text-emerald-600">
-                                        {__('Lifetime / No Expiry')}
+                            {certification.certification_number && (
+                                <span className="inline-flex items-center gap-1.5">
+                                    <Hash className="size-3.5" />
+                                    <span className="font-mono">
+                                        {certification.certification_number}
                                     </span>
-                                )}
-                            </div>
-                        </div>
-                        <Separator className="dark:bg-zinc-800" />
-                        <div className="flex items-center justify-between">
-                            <span className="text-sm font-medium text-muted-foreground">
-                                {__('Certificate Document')}
-                            </span>
-                            {certification.certificate_file ? (
-                                <a
-                                    href={`/storage/${certification.certificate_file}`}
-                                    target="_blank"
-                                    rel="noopener noreferrer"
-                                    className="inline-flex items-center gap-1.5 text-sm font-bold text-primary transition-colors hover:text-primary/80 hover:underline"
-                                >
-                                    <Download className="h-4.5 w-4.5" />{' '}
-                                    {__('View / Download Document')}
-                                </a>
-                            ) : (
-                                <span className="font-medium text-zinc-400">
-                                    — {__('No Document Uploaded')}
                                 </span>
                             )}
+                            {employee && (
+                                <Link
+                                    href={employeeShow(employee.id)}
+                                    className="inline-flex items-center gap-1.5 hover:text-foreground hover:underline"
+                                >
+                                    <User className="size-3.5" />
+                                    {employee.name}
+                                </Link>
+                            )}
                         </div>
-                    </CardContent>
-                </Card>
+                    </div>
+                    <div className="flex shrink-0 items-center gap-2">
+                        <Button
+                            variant="outline"
+                            onClick={() => {
+                                setFormKey((key) => key + 1);
+                                setFormOpen(true);
+                            }}
+                            className="cursor-pointer gap-2"
+                        >
+                            <Pencil className="size-4" />
+                            {__('Edit')}
+                        </Button>
+                        <Button
+                            variant="outline"
+                            onClick={() => setDeleteOpen(true)}
+                            className="cursor-pointer gap-2 text-destructive hover:text-destructive"
+                        >
+                            <Trash2 className="size-4" />
+                            {__('Delete')}
+                        </Button>
+                    </div>
+                </div>
+
+                <div className="grid gap-6 lg:grid-cols-3">
+                    <SectionCard
+                        title={__('Validity')}
+                        icon={<CalendarDays className="size-4" />}
+                        flush
+                    >
+                        <div className="grid grid-cols-2 gap-px bg-border">
+                            <Metric
+                                label={__('Issue Date')}
+                                value={formatAttendanceDate(
+                                    certification.issue_date,
+                                )}
+                            />
+                            <Metric
+                                label={__('Expiry Date')}
+                                value={
+                                    certification.expiry_date
+                                        ? formatAttendanceDate(
+                                              certification.expiry_date,
+                                          )
+                                        : __('No Expiry')
+                                }
+                            />
+                        </div>
+                    </SectionCard>
+
+                    <div className="lg:col-span-2">
+                        <SectionCard
+                            title={__('Certificate File')}
+                            icon={<FileText className="size-4" />}
+                        >
+                            {certification.certificate_url ? (
+                                <div className="flex flex-wrap items-center justify-between gap-3">
+                                    <p className="text-sm text-muted-foreground">
+                                        {__(
+                                            'A copy of the certificate is on file.',
+                                        )}
+                                    </p>
+                                    <Button
+                                        variant="outline"
+                                        asChild
+                                        className="cursor-pointer gap-2"
+                                    >
+                                        <a
+                                            href={certification.certificate_url}
+                                            target="_blank"
+                                            rel="noreferrer"
+                                        >
+                                            <FileText className="size-4" />
+                                            {__('Open Certificate')}
+                                        </a>
+                                    </Button>
+                                </div>
+                            ) : (
+                                <p className="text-sm text-muted-foreground">
+                                    {__(
+                                        'No certificate file uploaded. Edit the certification to add one.',
+                                    )}
+                                </p>
+                            )}
+                        </SectionCard>
+                    </div>
+                </div>
             </div>
-        </div>
+
+            <CertificationFormModal
+                key={formKey}
+                open={formOpen}
+                onOpenChange={setFormOpen}
+                certification={certification}
+                employees={employees}
+            />
+
+            <ConfirmDeleteDialog
+                open={deleteOpen}
+                title={__('Delete Certification')}
+                description={__(
+                    'Delete the certification ":name" held by :employee? Its certificate file is removed too. This cannot be undone.',
+                    {
+                        name: certification.name,
+                        employee: employee?.name ?? '',
+                    },
+                )}
+                processing={isDeleting}
+                onCancel={() => setDeleteOpen(false)}
+                onConfirm={destroyCertification}
+            />
+        </>
     );
 }
 
 CertificationShow.layout = {
     breadcrumbs: [
-        { title: __('Trainings'), href: '#' },
+        { title: __('HR'), href: '#' },
         { title: __('Certifications'), href: certificationsIndex() },
-        { title: __('Certification Detail'), href: '#' },
+        { title: __('Detail'), href: '' },
     ],
 };

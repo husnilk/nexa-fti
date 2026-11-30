@@ -26,8 +26,6 @@ class EquipmentProcurement extends Model
         'status',
         'approved_by',
         'approved_at',
-        'requested_by_id',
-        'approved_by_id',
     ];
 
     /**
@@ -41,18 +39,39 @@ class EquipmentProcurement extends Model
             'requested_by' => 'string',
             'request_date' => 'date',
             'approved_by' => 'string',
-            'approved_at' => 'timestamp',
+            'approved_at' => 'datetime',
         ];
     }
 
     public function requestedBy(): BelongsTo
     {
-        return $this->belongsTo(Employee::class);
+        return $this->belongsTo(Employee::class, 'requested_by');
     }
 
     public function approvedBy(): BelongsTo
     {
-        return $this->belongsTo(Employee::class);
+        return $this->belongsTo(Employee::class, 'approved_by');
+    }
+
+    /**
+     * The employee who raised the procurement, serialised apart from the `requested_by` id.
+     */
+    public function requester(): BelongsTo
+    {
+        return $this->belongsTo(Employee::class, 'requested_by');
+    }
+
+    /**
+     * The employee who approved the procurement, serialised apart from the `approved_by` id.
+     */
+    public function approver(): BelongsTo
+    {
+        return $this->belongsTo(Employee::class, 'approved_by');
+    }
+
+    public function equipmentReceipts(): HasMany
+    {
+        return $this->hasMany(EquipmentReceipt::class);
     }
 
     public function equipmentProcurementItems(): HasMany

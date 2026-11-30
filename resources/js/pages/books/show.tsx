@@ -1,206 +1,243 @@
-import { Head, Link } from '@inertiajs/react';
+import { Head, Link, router, usePage } from '@inertiajs/react';
 import {
     ArrowLeft,
-    Pencil,
-    BookOpen,
-    Building2,
-    Calendar,
+    BookMarked,
+    Building,
+    CalendarDays,
+    FileText,
     Hash,
+    Library,
+    Pencil,
+    Trash2,
     Users,
 } from 'lucide-react';
+import { useState } from 'react';
+import BookController from '@/actions/App/Http/Controllers/BookController';
+import { Metric, SectionCard } from '@/components/management-ui';
+import { Avatar, AvatarFallback } from '@/components/ui/avatar';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import { useInitials } from '@/hooks/use-initials';
 import { __ } from '@/lib/i18n';
-import { index as booksIndex, edit as bookEdit } from '@/routes/books';
-import type { Auth } from '@/types';
-
-interface Author {
-    id: string;
-    name: string;
-}
-
-interface Book {
-    id: string;
-    title: string;
-    type: string;
-    publisher?: string;
-    publication_year?: number;
-    isbn?: string;
-    description?: string;
-    authors: Author[];
-}
+import { can } from '@/pages/employees/components/employee-utils';
+import { ConfirmDeleteDialog } from '@/pages/employees/components/record-ui';
+import { index as booksIndex } from '@/routes/books';
+import type { AcademicPerson, Auth, Book } from '@/types';
+import { BookFormModal } from './components/book-form-modal';
 
 type PageProps = {
     auth: Auth;
     book: Book;
+    types: string[];
+    people: AcademicPerson[];
 };
 
-function can(auth: Auth, ability: string): boolean {
+export default function BookShow({ book, types, people }: PageProps) {
+    const { auth } = usePage<PageProps>().props;
+    const mayManage = can(auth, 'book.manage');
+    const getInitials = useInitials();
+
+    const [formOpen, setFormOpen] = useState(false);
+    const [formKey, setFormKey] = useState(0);
+    const [deleteOpen, setDeleteOpen] = useState(false);
+    const [isDeleting, setIsDeleting] = useState(false);
+
+    const authors = book.authors ?? [];
+    const peopleById = new Map(people.map((person) => [person.id, person]));
+
+    function destroyBook(): void {
+        router.delete(BookController.destroy.url(book.id), {
+            onStart: () => setIsDeleting(true),
+            onFinish: () => {
+                setIsDeleting(false);
+                setDeleteOpen(false);
+            },
+        });
+    }
+
     return (
-        auth.roles.includes('super-admin') || auth.permissions.includes(ability)
-    );
-}
+        <>
+            <Head title={__('Book Detail: :title', { title: book.title })} />
 
-export default function BookShow({ auth, book }: PageProps) {
-    const mayUpdate = can(auth, 'book.manage');
+            <div className="mx-auto flex w-full max-w-6xl flex-1 flex-col gap-6 px-4 py-6">
+                <Link
+                    href={booksIndex()}
+                    className="inline-flex w-fit items-center gap-1.5 text-sm text-muted-foreground transition-colors hover:text-foreground"
+                >
+                    <ArrowLeft className="size-4" />
+                    {__('Back to Authored Books')}
+                </Link>
 
-    return (
-        <div className="container mx-auto space-y-6 px-4 py-8">
-            <Head title={__('Book: :title', { title: book.title })} />
-
-            <div className="flex flex-col gap-4 border-b pb-5 sm:flex-row sm:items-center sm:justify-between dark:border-zinc-800">
-                <div className="flex items-center gap-4">
-                    <Link href={booksIndex()}>
-                        <Button
-                            variant="outline"
-                            size="icon"
-                            className="cursor-pointer"
-                        >
-                            <ArrowLeft className="h-4 w-4" />
-                        </Button>
-                    </Link>
-                    <div>
-                        <div className="flex items-center gap-3">
-                            <h1 className="text-3xl font-bold tracking-tight text-zinc-900 dark:text-zinc-50">
+                <div className="flex flex-col gap-5 sm:flex-row sm:items-center">
+                    <span className="flex size-16 shrink-0 items-center justify-center rounded-full bg-primary/10 text-primary">
+                        <Library className="size-7" />
+                    </span>
+                    <div className="min-w-0 flex-1 space-y-2">
+                        <div className="flex flex-wrap items-center gap-2">
+                            <h1 className="text-2xl font-semibold tracking-tight">
                                 {book.title}
                             </h1>
-                            <Badge
-                                variant="secondary"
-                                className="mt-1 text-[10px] tracking-wider uppercase"
-                            >
-                                {book.type}
-                            </Badge>
+                            <Badge variant="outline">{book.type}</Badge>
                         </div>
-                        <p className="mt-1 text-muted-foreground">
-                            {__(
-                                'Detailed information about this authored book.',
+                        <div className="flex flex-wrap items-center gap-x-5 gap-y-1 text-sm text-muted-foreground">
+                            {book.publisher && (
+                                <span className="inline-flex items-center gap-1.5">
+                                    <Building className="size-3.5" />
+                                    {book.publisher}
+                                </span>
                             )}
-                        </p>
+                            {book.publication_year && (
+                                <span className="inline-flex items-center gap-1.5 tabular-nums">
+                                    <CalendarDays className="size-3.5" />
+                                    {book.publication_year}
+                                </span>
+                            )}
+                            {book.isbn && (
+                                <span className="inline-flex items-center gap-1.5">
+                                    <Hash className="size-3.5" />
+                                    <span className="font-mono">
+                                        {book.isbn}
+                                    </span>
+                                </span>
+                            )}
+                        </div>
+                    </div>
+                    {mayManage && (
+                        <div className="flex shrink-0 items-center gap-2">
+                            <Button
+                                variant="outline"
+                                onClick={() => {
+                                    setFormKey((key) => key + 1);
+                                    setFormOpen(true);
+                                }}
+                                className="cursor-pointer gap-2"
+                            >
+                                <Pencil className="size-4" />
+                                {__('Edit')}
+                            </Button>
+                            <Button
+                                variant="outline"
+                                onClick={() => setDeleteOpen(true)}
+                                className="cursor-pointer gap-2 text-destructive hover:text-destructive"
+                            >
+                                <Trash2 className="size-4" />
+                                {__('Delete')}
+                            </Button>
+                        </div>
+                    )}
+                </div>
+
+                <div className="grid gap-6 lg:grid-cols-3">
+                    <div className="space-y-6 lg:col-span-2">
+                        <SectionCard
+                            title={__('Publication Details')}
+                            icon={<BookMarked className="size-4" />}
+                            flush
+                        >
+                            <div className="grid grid-cols-1 gap-px bg-border sm:grid-cols-3">
+                                <Metric
+                                    label={__('Book Type')}
+                                    value={book.type}
+                                />
+                                <Metric
+                                    label={__('Publication Year')}
+                                    value={book.publication_year ?? '—'}
+                                />
+                                <Metric
+                                    label={__('Authors')}
+                                    value={authors.length}
+                                />
+                            </div>
+                        </SectionCard>
+
+                        <SectionCard
+                            title={__('Description')}
+                            icon={<FileText className="size-4" />}
+                        >
+                            <p className="text-sm leading-relaxed whitespace-pre-line text-foreground">
+                                {book.description ||
+                                    __('No description provided.')}
+                            </p>
+                        </SectionCard>
+                    </div>
+
+                    <div className="space-y-6">
+                        <SectionCard
+                            title={__('Authors (:count)', {
+                                count: authors.length,
+                            })}
+                            icon={<Users className="size-4" />}
+                            flush
+                        >
+                            {authors.length === 0 ? (
+                                <p className="px-6 py-8 text-center text-sm text-muted-foreground">
+                                    {__(
+                                        'No authors associated with this book.',
+                                    )}
+                                </p>
+                            ) : (
+                                <ul className="divide-y">
+                                    {authors.map((author) => (
+                                        <li
+                                            key={author.id}
+                                            className="flex items-center gap-3 px-6 py-3"
+                                        >
+                                            <Avatar className="size-9">
+                                                <AvatarFallback className="bg-primary/10 text-xs text-primary">
+                                                    {getInitials(author.name)}
+                                                </AvatarFallback>
+                                            </Avatar>
+                                            <div className="min-w-0">
+                                                <p className="truncate text-sm font-medium text-foreground">
+                                                    {author.name}
+                                                </p>
+                                                {peopleById.get(author.id)
+                                                    ?.emp_number && (
+                                                    <p className="font-mono text-xs text-muted-foreground">
+                                                        {
+                                                            peopleById.get(
+                                                                author.id,
+                                                            )?.emp_number
+                                                        }
+                                                    </p>
+                                                )}
+                                            </div>
+                                        </li>
+                                    ))}
+                                </ul>
+                            )}
+                        </SectionCard>
                     </div>
                 </div>
-                {mayUpdate && (
-                    <Link href={bookEdit.url(book.id)}>
-                        <Button className="cursor-pointer gap-2 bg-indigo-600 font-medium text-white shadow-md hover:bg-indigo-700">
-                            <Pencil className="h-4 w-4" /> {__('Edit Book')}
-                        </Button>
-                    </Link>
+            </div>
+
+            <BookFormModal
+                key={formKey}
+                open={formOpen}
+                onOpenChange={setFormOpen}
+                book={book}
+                types={types}
+                people={people}
+            />
+
+            <ConfirmDeleteDialog
+                open={deleteOpen}
+                title={__('Delete Book')}
+                description={__(
+                    'Delete the book ":title"? This cannot be undone.',
+                    { title: book.title },
                 )}
-            </div>
-
-            <div className="grid gap-6 md:grid-cols-3">
-                <Card className="md:col-span-2">
-                    <CardHeader>
-                        <CardTitle className="flex items-center gap-2">
-                            <BookOpen className="h-5 w-5 text-primary" />
-                            {__('Book Details')}
-                        </CardTitle>
-                    </CardHeader>
-                    <CardContent className="space-y-6">
-                        <div>
-                            <h4 className="mb-2 text-sm font-semibold tracking-wider text-muted-foreground uppercase">
-                                {__('Description')}
-                            </h4>
-                            <p className="leading-relaxed whitespace-pre-wrap text-zinc-700 dark:text-zinc-300">
-                                {book.description ||
-                                    __(
-                                        'No description provided for this book.',
-                                    )}
-                            </p>
-                        </div>
-
-                        <div className="grid gap-6 sm:grid-cols-2">
-                            <div className="space-y-4">
-                                <div className="flex items-start gap-3">
-                                    <div className="mt-1 rounded-full bg-primary/10 p-2 text-primary">
-                                        <Building2 className="h-4 w-4" />
-                                    </div>
-                                    <div>
-                                        <p className="text-sm font-semibold">
-                                            {__('Publisher')}
-                                        </p>
-                                        <p className="text-sm text-muted-foreground">
-                                            {book.publisher || '-'}
-                                        </p>
-                                    </div>
-                                </div>
-                            </div>
-
-                            <div className="space-y-4">
-                                <div className="flex items-start gap-3">
-                                    <div className="mt-1 rounded-full bg-primary/10 p-2 text-primary">
-                                        <Calendar className="h-4 w-4" />
-                                    </div>
-                                    <div>
-                                        <p className="text-sm font-semibold">
-                                            {__('Publication Year')}
-                                        </p>
-                                        <p className="text-sm text-muted-foreground">
-                                            {book.publication_year || '-'}
-                                        </p>
-                                    </div>
-                                </div>
-
-                                <div className="flex items-start gap-3">
-                                    <div className="mt-1 rounded-full bg-primary/10 p-2 text-primary">
-                                        <Hash className="h-4 w-4" />
-                                    </div>
-                                    <div>
-                                        <p className="text-sm font-semibold">
-                                            ISBN
-                                        </p>
-                                        <p className="font-mono text-sm text-muted-foreground">
-                                            {book.isbn || '-'}
-                                        </p>
-                                    </div>
-                                </div>
-                            </div>
-                        </div>
-                    </CardContent>
-                </Card>
-
-                <Card>
-                    <CardHeader>
-                        <CardTitle className="flex items-center gap-2">
-                            <Users className="h-5 w-5 text-primary" />
-                            {__('Authors (:count)', {
-                                count: book.authors?.length || 0,
-                            })}
-                        </CardTitle>
-                    </CardHeader>
-                    <CardContent>
-                        {book.authors && book.authors.length > 0 ? (
-                            <ul className="space-y-3">
-                                {book.authors.map((author) => (
-                                    <li
-                                        key={author.id}
-                                        className="flex items-center gap-3 rounded-lg border bg-zinc-50 p-2 dark:border-zinc-800 dark:bg-zinc-900/50"
-                                    >
-                                        <div className="flex h-8 w-8 items-center justify-center rounded-full bg-primary/10 text-xs font-bold text-primary">
-                                            {author.name.charAt(0)}
-                                        </div>
-                                        <span className="text-sm font-medium">
-                                            {author.name}
-                                        </span>
-                                    </li>
-                                ))}
-                            </ul>
-                        ) : (
-                            <div className="py-8 text-center text-sm text-muted-foreground italic">
-                                {__('No authors associated with this book.')}
-                            </div>
-                        )}
-                    </CardContent>
-                </Card>
-            </div>
-        </div>
+                processing={isDeleting}
+                onCancel={() => setDeleteOpen(false)}
+                onConfirm={destroyBook}
+            />
+        </>
     );
 }
 
 BookShow.layout = {
     breadcrumbs: [
-        { title: __('Academic'), href: '#' },
         { title: __('Authored Books'), href: booksIndex() },
-        { title: __('Book Detail'), href: '#' },
+        { title: __('Detail'), href: '' },
     ],
 };

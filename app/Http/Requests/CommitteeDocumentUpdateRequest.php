@@ -2,7 +2,10 @@
 
 namespace App\Http\Requests;
 
+use App\Models\CommitteeDocument;
+use Illuminate\Contracts\Validation\ValidationRule;
 use Illuminate\Foundation\Http\FormRequest;
+use Illuminate\Validation\Rule;
 
 class CommitteeDocumentUpdateRequest extends FormRequest
 {
@@ -16,17 +19,15 @@ class CommitteeDocumentUpdateRequest extends FormRequest
 
     /**
      * Get the validation rules that apply to the request.
+     *
+     * @return array<string, ValidationRule|array<mixed>|string>
      */
     public function rules(): array
     {
         return [
-            'committee_id' => ['required'],
-            'title' => ['required', 'string'],
-            'document_type' => ['required', 'in:proposal,tor,budget,report,photo,certificate,other'],
-            'file_path' => ['required', 'string'],
-            'uploaded_by' => ['required'],
-            'uploaded_at' => ['required'],
-            'uploaded_by_id' => ['required', 'string', 'exists:employees,id'],
+            'title' => ['required', 'string', 'max:255'],
+            'document_type' => ['required', Rule::in(CommitteeDocument::TYPES)],
+            'file' => ['nullable', 'file', 'max:20480'],
         ];
     }
 }

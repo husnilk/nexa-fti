@@ -2,7 +2,10 @@
 
 namespace App\Http\Requests;
 
+use App\Models\CommitteeBudget;
+use Illuminate\Contracts\Validation\ValidationRule;
 use Illuminate\Foundation\Http\FormRequest;
+use Illuminate\Validation\Rule;
 
 class CommitteeExpenseItemUpdateRequest extends FormRequest
 {
@@ -16,18 +19,37 @@ class CommitteeExpenseItemUpdateRequest extends FormRequest
 
     /**
      * Get the validation rules that apply to the request.
+     *
+     * @return array<string, ValidationRule|array<mixed>|string>
      */
     public function rules(): array
     {
+        $committeeId = $this->route('committee_expense_item')->committeeExpense->committee_id;
+
         return [
-            'committee_expense_id' => ['required'],
-            'committee_budget_item_id' => ['nullable'],
-            'description' => ['required', 'string'],
-            'quantity' => ['required', 'numeric', 'between:-9999999999.99,9999999999.99'],
-            'unit_price' => ['required', 'numeric', 'between:-999999999999.99,999999999999.99'],
-            'total_amount' => ['required', 'numeric', 'between:-999999999999.99,999999999999.99'],
-            'receipt_number' => ['nullable', 'string'],
-            'receipt_file' => ['nullable', 'string'],
+            'committee_budget_item_id' => [
+                'nullable',
+                'string',
+                Rule::exists('committee_budget_items', 'id')->whereIn(
+                    'committee_budget_id',
+                    CommitteeBudget::query()->where('committee_id', $committeeId)->select('id'),
+                ),
+            ],
+            'description' => ['required', 'string', 'max:255'],
+            'quantity' => ['required', 'numeric', 'gt:0', 'max:9999999999.99'],
+            'unit_price' => ['required', 'numeric', 'min:0', 'max:999999999999.99'],
+            'receipt_number' => ['nullable', 'string', 'max:255'],
+            'receipt_file' => ['nullable', 'file', 'mimes:pdf,jpg,jpeg,png', 'max:10240'],
+        ];
+    }
+
+    /**
+     * @return array<string, string>
+     */
+    public function messages(): array
+    {
+        return [
+            'committee_budget_item_id.exists' => __('Choose a budget line of this committee.'),
         ];
     }
 }

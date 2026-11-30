@@ -2,6 +2,7 @@
 
 namespace App\Http\Requests;
 
+use Illuminate\Contracts\Validation\ValidationRule;
 use Illuminate\Foundation\Http\FormRequest;
 
 class CommitteeTaskProgressUpdateRequest extends FormRequest
@@ -16,17 +17,15 @@ class CommitteeTaskProgressUpdateRequest extends FormRequest
 
     /**
      * Get the validation rules that apply to the request.
+     *
+     * @return array<string, ValidationRule|array<mixed>|string>
      */
     public function rules(): array
     {
         return [
-            'committee_task_id' => ['required'],
-            'progress_date' => ['required'],
-            'progress_percentage' => ['required', 'numeric', 'between:-999.99,999.99'],
+            'progress_date' => ['required', 'date'],
+            'progress_percentage' => ['required', 'numeric', 'between:0,100'],
             'description' => ['required', 'string'],
-            'attachment' => ['nullable', 'string'],
-            'created_by' => ['required'],
-            'created_by_id' => ['required', 'string', 'exists:employees,id'],
         ];
     }
 }

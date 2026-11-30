@@ -1,119 +1,111 @@
-import { Head, Link, router, useForm } from '@inertiajs/react';
+import { Head, Link, router, usePage } from '@inertiajs/react';
 import {
-    ArrowLeft,
-    Plus,
-    Trash2,
-    Calendar,
-    FileText,
-    CheckCircle,
     Archive,
-    Edit3,
+    ArrowLeft,
+    Building2,
+    CircleCheck,
     Download,
-    User,
+    FileText,
+    FolderOpen,
+    Hash,
+    History,
+    Info,
+    MoreHorizontal,
+    Pencil,
+    Trash2,
+    Upload,
 } from 'lucide-react';
-import type { FormEvent } from 'react';
+import type { ReactNode } from 'react';
 import { useState } from 'react';
 import DocumentController from '@/actions/App/Http/Controllers/DocumentController';
 import DocumentRevisionController from '@/actions/App/Http/Controllers/DocumentRevisionController';
-import Heading from '@/components/heading';
+import {
+    EmptyState,
+    SectionCard,
+    tableHeadRowClass,
+} from '@/components/management-ui';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import {
-    Dialog,
-    DialogContent,
-    DialogFooter,
-    DialogHeader,
-    DialogTitle,
-} from '@/components/ui/dialog';
-import { Input } from '@/components/ui/input';
-import { Label } from '@/components/ui/label';
-import { __, intlLocale } from '@/lib/i18n';
+    DropdownMenu,
+    DropdownMenuContent,
+    DropdownMenuItem,
+    DropdownMenuSeparator,
+    DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu';
+import { __ } from '@/lib/i18n';
+import { formatAttendanceDate } from '@/pages/employee-attendances/components/attendance-utils';
+import { can } from '@/pages/employees/components/employee-utils';
+import { ConfirmDeleteDialog } from '@/pages/employees/components/record-ui';
+import { index as documentsIndex } from '@/routes/documents';
+import type {
+    Auth,
+    DocumentFormOptions,
+    DocumentRevision,
+    ManagedDocument,
+} from '@/types';
+import { DocumentFormModal } from './components/document-form-modal';
 import {
-    index as documentsIndex,
-    edit as documentEdit,
-} from '@/routes/documents';
+    DocumentStatusBadge,
+    formatDateTime,
+    formatDocDate,
+} from './components/document-utils';
+import { RevisionFormModal } from './components/revision-form-modal';
 
-type Employee = {
-    id: string;
-    name: string;
-    user?: { name: string };
+type PageProps = DocumentFormOptions & {
+    auth: Auth;
+    document: ManagedDocument;
 };
 
-type DocumentRevision = {
-    id: string;
-    revision_no: number;
-    revision_date: string;
-    doc_date?: number;
-    doc_month?: number;
-    doc_year?: number;
-    active: boolean;
-    file_path: string;
-    uploaded_by: Employee;
-    uploaded_at: string;
-};
+/** A labelled value in the details card. */
+function Detail({ label, children }: { label: string; children: ReactNode }) {
+    return (
+        <div className="space-y-1">
+            <dt className="text-xs font-medium tracking-wide text-muted-foreground uppercase">
+                {label}
+            </dt>
+            <dd className="text-sm text-foreground">{children}</dd>
+        </div>
+    );
+}
 
-type Document = {
-    id: string;
-    title: string;
-    document_no?: string;
-    publish_status: 'draft' | 'published' | 'archived';
-    published_by?: Employee;
-    published_at?: string;
-    archived_by?: Employee;
-    archived_at?: string;
-    document_type: { name: string };
-    organization: { name: string; code: string };
-    document_revisions: DocumentRevision[];
-};
+export default function DocumentShow({
+    document,
+    documentTypes,
+    organizations,
+}: PageProps) {
+    const { auth } = usePage<PageProps>().props;
+    const canManage = can(auth, 'document.manage');
 
-type PageProps = {
-    document: Document;
-};
-
-export default function DocumentShow({ document }: PageProps) {
+    const [formOpen, setFormOpen] = useState(false);
+    const [formKey, setFormKey] = useState(0);
+    const [revisionOpen, setRevisionOpen] = useState(false);
+    const [revisionKey, setRevisionKey] = useState(0);
+    const [deleteOpen, setDeleteOpen] = useState(false);
     const [deletingRevision, setDeletingRevision] =
         useState<DocumentRevision | null>(null);
-    const [uploadingRevision, setUploadingRevision] = useState(false);
+    const [isDeleting, setIsDeleting] = useState(false);
 
-    const today = new Date().toISOString().split('T')[0];
-    const { data, setData, post, processing, errors, reset } = useForm({
-        document_id: document.id,
-        revision_date: today,
-        doc_date: '',
-        doc_month: '',
-        doc_year: '',
-        file: null as File | null,
-    });
+    const revisions = document.document_revisions ?? [];
+    const active = revisions.find((revision) => revision.active);
+    const nextRevisionNo =
+        revisions.reduce(
+            (max, revision) => Math.max(max, revision.revision_no),
+            0,
+        ) + 1;
 
-    function handlePublish(): void {
+    function changeStatus(action: 'publish' | 'archive'): void {
         router.post(
-            DocumentController.publish.url(document.id),
+            DocumentController[action].url(document.id),
             {},
-            {
-                preserveScroll: true,
-            },
+            { preserveScroll: true },
         );
     }
 
-    function handleArchive(): void {
-        router.post(
-            DocumentController.archive.url(document.id),
-            {},
-            {
-                preserveScroll: true,
-            },
-        );
-    }
-
-    function submitRevision(e: FormEvent): void {
-        e.preventDefault();
-        post(DocumentRevisionController.store.url(), {
-            preserveScroll: true,
-            onSuccess: () => {
-                setUploadingRevision(false);
-                reset('doc_date', 'doc_month', 'doc_year', 'file');
-            },
+    function destroyDocument(): void {
+        router.delete(DocumentController.destroy.url(document.id), {
+            onStart: () => setIsDeleting(true),
+            onFinish: () => setIsDeleting(false),
         });
     }
 
@@ -126,462 +118,398 @@ export default function DocumentShow({ document }: PageProps) {
             DocumentRevisionController.destroy.url(deletingRevision.id),
             {
                 preserveScroll: true,
+                onStart: () => setIsDeleting(true),
+                onFinish: () => setIsDeleting(false),
                 onSuccess: () => setDeletingRevision(null),
             },
         );
     }
 
-    const statusLabels: Record<string, string> = {
-        draft: __('Draft'),
-        published: __('Published'),
-        archived: __('Archived'),
-    };
-
-    const getStatusBadge = (status: string) => {
-        switch (status) {
-            case 'published':
-                return (
-                    <Badge className="gap-1 border-green-500/30 bg-green-500/10 text-green-500 capitalize hover:bg-green-500/10">
-                        <CheckCircle className="size-3" />{' '}
-                        {statusLabels[status] ?? status}
-                    </Badge>
-                );
-            case 'archived':
-                return (
-                    <Badge
-                        variant="secondary"
-                        className="gap-1 border-amber-500/30 bg-amber-500/10 text-amber-500 capitalize hover:bg-amber-500/10"
-                    >
-                        <Archive className="size-3" />{' '}
-                        {statusLabels[status] ?? status}
-                    </Badge>
-                );
-            default:
-                return (
-                    <Badge
-                        variant="outline"
-                        className="gap-1 border-blue-500/30 bg-blue-500/10 text-blue-500 capitalize hover:bg-blue-500/10"
-                    >
-                        <Edit3 className="size-3" />{' '}
-                        {statusLabels[status] ?? status}
-                    </Badge>
-                );
-        }
-    };
-
     return (
         <>
             <Head title={document.title} />
-            <div className="flex h-full flex-1 flex-col gap-6 p-4">
-                <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
-                    <div className="flex items-center gap-4">
-                        <Button asChild variant="ghost" size="icon">
-                            <Link href={documentsIndex()}>
-                                <ArrowLeft className="size-4" />
-                            </Link>
-                        </Button>
-                        <Heading
-                            title={document.title}
-                            description={
-                                document.document_no || __('No Document Number')
-                            }
-                        />
-                    </div>
 
-                    <div className="flex items-center gap-2">
-                        {document.publish_status !== 'published' && (
+            <div className="mx-auto flex w-full max-w-6xl flex-1 flex-col gap-6 px-4 py-6">
+                <Link
+                    href={documentsIndex()}
+                    className="inline-flex w-fit items-center gap-1.5 text-sm text-muted-foreground transition-colors hover:text-foreground"
+                >
+                    <ArrowLeft className="size-4" />
+                    {__('Back to Documents')}
+                </Link>
+
+                <div className="flex flex-col gap-5 sm:flex-row sm:items-center">
+                    <span className="flex size-16 shrink-0 items-center justify-center rounded-full bg-primary/10 text-primary">
+                        <FileText className="size-7" />
+                    </span>
+                    <div className="min-w-0 flex-1 space-y-2">
+                        <div className="flex flex-wrap items-center gap-2">
+                            <h1 className="text-2xl font-semibold tracking-tight">
+                                {document.title}
+                            </h1>
+                            <DocumentStatusBadge
+                                status={document.publish_status}
+                            />
+                        </div>
+                        <div className="flex flex-wrap items-center gap-x-5 gap-y-1 text-sm text-muted-foreground">
+                            {document.document_no && (
+                                <span className="inline-flex items-center gap-1.5">
+                                    <Hash className="size-3.5" />
+                                    <span className="font-mono">
+                                        {document.document_no}
+                                    </span>
+                                </span>
+                            )}
+                            {document.document_type && (
+                                <span className="inline-flex items-center gap-1.5">
+                                    <FolderOpen className="size-3.5" />
+                                    {document.document_type.name}
+                                </span>
+                            )}
+                            {document.organization && (
+                                <span className="inline-flex items-center gap-1.5">
+                                    <Building2 className="size-3.5" />
+                                    {document.organization.name}
+                                </span>
+                            )}
+                        </div>
+                    </div>
+                    <div className="flex shrink-0 flex-wrap items-center gap-2">
+                        {active?.file_url && (
                             <Button
-                                onClick={handlePublish}
                                 variant="outline"
-                                className="border-green-500/30 text-green-500 hover:bg-green-500/10"
+                                asChild
+                                className="cursor-pointer gap-2"
                             >
-                                <CheckCircle className="mr-2 size-4" />{' '}
-                                {__('Publish')}
+                                <a
+                                    href={active.file_url}
+                                    target="_blank"
+                                    rel="noreferrer"
+                                >
+                                    <Download className="size-4" />
+                                    {__('Download')}
+                                </a>
                             </Button>
                         )}
-                        {document.publish_status === 'published' && (
-                            <Button
-                                onClick={handleArchive}
-                                variant="outline"
-                                className="border-amber-500/30 text-amber-500 hover:bg-amber-500/10"
-                            >
-                                <Archive className="mr-2 size-4" />{' '}
-                                {__('Archive')}
-                            </Button>
+                        {canManage && (
+                            <>
+                                {document.publish_status === 'published' ? (
+                                    <Button
+                                        variant="outline"
+                                        onClick={() => changeStatus('archive')}
+                                        className="cursor-pointer gap-2"
+                                    >
+                                        <Archive className="size-4" />
+                                        {__('Archive')}
+                                    </Button>
+                                ) : (
+                                    <Button
+                                        variant="outline"
+                                        onClick={() => changeStatus('publish')}
+                                        className="cursor-pointer gap-2"
+                                    >
+                                        <CircleCheck className="size-4" />
+                                        {__('Publish')}
+                                    </Button>
+                                )}
+                                <Button
+                                    variant="outline"
+                                    onClick={() => {
+                                        setFormKey((key) => key + 1);
+                                        setFormOpen(true);
+                                    }}
+                                    className="cursor-pointer gap-2"
+                                >
+                                    <Pencil className="size-4" />
+                                    {__('Edit')}
+                                </Button>
+                                <Button
+                                    onClick={() => {
+                                        setRevisionKey((key) => key + 1);
+                                        setRevisionOpen(true);
+                                    }}
+                                    className="cursor-pointer gap-2"
+                                >
+                                    <Upload className="size-4" />
+                                    {__('Upload Revision')}
+                                </Button>
+                                <Button
+                                    variant="outline"
+                                    size="icon"
+                                    onClick={() => setDeleteOpen(true)}
+                                    aria-label={__('Delete')}
+                                    className="cursor-pointer text-destructive hover:text-destructive"
+                                >
+                                    <Trash2 className="size-4" />
+                                </Button>
+                            </>
                         )}
-                        <Button asChild variant="outline">
-                            <Link href={documentEdit.url(document.id)}>
-                                <Edit3 className="mr-2 size-4" />{' '}
-                                {__('Edit Metadata')}
-                            </Link>
-                        </Button>
-                        <Button onClick={() => setUploadingRevision(true)}>
-                            <Plus className="mr-2 size-4" />{' '}
-                            {__('Upload Revision')}
-                        </Button>
                     </div>
                 </div>
 
-                <div className="grid gap-6 md:grid-cols-[1fr_300px]">
-                    <div className="grid gap-6">
-                        <Card>
-                            <CardHeader>
-                                <CardTitle className="text-lg">
-                                    {__('Revision History')}
-                                </CardTitle>
-                            </CardHeader>
-                            <CardContent>
-                                <div className="overflow-hidden rounded-lg border border-sidebar-border/70 bg-card dark:border-sidebar-border">
-                                    <div className="grid grid-cols-[80px_120px_120px_1fr_100px_90px] gap-4 border-b bg-muted/40 px-4 py-3 text-sm font-medium text-muted-foreground">
-                                        <span>{__('Rev.')}</span>
-                                        <span>{__('Rev. Date')}</span>
-                                        <span>{__('Doc. Date')}</span>
-                                        <span>{__('Uploaded By')}</span>
-                                        <span>{__('Active')}</span>
-                                        <span className="text-right">
-                                            {__('Actions')}
-                                        </span>
-                                    </div>
-
-                                    {document.document_revisions.length ===
-                                    0 ? (
-                                        <div className="px-4 py-10 text-center text-sm text-muted-foreground">
-                                            {__('No revisions uploaded yet.')}
-                                        </div>
-                                    ) : (
-                                        <div className="divide-y">
-                                            {document.document_revisions.map(
-                                                (rev) => (
-                                                    <div
-                                                        key={rev.id}
-                                                        className="grid grid-cols-[80px_120px_120px_1fr_100px_90px] items-center gap-4 px-4 py-3"
-                                                    >
-                                                        <span className="font-semibold">
-                                                            v{rev.revision_no}
-                                                        </span>
-                                                        <span className="text-sm">
-                                                            {rev.revision_date}
-                                                        </span>
-                                                        <span className="font-mono text-sm">
-                                                            {rev.doc_date &&
-                                                            rev.doc_month &&
-                                                            rev.doc_year
-                                                                ? `${rev.doc_date}/${rev.doc_month}/${rev.doc_year}`
-                                                                : '-'}
-                                                        </span>
-                                                        <span className="line-clamp-1 text-sm">
-                                                            {rev.uploaded_by
-                                                                ?.name ||
-                                                                __('Unknown')}
-                                                        </span>
-                                                        <div>
-                                                            {rev.active ? (
-                                                                <Badge className="bg-blue-500/10 text-blue-500 hover:bg-blue-500/10">
+                <div className="grid gap-6 lg:grid-cols-3">
+                    <div className="lg:col-span-2">
+                        <SectionCard
+                            title={__('Revision History')}
+                            icon={<History className="size-4" />}
+                            flush
+                        >
+                            {revisions.length === 0 ? (
+                                <EmptyState
+                                    icon={<Upload className="size-6" />}
+                                    title={__('No revisions uploaded yet.')}
+                                    description={
+                                        canManage
+                                            ? __(
+                                                  'Upload the document file as its first revision.',
+                                              )
+                                            : undefined
+                                    }
+                                />
+                            ) : (
+                                <div className="overflow-x-auto">
+                                    <table className="w-full min-w-[620px] border-collapse text-left">
+                                        <thead>
+                                            <tr className={tableHeadRowClass}>
+                                                <th className="w-20 px-6 py-3">
+                                                    {__('Rev.')}
+                                                </th>
+                                                <th className="px-6 py-3">
+                                                    {__('Revision Date')}
+                                                </th>
+                                                <th className="px-6 py-3">
+                                                    {__('Document Date')}
+                                                </th>
+                                                <th className="px-6 py-3">
+                                                    {__('Uploaded By')}
+                                                </th>
+                                                <th className="w-16 px-6 py-3">
+                                                    <span className="sr-only">
+                                                        {__('Actions')}
+                                                    </span>
+                                                </th>
+                                            </tr>
+                                        </thead>
+                                        <tbody className="divide-y text-sm">
+                                            {revisions.map((revision) => (
+                                                <tr key={revision.id}>
+                                                    <td className="px-6 py-4">
+                                                        <div className="flex items-center gap-2">
+                                                            <span className="font-mono font-semibold text-foreground">
+                                                                v
+                                                                {
+                                                                    revision.revision_no
+                                                                }
+                                                            </span>
+                                                            {revision.active && (
+                                                                <Badge className="font-medium">
                                                                     {__(
                                                                         'Active',
                                                                     )}
                                                                 </Badge>
-                                                            ) : (
-                                                                <Badge variant="secondary">
-                                                                    {__(
-                                                                        'Inactive',
-                                                                    )}
-                                                                </Badge>
                                                             )}
                                                         </div>
-                                                        <div className="flex justify-end gap-1">
-                                                            <Button
-                                                                asChild
-                                                                variant="ghost"
-                                                                size="icon"
-                                                                title={__(
-                                                                    'Download',
+                                                    </td>
+                                                    <td className="px-6 py-4 whitespace-nowrap text-foreground tabular-nums">
+                                                        {formatAttendanceDate(
+                                                            revision.revision_date,
+                                                        )}
+                                                    </td>
+                                                    <td className="px-6 py-4 whitespace-nowrap text-muted-foreground">
+                                                        {formatDocDate(
+                                                            revision,
+                                                        ) ?? '—'}
+                                                    </td>
+                                                    <td className="px-6 py-4">
+                                                        <p className="truncate text-foreground">
+                                                            {revision
+                                                                .uploaded_by
+                                                                ?.name ??
+                                                                __('Unknown')}
+                                                        </p>
+                                                        {revision.uploaded_at && (
+                                                            <p className="text-xs text-muted-foreground tabular-nums">
+                                                                {formatDateTime(
+                                                                    revision.uploaded_at,
                                                                 )}
-                                                            >
-                                                                <a
-                                                                    href={`/storage/${rev.file_path}`}
-                                                                    target="_blank"
-                                                                    rel="noopener noreferrer"
+                                                            </p>
+                                                        )}
+                                                    </td>
+                                                    <td className="px-6 py-4">
+                                                        <div className="flex items-center justify-end gap-1">
+                                                            <DropdownMenu>
+                                                                <DropdownMenuTrigger
+                                                                    asChild
                                                                 >
-                                                                    <Download className="size-4" />
-                                                                </a>
-                                                            </Button>
-                                                            <Button
-                                                                type="button"
-                                                                variant="ghost"
-                                                                size="icon"
-                                                                title={__(
-                                                                    'Delete Revision',
-                                                                )}
-                                                                onClick={() =>
-                                                                    setDeletingRevision(
-                                                                        rev,
-                                                                    )
-                                                                }
-                                                            >
-                                                                <Trash2 className="size-4 text-destructive" />
-                                                            </Button>
+                                                                    <Button
+                                                                        variant="ghost"
+                                                                        size="icon"
+                                                                        aria-label={__(
+                                                                            'Actions',
+                                                                        )}
+                                                                        className="size-8 cursor-pointer text-muted-foreground"
+                                                                    >
+                                                                        <MoreHorizontal className="size-4" />
+                                                                    </Button>
+                                                                </DropdownMenuTrigger>
+                                                                <DropdownMenuContent
+                                                                    align="end"
+                                                                    className="w-44"
+                                                                >
+                                                                    {revision.file_url && (
+                                                                        <DropdownMenuItem
+                                                                            asChild
+                                                                            className="cursor-pointer"
+                                                                        >
+                                                                            <a
+                                                                                href={
+                                                                                    revision.file_url
+                                                                                }
+                                                                                target="_blank"
+                                                                                rel="noreferrer"
+                                                                            >
+                                                                                <Download className="size-4" />
+                                                                                {__(
+                                                                                    'Download',
+                                                                                )}
+                                                                            </a>
+                                                                        </DropdownMenuItem>
+                                                                    )}
+                                                                    {canManage && (
+                                                                        <>
+                                                                            <DropdownMenuSeparator />
+                                                                            <DropdownMenuItem
+                                                                                onSelect={() =>
+                                                                                    setDeletingRevision(
+                                                                                        revision,
+                                                                                    )
+                                                                                }
+                                                                                className="cursor-pointer text-destructive focus:text-destructive"
+                                                                            >
+                                                                                <Trash2 className="size-4" />
+                                                                                {__(
+                                                                                    'Delete',
+                                                                                )}
+                                                                            </DropdownMenuItem>
+                                                                        </>
+                                                                    )}
+                                                                </DropdownMenuContent>
+                                                            </DropdownMenu>
                                                         </div>
-                                                    </div>
-                                                ),
-                                            )}
-                                        </div>
-                                    )}
+                                                    </td>
+                                                </tr>
+                                            ))}
+                                        </tbody>
+                                    </table>
                                 </div>
-                            </CardContent>
-                        </Card>
+                            )}
+                        </SectionCard>
                     </div>
 
-                    <div className="grid h-fit gap-6">
-                        <Card>
-                            <CardHeader>
-                                <CardTitle className="text-lg">
-                                    {__('Metadata')}
-                                </CardTitle>
-                            </CardHeader>
-                            <CardContent className="grid gap-4 text-sm">
-                                <div className="grid gap-1">
-                                    <span className="text-xs text-muted-foreground">
-                                        {__('Status')}
+                    <SectionCard
+                        title={__('Details')}
+                        icon={<Info className="size-4" />}
+                    >
+                        <dl className="space-y-4">
+                            <Detail label={__('Document Type')}>
+                                {document.document_type?.name ?? '—'}
+                            </Detail>
+                            <Detail label={__('Organization Unit')}>
+                                {document.organization ? (
+                                    <>
+                                        {document.organization.name}{' '}
+                                        <span className="font-mono text-xs text-muted-foreground">
+                                            ({document.organization.code})
+                                        </span>
+                                    </>
+                                ) : (
+                                    '—'
+                                )}
+                            </Detail>
+                            <Detail label={__('Document Number')}>
+                                {document.document_no ? (
+                                    <span className="font-mono">
+                                        {document.document_no}
                                     </span>
-                                    <div>
-                                        {getStatusBadge(
-                                            document.publish_status,
-                                        )}
-                                    </div>
-                                </div>
-
-                                <div className="grid gap-1">
-                                    <span className="text-xs text-muted-foreground">
-                                        {__('Document Type')}
-                                    </span>
-                                    <span className="font-medium">
-                                        {document.document_type.name}
-                                    </span>
-                                </div>
-
-                                <div className="grid gap-1">
-                                    <span className="text-xs text-muted-foreground">
-                                        {__('Organization Unit')}
-                                    </span>
-                                    <span className="font-medium">
-                                        {document.organization.name} (
-                                        {document.organization.code})
-                                    </span>
-                                </div>
-
-                                <div className="grid gap-2 border-t pt-3">
-                                    {document.published_by && (
-                                        <div className="grid gap-1">
-                                            <span className="text-xs text-muted-foreground">
-                                                {__('Published By')}
+                                ) : (
+                                    '—'
+                                )}
+                            </Detail>
+                            <div className="space-y-4 border-t pt-4">
+                                <Detail label={__('Published')}>
+                                    {document.published_at ? (
+                                        <>
+                                            {document.published_by?.name ??
+                                                __('Unknown')}
+                                            <span className="block text-xs text-muted-foreground tabular-nums">
+                                                {formatDateTime(
+                                                    document.published_at,
+                                                )}
                                             </span>
-                                            <span className="inline-flex items-center gap-1.5 font-medium">
-                                                <User className="size-3.5 text-muted-foreground" />{' '}
-                                                {document.published_by.name}
-                                            </span>
-                                            {document.published_at && (
-                                                <span className="font-mono text-xs text-muted-foreground">
-                                                    {new Date(
-                                                        document.published_at,
-                                                    ).toLocaleString(
-                                                        intlLocale(),
-                                                    )}
-                                                </span>
-                                            )}
-                                        </div>
+                                        </>
+                                    ) : (
+                                        <span className="text-muted-foreground">
+                                            {__('Not published yet')}
+                                        </span>
                                     )}
-
-                                    {document.archived_by && (
-                                        <div className="mt-2 grid gap-1">
-                                            <span className="text-xs text-muted-foreground">
-                                                {__('Archived By')}
-                                            </span>
-                                            <span className="inline-flex items-center gap-1.5 font-medium">
-                                                <User className="size-3.5 text-muted-foreground" />{' '}
-                                                {document.archived_by.name}
-                                            </span>
-                                            {document.archived_at && (
-                                                <span className="font-mono text-xs text-muted-foreground">
-                                                    {new Date(
-                                                        document.archived_at,
-                                                    ).toLocaleString(
-                                                        intlLocale(),
-                                                    )}
-                                                </span>
+                                </Detail>
+                                {document.archived_at && (
+                                    <Detail label={__('Archived')}>
+                                        {document.archived_by?.name ??
+                                            __('Unknown')}
+                                        <span className="block text-xs text-muted-foreground tabular-nums">
+                                            {formatDateTime(
+                                                document.archived_at,
                                             )}
-                                        </div>
-                                    )}
-                                </div>
-                            </CardContent>
-                        </Card>
-                    </div>
+                                        </span>
+                                    </Detail>
+                                )}
+                            </div>
+                        </dl>
+                    </SectionCard>
                 </div>
             </div>
 
-            <Dialog
-                open={uploadingRevision}
-                onOpenChange={setUploadingRevision}
-            >
-                <DialogContent>
-                    <DialogHeader>
-                        <DialogTitle>{__('Upload New Revision')}</DialogTitle>
-                    </DialogHeader>
-                    <form onSubmit={submitRevision} className="grid gap-4 py-4">
-                        <div className="grid gap-2">
-                            <Label htmlFor="rev_file">{__('File')}</Label>
-                            <Input
-                                id="rev_file"
-                                type="file"
-                                onChange={(e) =>
-                                    setData('file', e.target.files?.[0] || null)
-                                }
-                                required
-                            />
-                            {errors.file && (
-                                <p className="text-sm text-destructive">
-                                    {errors.file}
-                                </p>
-                            )}
-                        </div>
+            <DocumentFormModal
+                key={formKey}
+                open={formOpen}
+                onOpenChange={setFormOpen}
+                document={document}
+                documentTypes={documentTypes}
+                organizations={organizations}
+            />
 
-                        <div className="grid gap-2">
-                            <Label htmlFor="rev_date">
-                                {__('Revision Date')}
-                            </Label>
-                            <Input
-                                id="rev_date"
-                                type="date"
-                                value={data.revision_date}
-                                onChange={(e) =>
-                                    setData('revision_date', e.target.value)
-                                }
-                                required
-                            />
-                            {errors.revision_date && (
-                                <p className="text-sm text-destructive">
-                                    {errors.revision_date}
-                                </p>
-                            )}
-                        </div>
+            <RevisionFormModal
+                key={revisionKey}
+                open={revisionOpen}
+                onOpenChange={setRevisionOpen}
+                documentId={document.id}
+                nextRevisionNo={nextRevisionNo}
+            />
 
-                        <div className="grid grid-cols-3 gap-3">
-                            <div className="grid gap-2">
-                                <Label htmlFor="rev_doc_date">
-                                    {__('Day')}
-                                </Label>
-                                <Input
-                                    id="rev_doc_date"
-                                    type="number"
-                                    min="1"
-                                    max="31"
-                                    value={data.doc_date}
-                                    onChange={(e) =>
-                                        setData('doc_date', e.target.value)
-                                    }
-                                />
-                                {errors.doc_date && (
-                                    <p className="text-sm text-destructive">
-                                        {errors.doc_date}
-                                    </p>
-                                )}
-                            </div>
+            <ConfirmDeleteDialog
+                open={deleteOpen}
+                title={__('Delete Document')}
+                description={__(
+                    'Delete ":title" and all its revision files? This cannot be undone.',
+                    { title: document.title },
+                )}
+                processing={isDeleting}
+                onCancel={() => setDeleteOpen(false)}
+                onConfirm={destroyDocument}
+            />
 
-                            <div className="grid gap-2">
-                                <Label htmlFor="rev_doc_month">
-                                    {__('Month')}
-                                </Label>
-                                <Input
-                                    id="rev_doc_month"
-                                    type="number"
-                                    min="1"
-                                    max="12"
-                                    value={data.doc_month}
-                                    onChange={(e) =>
-                                        setData('doc_month', e.target.value)
-                                    }
-                                />
-                                {errors.doc_month && (
-                                    <p className="text-sm text-destructive">
-                                        {errors.doc_month}
-                                    </p>
-                                )}
-                            </div>
-
-                            <div className="grid gap-2">
-                                <Label htmlFor="rev_doc_year">
-                                    {__('Year')}
-                                </Label>
-                                <Input
-                                    id="rev_doc_year"
-                                    type="number"
-                                    min="1900"
-                                    max="2100"
-                                    value={data.doc_year}
-                                    onChange={(e) =>
-                                        setData('doc_year', e.target.value)
-                                    }
-                                />
-                                {errors.doc_year && (
-                                    <p className="text-sm text-destructive">
-                                        {errors.doc_year}
-                                    </p>
-                                )}
-                            </div>
-                        </div>
-
-                        <DialogFooter className="pt-4">
-                            <Button
-                                type="button"
-                                variant="outline"
-                                onClick={() => setUploadingRevision(false)}
-                            >
-                                {__('Cancel')}
-                            </Button>
-                            <Button type="submit" disabled={processing}>
-                                {__('Upload')}
-                            </Button>
-                        </DialogFooter>
-                    </form>
-                </DialogContent>
-            </Dialog>
-
-            <Dialog
+            <ConfirmDeleteDialog
                 open={deletingRevision !== null}
-                onOpenChange={(open) => !open && setDeletingRevision(null)}
-            >
-                <DialogContent>
-                    <DialogHeader>
-                        <DialogTitle>{__('Delete Revision')}</DialogTitle>
-                    </DialogHeader>
-                    <div className="text-sm">
-                        {__('Are you sure you want to delete revision')}{' '}
-                        <strong className="text-foreground">
-                            v{deletingRevision?.revision_no}
-                        </strong>
-                        ?{' '}
-                        {__(
-                            'This will permanently delete the file from storage.',
-                        )}
-                    </div>
-                    <DialogFooter>
-                        <Button
-                            type="button"
-                            variant="outline"
-                            onClick={() => setDeletingRevision(null)}
-                        >
-                            {__('Cancel')}
-                        </Button>
-                        <Button
-                            type="button"
-                            variant="destructive"
-                            onClick={destroyRevision}
-                        >
-                            {__('Delete')}
-                        </Button>
-                    </DialogFooter>
-                </DialogContent>
-            </Dialog>
+                title={__('Delete Revision')}
+                description={__(
+                    'Delete revision v:number and its file? If it is the active revision, the latest remaining one becomes active.',
+                    { number: deletingRevision?.revision_no ?? '' },
+                )}
+                processing={isDeleting}
+                onCancel={() => setDeletingRevision(null)}
+                onConfirm={destroyRevision}
+            />
         </>
     );
 }
@@ -589,6 +517,6 @@ export default function DocumentShow({ document }: PageProps) {
 DocumentShow.layout = {
     breadcrumbs: [
         { title: __('Documents'), href: documentsIndex() },
-        { title: __('Details'), href: '#' },
+        { title: __('Detail'), href: '' },
     ],
 };

@@ -1,455 +1,465 @@
 import { Head, Link, router, usePage } from '@inertiajs/react';
 import {
+    AlarmClock,
     ArrowLeft,
-    Calendar,
-    CheckCircle2,
-    Clock,
-    Package,
+    CalendarRange,
+    CircleCheck,
+    CircleX,
+    FileText,
+    HandHelping,
+    Hash,
+    History,
+    Mail,
+    Monitor,
+    Pencil,
+    Trash2,
     Undo2,
     User,
-    XCircle,
 } from 'lucide-react';
 import { useState } from 'react';
-import {
-    approve,
-    reject,
-} from '@/actions/App/Http/Controllers/EquipmentUsageApprovalController';
-import { returnMethod as returnAction } from '@/actions/App/Http/Controllers/EquipmentUsageController';
-import Heading from '@/components/heading';
-import { Badge } from '@/components/ui/badge';
+import EquipmentUsageApprovalController from '@/actions/App/Http/Controllers/EquipmentUsageApprovalController';
+import EquipmentUsageController from '@/actions/App/Http/Controllers/EquipmentUsageController';
+import type { ApprovalDecision } from '@/components/approval-decision-dialog';
+import { ApprovalDecisionDialog } from '@/components/approval-decision-dialog';
+import { Metric, SectionCard } from '@/components/management-ui';
 import { Button } from '@/components/ui/button';
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
-import {
-    Dialog,
-    DialogContent,
-    DialogDescription,
-    DialogFooter,
-    DialogHeader,
-    DialogTitle,
-} from '@/components/ui/dialog';
-import { Input } from '@/components/ui/input';
-import { Label } from '@/components/ui/label';
-import { Separator } from '@/components/ui/separator';
-import { __, intlLocale } from '@/lib/i18n';
+import { __ } from '@/lib/i18n';
+import { can } from '@/pages/employees/components/employee-utils';
+import { ConfirmDeleteDialog } from '@/pages/employees/components/record-ui';
+import { DecisionHistory } from '@/pages/inventory/procurements/components/decision-history';
+import { show as equipmentShow } from '@/routes/equipment';
 import { index as equipmentUsagesIndex } from '@/routes/equipment-usages';
-import type { Auth, EquipmentUsage } from '@/types';
+import type { Auth, EquipmentLoan, EquipmentOption } from '@/types';
+import {
+    ConfirmActionDialog,
+    equipmentTitle,
+    formatPlannedDateTime,
+    formatRecordedDateTime,
+    LoanStatusBadge,
+} from './components/equipment-flow-utils';
+import { LoanFormModal } from './components/loan-form-modal';
 
 type PageProps = {
     auth: Auth;
-    equipmentUsage: EquipmentUsage;
+    usage: EquipmentLoan;
+    equipment: EquipmentOption[];
 };
 
-const dateFormatter = new Intl.DateTimeFormat(intlLocale(), {
-    dateStyle: 'full',
-    timeStyle: 'short',
-});
-
-const statusLabels: Record<string, string> = {
-    requested: __('Requested'),
-    approved: __('Approved'),
-    borrowed: __('Borrowed'),
-    rejected: __('Rejected'),
-    returned: __('Returned'),
-    cancelled: __('Cancelled'),
-};
-
-function can(auth: Auth, ability: string): boolean {
-    return (
-        auth.roles.includes('super-admin') || auth.permissions.includes(ability)
-    );
-}
-
-function getStatusBadgeVariant(
-    status: string,
-): 'default' | 'destructive' | 'secondary' | 'outline' {
-    switch (status) {
-        case 'approved':
-        case 'borrowed':
-            return 'default';
-        case 'rejected':
-            return 'destructive';
-        case 'returned':
-            return 'secondary';
-        default:
-            return 'outline';
-    }
-}
-
-export default function EquipmentUsageShow({ equipmentUsage: u }: PageProps) {
+export default function EquipmentUsageShow({ usage, equipment }: PageProps) {
     const { auth } = usePage<PageProps>().props;
-    const isAdmin = can(auth, 'equipment.manage');
-    const isBorrower = u.borrower_id === auth.user.id;
+    const mayOpenEquipment =
+        can(auth, 'equipment.view') || can(auth, 'equipment.manage');
 
-    const [rejectDialogOpen, setRejectDialogOpen] = useState(false);
-    const [rejectionNotes, setRejectionNotes] = useState('');
+    const [formOpen, setFormOpen] = useState(false);
+    const [formKey, setFormKey] = useState(0);
+    const [decision, setDecision] = useState<ApprovalDecision | null>(null);
+    const [decisionKey, setDecisionKey] = useState(0);
+    const [returnOpen, setReturnOpen] = useState(false);
+    const [isReturning, setIsReturning] = useState(false);
+    const [deleteOpen, setDeleteOpen] = useState(false);
+    const [isDeleting, setIsDeleting] = useState(false);
 
-    function handleApprove() {
-        router.post(approve.url(u.id), {}, { preserveScroll: true });
+    const item = usage.equipment;
+    const title = equipmentTitle(item);
+    const hasActions =
+        usage.can.decide ||
+        usage.can.return ||
+        usage.can.edit ||
+        usage.can.delete;
+
+    function openDecision(next: ApprovalDecision): void {
+        setDecisionKey((key) => key + 1);
+        setDecision(next);
     }
 
-    function handleReject() {
+    function confirmReturn(): void {
         router.post(
-            reject.url(u.id),
-            { notes: rejectionNotes },
+            EquipmentUsageController.return.url(usage.id),
+            {},
             {
                 preserveScroll: true,
-                onSuccess: () => {
-                    setRejectDialogOpen(false);
-                    setRejectionNotes('');
+                onStart: () => setIsReturning(true),
+                onFinish: () => {
+                    setIsReturning(false);
+                    setReturnOpen(false);
                 },
             },
         );
     }
 
-    function handleReturn() {
-        router.post(returnAction.url(u.id), {}, { preserveScroll: true });
+    function destroyLoan(): void {
+        router.delete(EquipmentUsageController.destroy.url(usage.id), {
+            onStart: () => setIsDeleting(true),
+            onFinish: () => {
+                setIsDeleting(false);
+                setDeleteOpen(false);
+            },
+        });
     }
 
     return (
         <>
-            <Head title={__('Loan Request Detail')} />
-            <div className="flex h-full flex-1 flex-col gap-6 p-4">
-                <div className="flex items-center justify-between gap-4">
-                    <div className="flex items-center gap-4">
-                        <Button asChild variant="ghost" size="icon">
-                            <Link href={equipmentUsagesIndex()}>
-                                <ArrowLeft />
-                            </Link>
-                        </Button>
-                        <Heading
-                            title={__('Loan Request Detail')}
-                            description={__(
-                                'View the status and details of this equipment loan request',
+            <Head title={__('Loan Detail: :title', { title })} />
+
+            <div className="mx-auto flex w-full max-w-6xl flex-1 flex-col gap-6 px-4 py-6">
+                <Link
+                    href={equipmentUsagesIndex()}
+                    className="inline-flex w-fit items-center gap-1.5 text-sm text-muted-foreground transition-colors hover:text-foreground"
+                >
+                    <ArrowLeft className="size-4" />
+                    {__('Back to Equipment Loans')}
+                </Link>
+
+                <div className="flex flex-col gap-5 sm:flex-row sm:items-center">
+                    <span className="flex size-16 shrink-0 items-center justify-center rounded-full bg-primary/10 text-primary">
+                        <HandHelping className="size-7" />
+                    </span>
+                    <div className="min-w-0 flex-1 space-y-2">
+                        <div className="flex flex-wrap items-center gap-2">
+                            <h1 className="text-2xl font-semibold tracking-tight">
+                                {title}
+                            </h1>
+                            <LoanStatusBadge
+                                status={usage.status}
+                                overdue={usage.is_overdue}
+                            />
+                        </div>
+                        <div className="flex flex-wrap items-center gap-x-5 gap-y-1 text-sm text-muted-foreground">
+                            {item && (
+                                <span className="inline-flex items-center gap-1.5">
+                                    <Hash className="size-3.5" />
+                                    <span className="font-mono">
+                                        {item.equipment_number}
+                                    </span>
+                                </span>
                             )}
-                        />
+                            {usage.borrower && (
+                                <span className="inline-flex items-center gap-1.5">
+                                    <User className="size-3.5" />
+                                    {usage.borrower.name}
+                                </span>
+                            )}
+                            <span className="inline-flex items-center gap-1.5 tabular-nums">
+                                <CalendarRange className="size-3.5" />
+                                {formatPlannedDateTime(
+                                    usage.planned_start_date,
+                                )}
+                            </span>
+                        </div>
                     </div>
-                    <div className="flex gap-2">
-                        {isAdmin && u.status === 'requested' && (
-                            <>
+                    {hasActions && (
+                        <div className="flex shrink-0 flex-wrap items-center gap-2">
+                            {usage.can.decide && (
+                                <>
+                                    <Button
+                                        variant="outline"
+                                        onClick={() => openDecision('reject')}
+                                        className="cursor-pointer gap-2 text-destructive hover:text-destructive"
+                                    >
+                                        <CircleX className="size-4" />
+                                        {__('Reject')}
+                                    </Button>
+                                    <Button
+                                        onClick={() => openDecision('approve')}
+                                        className="cursor-pointer gap-2"
+                                    >
+                                        <CircleCheck className="size-4" />
+                                        {__('Approve')}
+                                    </Button>
+                                </>
+                            )}
+                            {usage.can.return && (
+                                <Button
+                                    onClick={() => setReturnOpen(true)}
+                                    className="cursor-pointer gap-2"
+                                >
+                                    <Undo2 className="size-4" />
+                                    {__('Record Return')}
+                                </Button>
+                            )}
+                            {usage.can.edit && (
                                 <Button
                                     variant="outline"
-                                    className="text-red-600 hover:text-red-700"
-                                    onClick={() => setRejectDialogOpen(true)}
+                                    onClick={() => {
+                                        setFormKey((key) => key + 1);
+                                        setFormOpen(true);
+                                    }}
+                                    className="cursor-pointer gap-2"
                                 >
-                                    <XCircle className="mr-2 size-4" />{' '}
-                                    {__('Reject')}
-                                </Button>
-                                <Button
-                                    className="bg-green-600 text-white hover:bg-green-700"
-                                    onClick={handleApprove}
-                                >
-                                    <CheckCircle2 className="mr-2 size-4" />{' '}
-                                    {__('Approve')}
-                                </Button>
-                            </>
-                        )}
-                        {(u.status === 'approved' || u.status === 'borrowed') &&
-                            (isBorrower || isAdmin) && (
-                                <Button
-                                    className="bg-blue-600 text-white hover:bg-blue-700"
-                                    onClick={handleReturn}
-                                >
-                                    <Undo2 className="mr-2 size-4" />{' '}
-                                    {__('Return Equipment')}
+                                    <Pencil className="size-4" />
+                                    {__('Edit')}
                                 </Button>
                             )}
-                    </div>
+                            {usage.can.delete && (
+                                <Button
+                                    variant="outline"
+                                    size="icon"
+                                    onClick={() => setDeleteOpen(true)}
+                                    aria-label={__('Delete')}
+                                    className="cursor-pointer text-destructive hover:text-destructive"
+                                >
+                                    <Trash2 className="size-4" />
+                                </Button>
+                            )}
+                        </div>
+                    )}
                 </div>
 
-                <div className="grid gap-6 md:grid-cols-2">
-                    <Card>
-                        <CardHeader>
-                            <CardTitle className="flex items-center gap-2">
-                                <Calendar className="size-5 text-primary" />
-                                {__('Request Details')}
-                            </CardTitle>
-                        </CardHeader>
-                        <CardContent className="grid gap-4">
-                            <div className="flex items-center justify-between">
-                                <span className="text-sm font-medium text-muted-foreground">
-                                    {__('Status')}
-                                </span>
-                                <Badge
-                                    variant={getStatusBadgeVariant(u.status)}
-                                    className="capitalize"
-                                >
-                                    {statusLabels[u.status] ?? u.status}
-                                </Badge>
+                {usage.is_overdue && (
+                    <div className="flex gap-3 rounded-lg border border-orange-200 bg-orange-50 px-4 py-3 text-sm text-orange-800 dark:border-orange-900 dark:bg-orange-950/40 dark:text-orange-300">
+                        <AlarmClock className="mt-0.5 size-4 shrink-0" />
+                        <p>
+                            {__(
+                                'This equipment was due back on :date and has not been returned.',
+                                {
+                                    date: formatPlannedDateTime(
+                                        usage.planned_return_date,
+                                    ),
+                                },
+                            )}
+                        </p>
+                    </div>
+                )}
+
+                <div className="grid gap-6 lg:grid-cols-3">
+                    <div className="space-y-6 lg:col-span-2">
+                        <SectionCard
+                            title={__('Loan Period')}
+                            icon={<CalendarRange className="size-4" />}
+                            flush
+                        >
+                            <div className="grid grid-cols-1 gap-px bg-border sm:grid-cols-2 [&_p:last-child]:text-base">
+                                <Metric
+                                    label={__('Planned Start')}
+                                    value={formatPlannedDateTime(
+                                        usage.planned_start_date,
+                                    )}
+                                />
+                                <Metric
+                                    label={__('Planned Return')}
+                                    value={formatPlannedDateTime(
+                                        usage.planned_return_date,
+                                    )}
+                                />
+                                <Metric
+                                    label={__('Handed Over')}
+                                    value={formatRecordedDateTime(
+                                        usage.actual_start_date,
+                                    )}
+                                />
+                                <Metric
+                                    label={__('Returned')}
+                                    value={formatRecordedDateTime(
+                                        usage.actual_return_date,
+                                    )}
+                                />
                             </div>
-                            <Separator />
-                            <div className="flex flex-col gap-1">
-                                <span className="text-sm font-medium text-muted-foreground">
-                                    {__('Purpose')}
-                                </span>
-                                <p className="text-sm whitespace-pre-wrap">
-                                    {u.purpose}
+                        </SectionCard>
+
+                        <SectionCard
+                            title={__('Purpose')}
+                            icon={<FileText className="size-4" />}
+                        >
+                            <p className="text-sm leading-relaxed whitespace-pre-line text-foreground">
+                                {usage.purpose || (
+                                    <span className="text-muted-foreground">
+                                        {__('No purpose given.')}
+                                    </span>
+                                )}
+                            </p>
+                        </SectionCard>
+
+                        <SectionCard
+                            title={__('Approval History')}
+                            icon={<History className="size-4" />}
+                            flush
+                        >
+                            <DecisionHistory
+                                decisions={(
+                                    usage.equipment_usage_approvals ?? []
+                                )
+                                    .filter(
+                                        (approval) =>
+                                            approval.status !== 'pending',
+                                    )
+                                    .map((approval) => ({
+                                        id: approval.id,
+                                        status: approval.status as
+                                            | 'approved'
+                                            | 'rejected',
+                                        notes: approval.notes,
+                                        at: approval.approved_at,
+                                        approver: approval.approver ?? null,
+                                    }))}
+                                emptyText={
+                                    usage.status === 'requested'
+                                        ? __(
+                                              'Waiting for an equipment manager to decide.',
+                                          )
+                                        : __('No decision was recorded.')
+                                }
+                            />
+                        </SectionCard>
+                    </div>
+
+                    <div className="space-y-6">
+                        <SectionCard
+                            title={__('Equipment')}
+                            icon={<Monitor className="size-4" />}
+                        >
+                            {item ? (
+                                <dl className="space-y-3 text-sm">
+                                    <div>
+                                        {mayOpenEquipment ? (
+                                            <Link
+                                                href={equipmentShow(item.id)}
+                                                className="font-medium text-foreground hover:underline"
+                                            >
+                                                {title}
+                                            </Link>
+                                        ) : (
+                                            <p className="font-medium text-foreground">
+                                                {title}
+                                            </p>
+                                        )}
+                                    </div>
+                                    <div className="flex items-center justify-between gap-3">
+                                        <dt className="text-muted-foreground">
+                                            {__('Equipment Number')}
+                                        </dt>
+                                        <dd className="font-mono text-foreground">
+                                            {item.equipment_number}
+                                        </dd>
+                                    </div>
+                                    {item.serial_number && (
+                                        <div className="flex items-center justify-between gap-3">
+                                            <dt className="text-muted-foreground">
+                                                {__('Serial Number')}
+                                            </dt>
+                                            <dd className="font-mono text-foreground">
+                                                {item.serial_number}
+                                            </dd>
+                                        </div>
+                                    )}
+                                    <div className="flex items-center justify-between gap-3">
+                                        <dt className="text-muted-foreground">
+                                            {__('Condition')}
+                                        </dt>
+                                        <dd className="text-foreground capitalize">
+                                            {__(item.condition)}
+                                        </dd>
+                                    </div>
+                                </dl>
+                            ) : (
+                                <p className="text-sm text-muted-foreground">
+                                    —
                                 </p>
-                            </div>
-                            <Separator />
-                            <div className="flex flex-col gap-2">
-                                <span className="text-sm font-medium text-muted-foreground">
-                                    {__('Planned Period')}
-                                </span>
-                                <div className="flex items-start gap-2 text-sm">
-                                    <Clock className="mt-0.5 size-4 shrink-0 text-muted-foreground" />
-                                    <div className="flex flex-col">
-                                        <span>
-                                            {__('Start: :date', {
-                                                date: dateFormatter.format(
-                                                    new Date(
-                                                        u.planned_start_date,
-                                                    ),
-                                                ),
-                                            })}
-                                        </span>
-                                        <span>
-                                            {__('Return: :date', {
-                                                date: dateFormatter.format(
-                                                    new Date(
-                                                        u.planned_return_date,
-                                                    ),
-                                                ),
-                                            })}
-                                        </span>
-                                    </div>
-                                </div>
-                            </div>
-                            {u.actual_start_date && (
-                                <>
-                                    <Separator />
-                                    <div className="flex flex-col gap-2">
-                                        <span className="text-sm font-medium text-muted-foreground">
-                                            {__('Actual Period')}
-                                        </span>
-                                        <div className="flex items-start gap-2 text-sm">
-                                            <Clock className="mt-0.5 size-4 shrink-0 text-green-600" />
-                                            <div className="flex flex-col">
-                                                <span>
-                                                    {__('Started: :date', {
-                                                        date: dateFormatter.format(
-                                                            new Date(
-                                                                u.actual_start_date,
-                                                            ),
-                                                        ),
-                                                    })}
-                                                </span>
-                                                {u.actual_return_date && (
-                                                    <span>
-                                                        {__('Returned: :date', {
-                                                            date: dateFormatter.format(
-                                                                new Date(
-                                                                    u.actual_return_date,
-                                                                ),
-                                                            ),
-                                                        })}
-                                                    </span>
-                                                )}
-                                            </div>
-                                        </div>
-                                    </div>
-                                </>
                             )}
-                            {u.approved_by && (
-                                <>
-                                    <Separator />
-                                    <div className="flex items-center justify-between">
-                                        <span className="text-sm font-medium text-muted-foreground">
-                                            {__('Action By')}
-                                        </span>
-                                        <span className="text-sm font-medium">
-                                            {u.approved_by?.name}
-                                        </span>
-                                    </div>
-                                </>
+                        </SectionCard>
+
+                        <SectionCard
+                            title={__('Borrower')}
+                            icon={<User className="size-4" />}
+                        >
+                            {usage.borrower ? (
+                                <div className="space-y-2 text-sm">
+                                    <p className="font-medium text-foreground">
+                                        {usage.borrower.name}
+                                    </p>
+                                    {usage.borrower.email && (
+                                        <p className="flex items-center gap-2 text-muted-foreground">
+                                            <Mail className="size-4" />
+                                            {usage.borrower.email}
+                                        </p>
+                                    )}
+                                    <p className="text-xs text-muted-foreground tabular-nums">
+                                        {__('Requested on :date', {
+                                            date: formatRecordedDateTime(
+                                                usage.created_at,
+                                            ),
+                                        })}
+                                    </p>
+                                </div>
+                            ) : (
+                                <p className="text-sm text-muted-foreground">
+                                    —
+                                </p>
                             )}
-                        </CardContent>
-                    </Card>
-
-                    <div className="flex flex-col gap-6">
-                        <Card>
-                            <CardHeader>
-                                <CardTitle className="flex items-center gap-2">
-                                    <User className="size-5 text-primary" />
-                                    {__('Borrower Information')}
-                                </CardTitle>
-                            </CardHeader>
-                            <CardContent className="grid gap-4">
-                                <div className="flex items-center justify-between">
-                                    <span className="text-sm font-medium text-muted-foreground">
-                                        {__('Name')}
-                                    </span>
-                                    <span className="font-medium">
-                                        {u.borrower?.name}
-                                    </span>
-                                </div>
-                                <Separator />
-                                <div className="flex items-center justify-between">
-                                    <span className="text-sm font-medium text-muted-foreground">
-                                        {__('Email')}
-                                    </span>
-                                    <span className="text-sm">
-                                        {u.borrower?.email}
-                                    </span>
-                                </div>
-                            </CardContent>
-                        </Card>
-
-                        <Card>
-                            <CardHeader>
-                                <CardTitle className="flex items-center gap-2">
-                                    <Package className="size-5 text-primary" />
-                                    {__('Equipment Information')}
-                                </CardTitle>
-                            </CardHeader>
-                            <CardContent className="grid gap-4">
-                                <div className="flex items-center justify-between">
-                                    <span className="text-sm font-medium text-muted-foreground">
-                                        {__('Equipment No.')}
-                                    </span>
-                                    <span className="font-medium">
-                                        {u.equipment?.equipment_number}
-                                    </span>
-                                </div>
-                                <Separator />
-                                <div className="flex items-center justify-between">
-                                    <span className="text-sm font-medium text-muted-foreground">
-                                        {__('Model')}
-                                    </span>
-                                    <span className="text-sm">
-                                        {
-                                            u.equipment?.equipment_model
-                                                ?.model_name
-                                        }
-                                    </span>
-                                </div>
-                                <Separator />
-                                <div className="flex items-center justify-between">
-                                    <span className="text-sm font-medium text-muted-foreground">
-                                        {__('Condition')}
-                                    </span>
-                                    <span className="text-sm capitalize">
-                                        {u.equipment?.condition}
-                                    </span>
-                                </div>
-                            </CardContent>
-                        </Card>
-
-                        {u.equipment_usage_approvals &&
-                            u.equipment_usage_approvals.length > 0 && (
-                                <Card>
-                                    <CardHeader>
-                                        <CardTitle className="text-base">
-                                            {__('Approval History')}
-                                        </CardTitle>
-                                    </CardHeader>
-                                    <CardContent>
-                                        <div className="space-y-4">
-                                            {u.equipment_usage_approvals.map(
-                                                (approval) => (
-                                                    <div
-                                                        key={approval.id}
-                                                        className="flex gap-3 border-l-2 pb-4 pl-4 last:pb-0"
-                                                    >
-                                                        <div className="space-y-1">
-                                                            <div className="flex items-center gap-2">
-                                                                <span className="text-sm font-bold capitalize">
-                                                                    {statusLabels[
-                                                                        approval
-                                                                            .status
-                                                                    ] ??
-                                                                        approval.status}
-                                                                </span>
-                                                                <span className="text-xs text-nowrap text-muted-foreground">
-                                                                    {__(
-                                                                        'by :name',
-                                                                        {
-                                                                            name:
-                                                                                approval
-                                                                                    .approver
-                                                                                    ?.name ??
-                                                                                '',
-                                                                        },
-                                                                    )}
-                                                                </span>
-                                                            </div>
-                                                            {approval.notes && (
-                                                                <p className="text-xs text-muted-foreground italic">
-                                                                    "
-                                                                    {
-                                                                        approval.notes
-                                                                    }
-                                                                    "
-                                                                </p>
-                                                            )}
-                                                        </div>
-                                                    </div>
-                                                ),
-                                            )}
-                                        </div>
-                                    </CardContent>
-                                </Card>
-                            )}
+                        </SectionCard>
                     </div>
                 </div>
             </div>
 
-            <Dialog
-                open={rejectDialogOpen}
-                onOpenChange={(open) => !open && setRejectDialogOpen(false)}
-            >
-                <DialogContent>
-                    <DialogHeader>
-                        <DialogTitle>{__('Reject Loan Request')}</DialogTitle>
-                        <DialogDescription>
-                            {__(
-                                'Please provide a reason for rejecting this equipment loan request.',
-                            )}
-                        </DialogDescription>
-                    </DialogHeader>
-                    <div className="grid gap-4 py-4">
-                        <div className="grid gap-2">
-                            <Label htmlFor="reject-notes">
-                                {__('Rejection Reason')}
-                            </Label>
-                            <Input
-                                id="reject-notes"
-                                value={rejectionNotes}
-                                onChange={(e) =>
-                                    setRejectionNotes(e.target.value)
-                                }
-                                placeholder={__(
-                                    'e.g., Equipment already reserved for that period...',
-                                )}
-                            />
-                        </div>
-                    </div>
-                    <DialogFooter>
-                        <Button
-                            type="button"
-                            variant="outline"
-                            onClick={() => setRejectDialogOpen(false)}
-                        >
-                            {__('Cancel')}
-                        </Button>
-                        <Button
-                            type="button"
-                            variant="destructive"
-                            onClick={handleReject}
-                            disabled={!rejectionNotes}
-                        >
-                            {__('Reject Request')}
-                        </Button>
-                    </DialogFooter>
-                </DialogContent>
-            </Dialog>
+            <LoanFormModal
+                key={formKey}
+                open={formOpen}
+                onOpenChange={setFormOpen}
+                loan={usage}
+                equipment={equipment}
+            />
+
+            <ApprovalDecisionDialog
+                key={decisionKey}
+                decision={decision}
+                onOpenChange={(open) => !open && setDecision(null)}
+                url={
+                    decision
+                        ? EquipmentUsageApprovalController[decision].url(
+                              usage.id,
+                          )
+                        : ''
+                }
+                description={
+                    decision === 'reject'
+                        ? __(
+                              'Reject the loan of :equipment to :name. Tell them why.',
+                              {
+                                  equipment: title,
+                                  name: usage.borrower?.name ?? '',
+                              },
+                          )
+                        : __(
+                              'Approve the loan of :equipment to :name. The equipment is marked as in use.',
+                              {
+                                  equipment: title,
+                                  name: usage.borrower?.name ?? '',
+                              },
+                          )
+                }
+            />
+
+            <ConfirmActionDialog
+                open={returnOpen}
+                title={__('Record Return')}
+                description={__(
+                    'Confirm that :equipment has been returned. It becomes available again.',
+                    { equipment: title },
+                )}
+                confirmLabel={__('Record Return')}
+                icon={<Undo2 className="size-4" />}
+                processing={isReturning}
+                onCancel={() => setReturnOpen(false)}
+                onConfirm={confirmReturn}
+            />
+
+            <ConfirmDeleteDialog
+                open={deleteOpen}
+                title={__('Delete Loan Request')}
+                description={__(
+                    'Delete the loan request for :equipment? This cannot be undone.',
+                    { equipment: title },
+                )}
+                processing={isDeleting}
+                onCancel={() => setDeleteOpen(false)}
+                onConfirm={destroyLoan}
+            />
         </>
     );
 }
 
 EquipmentUsageShow.layout = {
     breadcrumbs: [
-        { title: __('Assets & Facilities'), href: '#' },
         { title: __('Equipment Loans'), href: equipmentUsagesIndex() },
-        { title: __('Request Detail'), href: '#' },
+        { title: __('Detail'), href: '' },
     ],
 };

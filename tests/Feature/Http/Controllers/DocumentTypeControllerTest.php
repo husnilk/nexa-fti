@@ -1,5 +1,6 @@
 <?php
 
+use App\Models\Document;
 use App\Models\DocumentType;
 use App\Models\Permission;
 use App\Models\User;
@@ -27,19 +28,12 @@ test('index displays document types for authorized user', function () {
     );
 });
 
-test('create displays view for authorized user', function () {
-    $response = $this->actingAs($this->user)
-        ->get(route('document-types.create'));
-
-    $response->assertOk();
-    $response->assertInertia(fn ($page) => $page->component('document-types/create'));
-});
-
 test('store saves document type and redirects', function () {
     $name = fake()->name();
     $description = fake()->sentence();
 
     $response = $this->actingAs($this->user)
+        ->from(route('document-types.index'))
         ->post(route('document-types.store'), [
             'name' => $name,
             'description' => $description,
@@ -52,38 +46,13 @@ test('store saves document type and redirects', function () {
     ]);
 });
 
-test('show displays details for authorized user', function () {
-    $documentType = DocumentType::factory()->create();
-
-    $response = $this->actingAs($this->user)
-        ->get(route('document-types.show', $documentType));
-
-    $response->assertOk();
-    $response->assertInertia(fn ($page) => $page
-        ->component('document-types/show')
-        ->has('documentType')
-    );
-});
-
-test('edit displays form for authorized user', function () {
-    $documentType = DocumentType::factory()->create();
-
-    $response = $this->actingAs($this->user)
-        ->get(route('document-types.edit', $documentType));
-
-    $response->assertOk();
-    $response->assertInertia(fn ($page) => $page
-        ->component('document-types/edit')
-        ->has('documentType')
-    );
-});
-
 test('update modifies document type and redirects', function () {
     $documentType = DocumentType::factory()->create();
     $newName = fake()->name();
     $newDescription = fake()->sentence();
 
     $response = $this->actingAs($this->user)
+        ->from(route('document-types.index'))
         ->put(route('document-types.update', $documentType), [
             'name' => $newName,
             'description' => $newDescription,
@@ -105,6 +74,21 @@ test('destroy deletes document type and redirects', function () {
 
     $response->assertRedirect(route('document-types.index'));
     $this->assertModelMissing($documentType);
+});
+
+test('a document type used by documents cannot be deleted', function () {
+    $documentType = DocumentType::factory()->create();
+    Document::factory()->create(['document_type_id' => $documentType->id]);
+
+    $this->actingAs($this->user)
+        ->get(route('document-types.index'))
+        ->assertInertia(fn ($page) => $page->where('documentTypes.0.documents_count', 1));
+
+    $this->actingAs($this->user)
+        ->delete(route('document-types.destroy', $documentType))
+        ->assertRedirect(route('document-types.index'));
+
+    $this->assertModelExists($documentType);
 });
 
 test('guest cannot manage document types', function () {

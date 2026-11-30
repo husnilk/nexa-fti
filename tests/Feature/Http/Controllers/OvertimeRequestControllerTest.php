@@ -1,186 +1,168 @@
 <?php
 
-namespace Tests\Feature\Http\Controllers;
-
-use App\Http\Controllers\OvertimeRequestController;
-use App\Http\Requests\OvertimeRequestControllerStoreRequest;
-use App\Http\Requests\OvertimeRequestControllerUpdateRequest;
 use App\Models\Employee;
 use App\Models\OvertimeRequest;
-use App\Models\SubmittedBy;
-use Illuminate\Foundation\Testing\RefreshDatabase;
-use Illuminate\Foundation\Testing\WithFaker;
-use Illuminate\Support\Carbon;
-use JMac\Testing\Traits\AdditionalAssertions;
-use PHPUnit\Framework\Attributes\Test;
-use Tests\TestCase;
+use App\Models\OvertimeRequestMember;
+use App\Models\Permission;
+use App\Models\User;
+use Illuminate\Foundation\Http\Middleware\PreventRequestForgery;
+use Inertia\Testing\AssertableInertia as Assert;
+use Spatie\Permission\PermissionRegistrar;
 
-/**
- * @see OvertimeRequestController
- */
-final class OvertimeRequestControllerTest extends TestCase
-{
-    use AdditionalAssertions, RefreshDatabase, WithFaker;
+use function Pest\Laravel\actingAs;
 
-    #[Test]
-    public function index_displays_view(): void
-    {
-        $overtimeRequests = OvertimeRequest::factory()->count(3)->create();
+beforeEach(function () {
+    $this->withoutMiddleware(PreventRequestForgery::class);
+    app()[PermissionRegistrar::class]->forgetCachedPermissions();
+    Permission::findOrCreate('overtime.view', 'web');
+    Permission::findOrCreate('overtime.manage', 'web');
 
-        $response = $this->get(route('overtime-requests.index'));
+    // The manager has an employee profile so they can approve; EmployeeFactory
+    // makes its own throwaway user a super-admin, not this one.
+    $this->manager = User::factory()->create();
+    $this->managerEmployee = Employee::factory()->create(['id' => $this->manager->id]);
+    $this->manager->givePermissionTo(['overtime.view', 'overtime.manage']);
+});
 
-        $response->assertOk();
-        $response->assertViewIs('overtimeRequest.index');
-        $response->assertViewHas('overtimeRequests', $overtimeRequests);
-    }
+test('the overtime pages need overtime.view and the actions overtime.manage', function () {
+    $viewer = User::factory()->create();
+    $viewer->givePermissionTo('overtime.view');
+    $overtimeRequest = OvertimeRequest::factory()->pending()->create();
 
-    #[Test]
-    public function create_displays_view(): void
-    {
-        $response = $this->get(route('overtime-requests.create'));
+    actingAs(User::factory()->create())->get(route('overtime-requests.index'))->assertForbidden();
+    actingAs($viewer)->get(route('overtime-requests.index'))->assertOk();
+    actingAs($viewer)->post(route('overtime-requests.approve', $overtimeRequest))->assertForbidden();
+    actingAs($viewer)->delete(route('overtime-requests.destroy', $overtimeRequest))->assertForbidden();
+});
 
-        $response->assertOk();
-        $response->assertViewIs('overtimeRequest.create');
-    }
+test('lists requests filtered by search and status, with counts and the form options', function () {
+    OvertimeRequest::factory()->pending()->create(['title' => 'Server migration weekend']);
+    OvertimeRequest::factory()->pending()->create(['title' => 'Exam grading']);
+    OvertimeRequest::factory()->create(['title' => 'Server patching', 'status' => 'approved']);
 
-    #[Test]
-    public function store_uses_form_request_validation(): void
-    {
-        $this->assertActionUsesFormRequest(
-            OvertimeRequestController::class,
-            'store',
-            OvertimeRequestControllerStoreRequest::class
-        );
-    }
+    actingAs($this->manager)
+        ->get(route('overtime-requests.index', ['search' => 'Server', 'status' => 'pending']))
+        ->assertInertia(fn (Assert $page) => $page
+            ->component('overtime-requests/index')
+            ->has('overtimeRequests.data', 1)
+            ->where('overtimeRequests.data.0.title', 'Server migration weekend')
+            ->where('summary.pending', 2)
+            ->where('summary.approved', 1)
+            ->has('employees')
+            ->where('filters.status', 'pending'));
+});
 
-    #[Test]
-    public function store_saves_and_redirects(): void
-    {
-        $request_number = fake()->word();
-        $title = fake()->sentence(4);
-        $request_date = Carbon::parse(fake()->date());
-        $planned_start_time = Carbon::parse(fake()->dateTime());
-        $planned_end_time = Carbon::parse(fake()->dateTime());
-        $submitted_by = SubmittedBy::factory()->create();
-        $status = fake()->randomElement(/** enum_attributes **/);
-        $submitted_by = Employee::factory()->create();
-        $approved_by = Employee::factory()->create();
+test('stores a request with its members and returns to the list', function () {
+    $requester = Employee::factory()->create();
+    $member = Employee::factory()->create();
 
-        $response = $this->post(route('overtime-requests.store'), [
-            'request_number' => $request_number,
-            'title' => $title,
-            'request_date' => $request_date->toDateString(),
-            'planned_start_time' => $planned_start_time->toDateTimeString(),
-            'planned_end_time' => $planned_end_time->toDateTimeString(),
-            'submitted_by' => $submitted_by->id,
-            'status' => $status,
-            'submitted_by_id' => $submitted_by->id,
-            'approved_by_id' => $approved_by->id,
-        ]);
+    actingAs($this->manager)
+        ->from(route('overtime-requests.index'))
+        ->post(route('overtime-requests.store'), [
+            'request_number' => 'OT-20261130-0001',
+            'title' => 'Server migration weekend',
+            'description' => null,
+            'request_date' => '2026-12-05',
+            'planned_start_time' => '2026-12-05T17:00',
+            'planned_end_time' => '2026-12-05T21:00',
+            'submitted_by' => $requester->id,
+            'members' => [
+                ['employee_id' => $member->id, 'role' => 'Operator', 'job_desc' => null, 'planned_hours' => 4],
+            ],
+        ])
+        ->assertSessionHasNoErrors()
+        ->assertRedirect(route('overtime-requests.index'));
 
-        $overtimeRequests = OvertimeRequest::query()
-            ->where('request_number', $request_number)
-            ->where('title', $title)
-            ->where('request_date', $request_date)
-            ->where('planned_start_time', $planned_start_time)
-            ->where('planned_end_time', $planned_end_time)
-            ->where('submitted_by', $submitted_by->id)
-            ->where('status', $status)
-            ->where('submitted_by_id', $submitted_by->id)
-            ->where('approved_by_id', $approved_by->id)
-            ->get();
-        $this->assertCount(1, $overtimeRequests);
-        $overtimeRequest = $overtimeRequests->first();
+    $overtimeRequest = OvertimeRequest::firstWhere('request_number', 'OT-20261130-0001');
 
-        $response->assertRedirect(route('overtimeRequests.index'));
-        $response->assertSessionHas('overtimeRequest.id', $overtimeRequest->id);
-    }
+    expect($overtimeRequest->status)->toBe('pending')
+        ->and($overtimeRequest->submitted_by)->toBe($requester->id)
+        ->and($overtimeRequest->members()->pluck('employee_id')->all())->toBe([$member->id]);
+});
 
-    #[Test]
-    public function show_displays_view(): void
-    {
-        $overtimeRequest = OvertimeRequest::factory()->create();
+test('rejects a request without members or with the end before the start', function () {
+    actingAs($this->manager)
+        ->from(route('overtime-requests.index'))
+        ->post(route('overtime-requests.store'), [
+            'request_number' => 'OT-1',
+            'title' => 'Late work',
+            'request_date' => '2026-12-05',
+            'planned_start_time' => '2026-12-05T21:00',
+            'planned_end_time' => '2026-12-05T17:00',
+            'submitted_by' => $this->managerEmployee->id,
+            'members' => [],
+        ])
+        ->assertSessionHasErrors(['members', 'planned_end_time']);
 
-        $response = $this->get(route('overtime-requests.show', $overtimeRequest));
+    expect(OvertimeRequest::count())->toBe(0);
+});
 
-        $response->assertOk();
-        $response->assertViewIs('overtimeRequest.show');
-        $response->assertViewHas('overtimeRequest', $overtimeRequest);
-    }
+test('shows a request with its members and approval log', function () {
+    $overtimeRequest = OvertimeRequest::factory()->pending()->create();
+    OvertimeRequestMember::factory()->create(['overtime_request_id' => $overtimeRequest->id]);
 
-    #[Test]
-    public function edit_displays_view(): void
-    {
-        $overtimeRequest = OvertimeRequest::factory()->create();
+    actingAs($this->manager)
+        ->get(route('overtime-requests.show', $overtimeRequest))
+        ->assertInertia(fn (Assert $page) => $page
+            ->component('overtime-requests/show')
+            ->has('overtimeRequest.members', 1)
+            ->has('overtimeRequest.approval_logs', 0));
+});
 
-        $response = $this->get(route('overtime-requests.edit', $overtimeRequest));
+test('approving records the signed-in employee as the approver', function () {
+    $overtimeRequest = OvertimeRequest::factory()->pending()->create();
 
-        $response->assertOk();
-        $response->assertViewIs('overtimeRequest.edit');
-        $response->assertViewHas('overtimeRequest', $overtimeRequest);
-    }
+    actingAs($this->manager)
+        ->from(route('overtime-requests.show', $overtimeRequest))
+        ->post(route('overtime-requests.approve', $overtimeRequest), ['notes' => 'Go ahead'])
+        ->assertSessionHasNoErrors()
+        ->assertRedirect(route('overtime-requests.show', $overtimeRequest));
 
-    #[Test]
-    public function update_uses_form_request_validation(): void
-    {
-        $this->assertActionUsesFormRequest(
-            OvertimeRequestController::class,
-            'update',
-            OvertimeRequestControllerUpdateRequest::class
-        );
-    }
+    $overtimeRequest->refresh();
 
-    #[Test]
-    public function update_redirects(): void
-    {
-        $overtimeRequest = OvertimeRequest::factory()->create();
-        $request_number = fake()->word();
-        $title = fake()->sentence(4);
-        $request_date = Carbon::parse(fake()->date());
-        $planned_start_time = Carbon::parse(fake()->dateTime());
-        $planned_end_time = Carbon::parse(fake()->dateTime());
-        $submitted_by = SubmittedBy::factory()->create();
-        $status = fake()->randomElement(/** enum_attributes **/);
-        $submitted_by = Employee::factory()->create();
-        $approved_by = Employee::factory()->create();
+    expect($overtimeRequest->status)->toBe('approved')
+        ->and($overtimeRequest->approved_by)->toBe($this->managerEmployee->id)
+        ->and($overtimeRequest->approvalLogs()->first()->only(['approver_id', 'status', 'notes']))
+        ->toBe(['approver_id' => $this->managerEmployee->id, 'status' => 'approved', 'notes' => 'Go ahead']);
+});
 
-        $response = $this->put(route('overtime-requests.update', $overtimeRequest), [
-            'request_number' => $request_number,
-            'title' => $title,
-            'request_date' => $request_date->toDateString(),
-            'planned_start_time' => $planned_start_time->toDateTimeString(),
-            'planned_end_time' => $planned_end_time->toDateTimeString(),
-            'submitted_by' => $submitted_by->id,
-            'status' => $status,
-            'submitted_by_id' => $submitted_by->id,
-            'approved_by_id' => $approved_by->id,
-        ]);
+test('rejecting needs notes and records the signed-in employee', function () {
+    $overtimeRequest = OvertimeRequest::factory()->pending()->create();
 
-        $overtimeRequest->refresh();
+    actingAs($this->manager)
+        ->post(route('overtime-requests.reject', $overtimeRequest), ['notes' => ''])
+        ->assertSessionHasErrors('notes');
 
-        $response->assertRedirect(route('overtimeRequests.index'));
-        $response->assertSessionHas('overtimeRequest.id', $overtimeRequest->id);
+    actingAs($this->manager)
+        ->post(route('overtime-requests.reject', $overtimeRequest), ['notes' => 'No budget'])
+        ->assertSessionHasNoErrors();
 
-        $this->assertEquals($request_number, $overtimeRequest->request_number);
-        $this->assertEquals($title, $overtimeRequest->title);
-        $this->assertEquals($request_date, $overtimeRequest->request_date);
-        $this->assertEquals($planned_start_time, $overtimeRequest->planned_start_time);
-        $this->assertEquals($planned_end_time, $overtimeRequest->planned_end_time);
-        $this->assertEquals($submitted_by->id, $overtimeRequest->submitted_by);
-        $this->assertEquals($status, $overtimeRequest->status);
-        $this->assertEquals($submitted_by->id, $overtimeRequest->submitted_by_id);
-        $this->assertEquals($approved_by->id, $overtimeRequest->approved_by_id);
-    }
+    expect($overtimeRequest->refresh()->status)->toBe('rejected')
+        ->and($overtimeRequest->approvalLogs()->value('approver_id'))->toBe($this->managerEmployee->id);
+});
 
-    #[Test]
-    public function destroy_deletes_and_redirects(): void
-    {
-        $overtimeRequest = OvertimeRequest::factory()->create();
+test('does not decide a request that is not pending or without an employee profile', function () {
+    $approved = OvertimeRequest::factory()->create(['status' => 'approved']);
+    $pending = OvertimeRequest::factory()->pending()->create();
+    $managerWithoutProfile = User::factory()->create();
+    $managerWithoutProfile->givePermissionTo(['overtime.view', 'overtime.manage']);
 
-        $response = $this->delete(route('overtime-requests.destroy', $overtimeRequest));
+    actingAs($this->manager)->post(route('overtime-requests.reject', $approved), ['notes' => 'Too late']);
+    actingAs($managerWithoutProfile)->post(route('overtime-requests.approve', $pending));
 
-        $response->assertRedirect(route('overtimeRequests.index'));
+    expect($approved->refresh()->status)->toBe('approved')
+        ->and($pending->refresh()->status)->toBe('pending')
+        ->and($approved->approvalLogs()->count() + $pending->approvalLogs()->count())->toBe(0);
+});
 
-        $this->assertModelMissing($overtimeRequest);
-    }
-}
+test('deletes a request together with its members', function () {
+    $overtimeRequest = OvertimeRequest::factory()->create();
+    OvertimeRequestMember::factory()->create(['overtime_request_id' => $overtimeRequest->id]);
+
+    actingAs($this->manager)
+        ->delete(route('overtime-requests.destroy', $overtimeRequest))
+        ->assertRedirect(route('overtime-requests.index'));
+
+    expect(OvertimeRequest::find($overtimeRequest->id))->toBeNull()
+        ->and(OvertimeRequestMember::where('overtime_request_id', $overtimeRequest->id)->exists())->toBeFalse();
+});

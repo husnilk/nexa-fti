@@ -34,9 +34,7 @@ class InventoryProcurement extends Model
     protected function casts(): array
     {
         return [
-            'created_by' => 'integer',
-            'approved_at' => 'timestamp',
-            'created_by_id' => 'integer',
+            'approved_at' => 'datetime',
         ];
     }
 

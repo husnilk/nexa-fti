@@ -60,7 +60,7 @@ final class HolidayControllerTest extends TestCase
         $date = fake()->date();
         $name = fake()->name();
 
-        $response = $this->actingAs($this->admin)->post(route('holidays.store'), [
+        $response = $this->actingAs($this->admin)->from(route('holidays.index'))->post(route('holidays.store'), [
             'date' => $date,
             'name' => $name,
         ]);
@@ -103,7 +103,7 @@ final class HolidayControllerTest extends TestCase
         $date = fake()->date();
         $name = fake()->name();
 
-        $response = $this->actingAs($this->admin)->put(route('holidays.update', $holiday), [
+        $response = $this->actingAs($this->admin)->from(route('holidays.show', $holiday))->put(route('holidays.update', $holiday), [
             'date' => $date,
             'name' => $name,
         ]);
@@ -112,7 +112,7 @@ final class HolidayControllerTest extends TestCase
 
         $holiday->refresh();
 
-        $response->assertRedirect(route('holidays.index'));
+        $response->assertRedirect(route('holidays.show', $holiday));
 
         $this->assertEquals($date, $holiday->date->toDateString());
         $this->assertEquals($name, $holiday->name);

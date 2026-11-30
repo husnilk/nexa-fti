@@ -22,20 +22,20 @@ class DocumentTypeController extends Controller
         }
     }
 
+    /**
+     * Every document type with how many documents use it, so the page can tell
+     * which ones are safe to delete.
+     */
     public function index(Request $request): Response
     {
         $this->authorizeAccess($request, 'document.view');
 
         return Inertia::render('document-types/index', [
-            'documentTypes' => DocumentType::all(),
+            'documentTypes' => DocumentType::query()
+                ->withCount('documents')
+                ->orderBy('name')
+                ->get(),
         ]);
-    }
-
-    public function create(Request $request): Response
-    {
-        $this->authorizeAccess($request, 'document.manage');
-
-        return Inertia::render('document-types/create');
     }
 
     public function store(DocumentTypeStoreRequest $request): RedirectResponse
@@ -44,25 +44,9 @@ class DocumentTypeController extends Controller
 
         DocumentType::create($request->validated());
 
-        return redirect()->route('document-types.index')->with('success', __('Document type created successfully.'));
-    }
+        Inertia::flash('toast', ['type' => 'success', 'message' => __('Document type created successfully.')]);
 
-    public function show(Request $request, DocumentType $documentType): Response
-    {
-        $this->authorizeAccess($request, 'document.view');
-
-        return Inertia::render('document-types/show', [
-            'documentType' => $documentType,
-        ]);
-    }
-
-    public function edit(Request $request, DocumentType $documentType): Response
-    {
-        $this->authorizeAccess($request, 'document.manage');
-
-        return Inertia::render('document-types/edit', [
-            'documentType' => $documentType,
-        ]);
+        return back();
     }
 
     public function update(DocumentTypeUpdateRequest $request, DocumentType $documentType): RedirectResponse
@@ -71,15 +55,26 @@ class DocumentTypeController extends Controller
 
         $documentType->update($request->validated());
 
-        return redirect()->route('document-types.index')->with('success', __('Document type updated successfully.'));
+        Inertia::flash('toast', ['type' => 'success', 'message' => __('Document type updated successfully.')]);
+
+        return back();
     }
 
+    /** Delete a document type no document uses; one in use is refused. */
     public function destroy(Request $request, DocumentType $documentType): RedirectResponse
     {
         $this->authorizeAccess($request, 'document.manage');
 
+        if ($documentType->documents()->exists()) {
+            Inertia::flash('toast', ['type' => 'error', 'message' => __('This document type is used by documents and cannot be deleted.')]);
+
+            return redirect()->route('document-types.index');
+        }
+
         $documentType->delete();
 
-        return redirect()->route('document-types.index')->with('success', __('Document type deleted successfully.'));
+        Inertia::flash('toast', ['type' => 'success', 'message' => __('Document type deleted successfully.')]);
+
+        return redirect()->route('document-types.index');
     }
 }

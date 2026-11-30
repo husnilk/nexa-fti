@@ -208,5 +208,20 @@ test('authorized user can view organization structure', function () {
             ->has('organizations', 1)
             ->where('organizations.0.name', 'Structure Org')
             ->where('organizations.0.organization_type.name', 'Fakultas')
+            ->has('organizationTypes')
         );
+});
+
+test('creating an organization from the structure page returns to it', function () {
+    actingAs($this->manager)
+        ->from(route('organizations.structure'))
+        ->post(route('organizations.store'), [
+            'organization_type_id' => $this->fakultasType->id,
+            'name' => 'Fakultas Baru',
+            'code' => 'FBARU',
+            'is_active' => true,
+        ])
+        ->assertRedirect(route('organizations.structure'));
+
+    $this->assertDatabaseHas('organizations', ['code' => 'FBARU']);
 });

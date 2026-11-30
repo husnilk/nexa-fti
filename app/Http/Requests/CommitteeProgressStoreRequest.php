@@ -2,6 +2,7 @@
 
 namespace App\Http\Requests;
 
+use Illuminate\Contracts\Validation\ValidationRule;
 use Illuminate\Foundation\Http\FormRequest;
 
 class CommitteeProgressStoreRequest extends FormRequest
@@ -16,19 +17,19 @@ class CommitteeProgressStoreRequest extends FormRequest
 
     /**
      * Get the validation rules that apply to the request.
+     *
+     * @return array<string, ValidationRule|array<mixed>|string>
      */
     public function rules(): array
     {
         return [
-            'committee_id' => ['required'],
+            'committee_id' => ['required', 'string', 'exists:committees,id'],
             'progress_date' => ['required', 'date'],
-            'progress_percentage' => ['required', 'numeric', 'between:-999.99,999.99'],
+            'progress_percentage' => ['required', 'numeric', 'between:0,100'],
             'summary' => ['required', 'string'],
             'issues' => ['nullable', 'string'],
             'risks' => ['nullable', 'string'],
             'next_plan' => ['nullable', 'string'],
-            'reported_by' => ['required'],
-            'reported_by_id' => ['required', 'string', 'exists:employees,id'],
         ];
     }
 }

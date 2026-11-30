@@ -1,281 +1,472 @@
-import { Head, Link, usePage } from '@inertiajs/react';
+import { Head, router } from '@inertiajs/react';
 import {
+    CircleCheck,
+    CircleX,
+    ClipboardCheck,
     Eye,
-    Search,
-    CheckCircle,
-    Clock,
-    XCircle,
-    AlertCircle,
+    Inbox,
+    ListChecks,
+    MoreHorizontal,
 } from 'lucide-react';
-import { useState } from 'react';
-import Heading from '@/components/heading';
+import { useEffect, useState } from 'react';
+import LeaveApprovalController from '@/actions/App/Http/Controllers/LeaveApprovalController';
+import type { ApprovalDecision } from '@/components/approval-decision-dialog';
+import { ApprovalDecisionDialog } from '@/components/approval-decision-dialog';
+import type { Paginated } from '@/components/management-ui';
+import {
+    EmptyState,
+    PageHeader,
+    PaginationFooter,
+    SearchInput,
+    Stat,
+    StatGroup,
+    TableCard,
+    tableHeadRowClass,
+    tableRowClass,
+} from '@/components/management-ui';
+import { RequestStatusBadge } from '@/components/request-status-badge';
+import { Avatar, AvatarFallback } from '@/components/ui/avatar';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import { Card, CardContent } from '@/components/ui/card';
-import { Input } from '@/components/ui/input';
+import {
+    DropdownMenu,
+    DropdownMenuContent,
+    DropdownMenuItem,
+    DropdownMenuSeparator,
+    DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu';
+import {
+    Select,
+    SelectContent,
+    SelectItem,
+    SelectTrigger,
+    SelectValue,
+} from '@/components/ui/select';
+import { useDebounce } from '@/hooks/use-debounce';
+import { useInitials } from '@/hooks/use-initials';
 import { __ } from '@/lib/i18n';
-import type { Auth, LeaveRequest, LeaveStatus } from '@/types';
+import { formatAttendanceDate } from '@/pages/employee-attendances/components/attendance-utils';
+import {
+    isMyTurn,
+    myApproval,
+} from '@/pages/leave-approvals/components/approval-utils';
+import {
+    index as leaveApprovalsIndex,
+    show as leaveApprovalShow,
+} from '@/routes/leave-approvals';
+import type { LeaveRequest } from '@/types';
 
-interface PageProps {
-    auth: Auth;
-    leaveRequests: {
-        data: LeaveRequest[];
-        links: any[];
+type Scope = 'awaiting' | 'all';
+
+type PageProps = {
+    leaveRequests: Paginated<LeaveRequest>;
+    summary: {
+        awaiting: number;
+        approved: number;
+        rejected: number;
+        assigned: number;
     };
-}
-
-const statusColors: Record<LeaveStatus, string> = {
-    pending:
-        'bg-yellow-100 text-yellow-800 dark:bg-yellow-900 dark:text-yellow-300',
-    approved:
-        'bg-green-100 text-green-800 dark:bg-green-900 dark:text-green-300',
-    rejected: 'bg-red-100 text-red-800 dark:bg-red-900 dark:text-red-300',
-    cancelled: 'bg-gray-100 text-gray-800 dark:bg-gray-900 dark:text-gray-300',
+    currentEmployeeId: string;
+    perPageOptions: number[];
+    filters: { search: string; scope: Scope; per_page: number };
 };
 
-const statusLabels: Record<string, string> = {
-    pending: __('Pending'),
-    approved: __('Approved'),
-    rejected: __('Rejected'),
-    cancelled: __('Cancelled'),
-};
+export default function LeaveApprovalIndex({
+    leaveRequests,
+    summary,
+    currentEmployeeId,
+    perPageOptions,
+    filters,
+}: PageProps) {
+    const getInitials = useInitials();
 
-export default function LeaveApprovalIndex({ leaveRequests }: PageProps) {
-    const { auth } = usePage<PageProps>().props;
-    const [searchTerm, setSearchTerm] = useState('');
-    const [activeTab, setActiveTab] = useState<'pending' | 'all'>('pending');
+    const [search, setSearch] = useState(filters.search || '');
+    const debouncedSearch = useDebounce(search, 400);
+    const currentSearch = filters.search || '';
 
-    const isPendingMyApproval = (req: LeaveRequest) => {
-        const nextPending = req.leave_approvals?.find(
-            (a) => a.status === 'pending',
+    const [deciding, setDeciding] = useState<{
+        request: LeaveRequest;
+        decision: ApprovalDecision;
+    } | null>(null);
+    const [decisionKey, setDecisionKey] = useState(0);
+
+    /** Reload the list with changed filters, back on the first page. */
+    function applyFilters(changes: Partial<PageProps['filters']>): void {
+        const next = { ...filters, search: currentSearch, ...changes };
+
+        router.get(
+            leaveApprovalsIndex(),
+            {
+                search: next.search || undefined,
+                scope: next.scope === 'awaiting' ? undefined : next.scope,
+                per_page: next.per_page,
+            },
+            { preserveState: true, preserveScroll: true, replace: true },
         );
+    }
 
-        return nextPending && nextPending.approver_id === auth.user.id;
-    };
-
-    const filteredRequests = leaveRequests.data.filter((req) => {
-        const matchesSearch =
-            req.employee?.name
-                .toLowerCase()
-                .includes(searchTerm.toLowerCase()) ||
-            req.leave_type?.name
-                .toLowerCase()
-                .includes(searchTerm.toLowerCase()) ||
-            req.reason?.toLowerCase().includes(searchTerm.toLowerCase());
-
-        if (activeTab === 'pending') {
-            return matchesSearch && isPendingMyApproval(req);
+    useEffect(() => {
+        if (debouncedSearch !== currentSearch) {
+            applyFilters({ search: debouncedSearch });
         }
+        // applyFilters reads the current props; only the search drives this.
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [currentSearch, debouncedSearch]);
 
-        return matchesSearch;
-    });
+    function decide(request: LeaveRequest, decision: ApprovalDecision): void {
+        setDecisionKey((key) => key + 1);
+        setDeciding({ request, decision });
+    }
+
+    const isAwaiting = filters.scope === 'awaiting';
+    const decidingLevel = deciding
+        ? myApproval(deciding.request, currentEmployeeId)?.level
+        : undefined;
 
     return (
         <>
             <Head title={__('Leave Approvals')} />
 
-            <div className="flex flex-col gap-6 p-6">
-                <div className="flex flex-col justify-between gap-4 md:flex-row md:items-center">
-                    <Heading
-                        title={__('Leave Approvals')}
-                        description={__(
-                            'Review and process pending employee leave requests sequentially.',
-                        )}
+            <div className="container mx-auto max-w-7xl space-y-6 px-4 py-8">
+                <PageHeader
+                    title={__('Leave Approvals')}
+                    description={__(
+                        'Review and process leave requests assigned to you.',
+                    )}
+                    icon={<ClipboardCheck />}
+                />
+
+                <StatGroup columns={4}>
+                    <Stat
+                        label={__('Awaiting My Action')}
+                        icon={<Inbox className="size-5" />}
+                        value={summary.awaiting}
                     />
-                </div>
+                    <Stat
+                        label={__('Approved by Me')}
+                        icon={<CircleCheck className="size-5" />}
+                        value={summary.approved}
+                    />
+                    <Stat
+                        label={__('Rejected by Me')}
+                        icon={<CircleX className="size-5" />}
+                        value={summary.rejected}
+                    />
+                    <Stat
+                        label={__('All Assigned')}
+                        icon={<ListChecks className="size-5" />}
+                        value={summary.assigned}
+                    />
+                </StatGroup>
 
-                {/* Tabs */}
-                <div className="flex border-b border-muted">
-                    <button
-                        onClick={() => setActiveTab('pending')}
-                        className={`-mb-px border-b-2 px-4 py-2 text-sm font-medium transition-colors ${
-                            activeTab === 'pending'
-                                ? 'border-primary text-primary'
-                                : 'border-transparent text-muted-foreground hover:text-foreground'
-                        }`}
-                    >
-                        {__('Pending My Approval (:count)', {
-                            count: leaveRequests.data.filter(
-                                isPendingMyApproval,
-                            ).length,
-                        })}
-                    </button>
-                    <button
-                        onClick={() => setActiveTab('all')}
-                        className={`-mb-px border-b-2 px-4 py-2 text-sm font-medium transition-colors ${
-                            activeTab === 'all'
-                                ? 'border-primary text-primary'
-                                : 'border-transparent text-muted-foreground hover:text-foreground'
-                        }`}
-                    >
-                        {__('All Assigned Requests (:count)', {
-                            count: leaveRequests.data.length,
-                        })}
-                    </button>
-                </div>
-
-                <div className="flex items-center gap-2">
-                    <div className="relative max-w-sm flex-1">
-                        <Search className="absolute top-2.5 left-2.5 h-4 w-4 text-muted-foreground" />
-                        <Input
-                            placeholder={__('Search requests...')}
-                            className="pl-8"
-                            value={searchTerm}
-                            onChange={(e) => setSearchTerm(e.target.value)}
+                <TableCard
+                    toolbar={
+                        <>
+                            <SearchInput
+                                value={search}
+                                onChange={setSearch}
+                                placeholder={__(
+                                    'Search employee or leave type...',
+                                )}
+                            />
+                            <Select
+                                value={filters.scope}
+                                onValueChange={(value) =>
+                                    applyFilters({ scope: value as Scope })
+                                }
+                            >
+                                <SelectTrigger
+                                    className="w-52 bg-background"
+                                    aria-label={__('Show')}
+                                >
+                                    <SelectValue />
+                                </SelectTrigger>
+                                <SelectContent>
+                                    <SelectItem value="awaiting">
+                                        {__('Awaiting My Action')}
+                                    </SelectItem>
+                                    <SelectItem value="all">
+                                        {__('All Assigned Requests')}
+                                    </SelectItem>
+                                </SelectContent>
+                            </Select>
+                        </>
+                    }
+                    footer={
+                        <PaginationFooter
+                            page={leaveRequests}
+                            perPage={filters.per_page}
+                            perPageOptions={perPageOptions}
+                            onPerPageChange={(per_page) =>
+                                applyFilters({ per_page })
+                            }
                         />
-                    </div>
-                </div>
-
-                <div className="overflow-hidden rounded-md border bg-card">
-                    <table className="w-full text-sm">
+                    }
+                >
+                    <table className="w-full min-w-[920px] border-collapse text-left">
                         <thead>
-                            <tr className="border-b bg-muted/50 transition-colors">
-                                <th className="h-12 px-4 text-left align-middle font-medium text-muted-foreground">
-                                    {__('Employee')}
-                                </th>
-                                <th className="h-12 px-4 text-left align-middle font-medium text-muted-foreground">
+                            <tr className={tableHeadRowClass}>
+                                <th className="px-6 py-3">{__('Employee')}</th>
+                                <th className="px-6 py-3">
                                     {__('Leave Type')}
                                 </th>
-                                <th className="h-12 px-4 text-left align-middle font-medium text-muted-foreground">
-                                    {__('Period')}
-                                </th>
-                                <th className="h-12 px-4 text-left align-middle font-medium text-muted-foreground">
+                                <th className="px-6 py-3">{__('Period')}</th>
+                                <th className="w-20 px-6 py-3 text-right">
                                     {__('Days')}
                                 </th>
-                                <th className="h-12 px-4 text-left align-middle font-medium text-muted-foreground">
+                                <th className="px-6 py-3">
                                     {__('Your Stage')}
                                 </th>
-                                <th className="h-12 px-4 text-left align-middle font-medium text-muted-foreground">
+                                <th className="px-6 py-3">
                                     {__('Overall Status')}
                                 </th>
-                                <th className="h-12 px-4 text-right align-middle font-medium text-muted-foreground">
-                                    {__('Actions')}
+                                <th className="w-16 px-6 py-3">
+                                    <span className="sr-only">
+                                        {__('Actions')}
+                                    </span>
                                 </th>
                             </tr>
                         </thead>
-                        <tbody>
-                            {filteredRequests.map((req) => {
-                                const userApproval = req.leave_approvals?.find(
-                                    (a) => a.approver_id === auth.user.id,
-                                );
-                                const isNext = isPendingMyApproval(req);
-
-                                return (
-                                    <tr
-                                        key={req.id}
-                                        className="border-b transition-colors hover:bg-muted/50"
-                                    >
-                                        <td className="p-4 align-middle font-medium">
-                                            {req.employee?.name}
-                                        </td>
-                                        <td className="p-4 align-middle">
-                                            {req.leave_type?.name}
-                                        </td>
-                                        <td className="p-4 align-middle text-muted-foreground">
-                                            {__(':start to :end', {
-                                                start: req.start_date,
-                                                end: req.end_date,
-                                            })}
-                                        </td>
-                                        <td className="p-4 align-middle font-medium">
-                                            {req.total_days}
-                                        </td>
-                                        <td className="p-4 align-middle">
-                                            {userApproval ? (
-                                                <div className="flex items-center gap-1.5">
-                                                    {userApproval.status ===
-                                                        'approved' && (
-                                                        <CheckCircle className="h-4 w-4 text-green-500" />
-                                                    )}
-                                                    {userApproval.status ===
-                                                        'rejected' && (
-                                                        <XCircle className="h-4 w-4 text-red-500" />
-                                                    )}
-                                                    {userApproval.status ===
-                                                        'pending' &&
-                                                        isNext && (
-                                                            <AlertCircle className="h-4 w-4 animate-pulse text-yellow-500" />
-                                                        )}
-                                                    {userApproval.status ===
-                                                        'pending' &&
-                                                        !isNext && (
-                                                            <Clock className="h-4 w-4 text-muted-foreground" />
-                                                        )}
-                                                    <span className="text-xs font-medium">
-                                                        {__('Level :level', {
-                                                            level: userApproval.level,
-                                                        })}
-                                                        :{' '}
-                                                        {isNext
-                                                            ? __(
-                                                                  'Awaiting Action',
-                                                              )
-                                                            : (
-                                                                  statusLabels[
-                                                                      userApproval
-                                                                          .status
-                                                                  ] ??
-                                                                  userApproval.status
-                                                              ).toUpperCase()}
-                                                    </span>
-                                                </div>
-                                            ) : (
-                                                <span className="text-xs text-muted-foreground">
-                                                    {__('Not in chain')}
-                                                </span>
-                                            )}
-                                        </td>
-                                        <td className="p-4 align-middle">
-                                            <Badge
-                                                variant="outline"
-                                                className={
-                                                    statusColors[req.status]
-                                                }
-                                            >
-                                                {statusLabels[req.status] ??
-                                                    req.status}
-                                            </Badge>
-                                        </td>
-                                        <td className="p-4 text-right align-middle">
-                                            <Button
-                                                variant="ghost"
-                                                size="sm"
-                                                asChild
-                                            >
-                                                <Link
-                                                    href={`/leave-approvals/${req.id}`}
-                                                >
-                                                    <Eye className="mr-1 h-4 w-4" />
-                                                    {__('Detail')}
-                                                </Link>
-                                            </Button>
-                                        </td>
-                                    </tr>
-                                );
-                            })}
-                            {filteredRequests.length === 0 && (
+                        <tbody className="divide-y text-sm">
+                            {leaveRequests.data.length === 0 ? (
                                 <tr>
-                                    <td
-                                        colSpan={7}
-                                        className="p-8 text-center text-muted-foreground"
-                                    >
-                                        {__('No leave requests found.')}
+                                    <td colSpan={7}>
+                                        <EmptyState
+                                            icon={
+                                                <ClipboardCheck className="size-6" />
+                                            }
+                                            title={
+                                                currentSearch
+                                                    ? __(
+                                                          'No leave requests found matching the filters.',
+                                                      )
+                                                    : isAwaiting
+                                                      ? __(
+                                                            'Nothing is waiting for your approval',
+                                                        )
+                                                      : __(
+                                                            'No leave requests are assigned to you',
+                                                        )
+                                            }
+                                        />
                                     </td>
                                 </tr>
+                            ) : (
+                                leaveRequests.data.map((request) => {
+                                    const mine = myApproval(
+                                        request,
+                                        currentEmployeeId,
+                                    );
+                                    const myTurn = isMyTurn(
+                                        request,
+                                        currentEmployeeId,
+                                    );
+
+                                    return (
+                                        <tr
+                                            key={request.id}
+                                            onClick={() =>
+                                                router.visit(
+                                                    leaveApprovalShow.url(
+                                                        request.id,
+                                                    ),
+                                                )
+                                            }
+                                            className={tableRowClass}
+                                        >
+                                            <td className="px-6 py-4">
+                                                <div className="flex items-center gap-3">
+                                                    <Avatar className="size-9">
+                                                        <AvatarFallback className="bg-primary/10 text-xs font-medium text-primary">
+                                                            {getInitials(
+                                                                request.employee
+                                                                    ?.name ??
+                                                                    '',
+                                                            )}
+                                                        </AvatarFallback>
+                                                    </Avatar>
+                                                    <div className="min-w-0">
+                                                        <p className="truncate font-medium text-foreground">
+                                                            {
+                                                                request.employee
+                                                                    ?.name
+                                                            }
+                                                        </p>
+                                                        <p className="truncate font-mono text-xs text-muted-foreground">
+                                                            {
+                                                                request.employee
+                                                                    ?.emp_number
+                                                            }
+                                                        </p>
+                                                    </div>
+                                                </div>
+                                            </td>
+                                            <td className="px-6 py-4 text-foreground">
+                                                {request.leave_type?.name ??
+                                                    '—'}
+                                            </td>
+                                            <td className="px-6 py-4 whitespace-nowrap text-muted-foreground tabular-nums">
+                                                {formatAttendanceDate(
+                                                    request.start_date,
+                                                )}
+                                                {' – '}
+                                                {formatAttendanceDate(
+                                                    request.end_date,
+                                                )}
+                                            </td>
+                                            <td className="px-6 py-4 text-right font-mono text-foreground tabular-nums">
+                                                {request.total_days}
+                                            </td>
+                                            <td className="px-6 py-4">
+                                                {mine ? (
+                                                    <div className="flex items-center gap-2">
+                                                        <span className="text-xs font-medium tracking-wide text-muted-foreground uppercase">
+                                                            {__(
+                                                                'Level :level',
+                                                                {
+                                                                    level: mine.level,
+                                                                },
+                                                            )}
+                                                        </span>
+                                                        {myTurn ? (
+                                                            <Badge className="font-medium">
+                                                                {__(
+                                                                    'Your Turn',
+                                                                )}
+                                                            </Badge>
+                                                        ) : (
+                                                            <RequestStatusBadge
+                                                                status={
+                                                                    mine.status
+                                                                }
+                                                            />
+                                                        )}
+                                                    </div>
+                                                ) : (
+                                                    '—'
+                                                )}
+                                            </td>
+                                            <td className="px-6 py-4">
+                                                <RequestStatusBadge
+                                                    status={request.status}
+                                                />
+                                            </td>
+                                            <td
+                                                className="px-6 py-4"
+                                                onClick={(e) =>
+                                                    e.stopPropagation()
+                                                }
+                                            >
+                                                <div className="flex items-center justify-end gap-1">
+                                                    <DropdownMenu>
+                                                        <DropdownMenuTrigger
+                                                            asChild
+                                                        >
+                                                            <Button
+                                                                variant="ghost"
+                                                                size="icon"
+                                                                aria-label={__(
+                                                                    'Actions',
+                                                                )}
+                                                                className="size-8 cursor-pointer text-muted-foreground"
+                                                            >
+                                                                <MoreHorizontal className="size-4" />
+                                                            </Button>
+                                                        </DropdownMenuTrigger>
+                                                        <DropdownMenuContent
+                                                            align="end"
+                                                            className="w-44"
+                                                        >
+                                                            <DropdownMenuItem
+                                                                onSelect={() =>
+                                                                    router.visit(
+                                                                        leaveApprovalShow.url(
+                                                                            request.id,
+                                                                        ),
+                                                                    )
+                                                                }
+                                                                className="cursor-pointer"
+                                                            >
+                                                                <Eye className="size-4" />
+                                                                {__('View')}
+                                                            </DropdownMenuItem>
+                                                            {myTurn && (
+                                                                <>
+                                                                    <DropdownMenuSeparator />
+                                                                    <DropdownMenuItem
+                                                                        onSelect={() =>
+                                                                            decide(
+                                                                                request,
+                                                                                'approve',
+                                                                            )
+                                                                        }
+                                                                        className="cursor-pointer"
+                                                                    >
+                                                                        <CircleCheck className="size-4" />
+                                                                        {__(
+                                                                            'Approve',
+                                                                        )}
+                                                                    </DropdownMenuItem>
+                                                                    <DropdownMenuItem
+                                                                        onSelect={() =>
+                                                                            decide(
+                                                                                request,
+                                                                                'reject',
+                                                                            )
+                                                                        }
+                                                                        className="cursor-pointer text-destructive focus:text-destructive"
+                                                                    >
+                                                                        <CircleX className="size-4" />
+                                                                        {__(
+                                                                            'Reject',
+                                                                        )}
+                                                                    </DropdownMenuItem>
+                                                                </>
+                                                            )}
+                                                        </DropdownMenuContent>
+                                                    </DropdownMenu>
+                                                </div>
+                                            </td>
+                                        </tr>
+                                    );
+                                })
                             )}
                         </tbody>
                     </table>
-                </div>
+                </TableCard>
             </div>
+
+            <ApprovalDecisionDialog
+                key={decisionKey}
+                decision={deciding?.decision ?? null}
+                onOpenChange={(open) => !open && setDeciding(null)}
+                url={
+                    deciding
+                        ? deciding.decision === 'reject'
+                            ? LeaveApprovalController.reject.url(
+                                  deciding.request.id,
+                              )
+                            : LeaveApprovalController.approve.url(
+                                  deciding.request.id,
+                              )
+                        : ''
+                }
+                description={__(
+                    ':name · :type · Acting as Level :level Approver',
+                    {
+                        name: deciding?.request.employee?.name ?? '',
+                        type: deciding?.request.leave_type?.name ?? '',
+                        level: decidingLevel ?? '',
+                    },
+                )}
+            />
         </>
     );
 }
 
 LeaveApprovalIndex.layout = {
     breadcrumbs: [
-        {
-            title: __('Leave Approvals'),
-            href: '#',
-        },
+        { title: __('Self-Service'), href: '#' },
+        { title: __('Leave Approvals'), href: leaveApprovalsIndex() },
     ],
 };

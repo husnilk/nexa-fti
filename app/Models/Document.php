@@ -42,9 +42,9 @@ class Document extends Model
             'document_type_id' => 'integer',
             'organisation_id' => 'string',
             'published_by' => 'string',
-            'published_at' => 'timestamp',
+            'published_at' => 'datetime',
             'archived_by' => 'string',
-            'archived_at' => 'timestamp',
+            'archived_at' => 'datetime',
             'published_by_id' => 'string',
             'archived_by_id' => 'string',
         ];

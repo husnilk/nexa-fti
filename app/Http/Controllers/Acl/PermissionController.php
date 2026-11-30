@@ -18,8 +18,24 @@ class PermissionController extends Controller
         return Inertia::render('permissions/index', [
             'permissions' => Permission::query()
                 ->select(['uuid', 'name', 'guard_name', 'category', 'description', 'created_at'])
+                ->withCount('roles')
                 ->orderBy('name')
                 ->get(),
+        ]);
+    }
+
+    /**
+     * The permission with the roles that grant it.
+     */
+    public function show(Permission $permission): Response
+    {
+        return Inertia::render('permissions/show', [
+            'permission' => $permission->only(['uuid', 'name', 'guard_name', 'category', 'description', 'created_at']),
+            'roles' => $permission->roles()
+                ->withCount(['users', 'permissions'])
+                ->orderBy('name')
+                ->get(),
+            'directUsersCount' => $permission->users()->count(),
         ]);
     }
 
@@ -41,7 +57,7 @@ class PermissionController extends Controller
 
         app(PermissionRegistrar::class)->forgetCachedPermissions();
 
-        return to_route('permissions.index')->with('toast', [
+        return redirect()->back(fallback: route('permissions.index'))->with('toast', [
             'type' => 'success',
             'message' => __('Permission updated.'),
         ]);

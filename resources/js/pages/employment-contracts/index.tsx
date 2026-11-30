@@ -1,110 +1,72 @@
-import { Head, router, useForm, usePage } from '@inertiajs/react';
-import { FileSignature, Plus } from 'lucide-react';
-import type { FormEvent } from 'react';
+import { Head, router, usePage } from '@inertiajs/react';
+import { CircleOff, FileSignature, Layers, Plus } from 'lucide-react';
 import { useState } from 'react';
 import EmploymentContractController from '@/actions/App/Http/Controllers/Acl/EmploymentContractController';
 import {
-    ConfirmDeleteDialog,
-    FormDialog,
-    FormField,
-} from '@/components/hr-config/config-dialogs';
-import type { Column } from '@/components/hr-config/config-table';
-import {
-    ConfigTable,
-    MutedDash,
-    RowActions,
-} from '@/components/hr-config/config-table';
-import {
-    can,
-    HrConfigPage,
-    useSearchFilter,
-} from '@/components/hr-config/hr-config-page';
-import { Badge } from '@/components/ui/badge';
+    EmptyState,
+    PageHeader,
+    SearchInput,
+    Stat,
+    StatGroup,
+    TableCard,
+    tableHeadRowClass,
+    tableRowClass,
+} from '@/components/management-ui';
 import { Button } from '@/components/ui/button';
-import { Input } from '@/components/ui/input';
-import { Textarea } from '@/components/ui/textarea';
 import { __ } from '@/lib/i18n';
+import { can } from '@/pages/employees/components/employee-utils';
+import { HrConfigurationMenu } from '@/pages/employees/components/hr-configuration-menu';
+import { MasterDataRowActions } from '@/pages/employees/components/master-data-row-actions';
+import { ConfirmDeleteDialog } from '@/pages/employees/components/record-ui';
 import { index as employeesIndex } from '@/routes/employees';
 import { index as employmentContractsIndex } from '@/routes/employment-contracts';
 import type { Auth } from '@/types';
-
-type EmploymentContract = {
-    id: number;
-    name: string;
-    description: string | null;
-    employment_types_count: number;
-};
-
-type EmploymentContractForm = {
-    id: string;
-    name: string;
-    description: string;
-};
+import type { EmploymentContractRow } from '@/types/hr';
+import { EmploymentContractFormModal } from './components/employment-contract-form-modal';
 
 type PageProps = {
     auth: Auth;
-    employmentContracts: EmploymentContract[];
-    filters: { search?: string | null };
+    employmentContracts: EmploymentContractRow[];
 };
 
 export default function EmploymentContractIndex({
     employmentContracts,
-    filters,
 }: PageProps) {
     const { auth } = usePage<PageProps>().props;
     const mayManage = can(auth, 'employment.manage');
-    const { search, setSearch } = useSearchFilter(
-        employmentContractsIndex().url,
-        filters.search,
-    );
 
+    const [search, setSearch] = useState('');
     const [formOpen, setFormOpen] = useState(false);
-    const [editing, setEditing] = useState<EmploymentContract | null>(null);
-    const [deleting, setDeleting] = useState<EmploymentContract | null>(null);
+    const [formKey, setFormKey] = useState(0);
+    const [editing, setEditing] = useState<EmploymentContractRow | null>(null);
+    const [deleting, setDeleting] = useState<EmploymentContractRow | null>(
+        null,
+    );
     const [deleteProcessing, setDeleteProcessing] = useState(false);
 
-    const form = useForm<EmploymentContractForm>({
-        id: '',
-        name: '',
-        description: '',
-    });
+    const term = search.trim().toLowerCase();
+    const visible = employmentContracts.filter(
+        (contract) =>
+            String(contract.id).includes(term) ||
+            contract.name.toLowerCase().includes(term) ||
+            (contract.description ?? '').toLowerCase().includes(term),
+    );
+    const linkCount = employmentContracts.reduce(
+        (sum, contract) => sum + contract.employment_types_count,
+        0,
+    );
+    const unusedCount = employmentContracts.filter(
+        (contract) => contract.employment_types_count === 0,
+    ).length;
+    const columnCount = mayManage ? 5 : 4;
 
-    function openCreate(): void {
-        setEditing(null);
-        form.reset();
-        form.clearErrors();
-        setFormOpen(true);
-    }
-
-    function openEdit(contract: EmploymentContract): void {
+    function openForm(contract: EmploymentContractRow | null): void {
         setEditing(contract);
-        form.setData({
-            id: String(contract.id),
-            name: contract.name,
-            description: contract.description ?? '',
-        });
-        form.clearErrors();
+        setFormKey((key) => key + 1);
         setFormOpen(true);
     }
 
-    function submit(event: FormEvent<HTMLFormElement>): void {
-        event.preventDefault();
-        const options = {
-            preserveScroll: true,
-            onSuccess: () => setFormOpen(false),
-        };
-
-        if (editing) {
-            form.patch(
-                EmploymentContractController.update.url(editing.id),
-                options,
-            );
-        } else {
-            form.post(EmploymentContractController.store.url(), options);
-        }
-    }
-
-    function confirmDelete(): void {
+    function destroyContract(): void {
         if (!deleting) {
             return;
         }
@@ -119,181 +81,210 @@ export default function EmploymentContractIndex({
         });
     }
 
-    const columns: Column<EmploymentContract>[] = [
-        {
-            key: 'id',
-            header: __('Code'),
-            className: 'w-24',
-            cell: (contract) => (
-                <span className="font-mono text-xs text-muted-foreground tabular-nums">
-                    {contract.id}
-                </span>
-            ),
-        },
-        {
-            key: 'name',
-            header: __('Name'),
-            className: 'min-w-48',
-            cell: (contract) => (
-                <span className="font-medium">{contract.name}</span>
-            ),
-        },
-        {
-            key: 'description',
-            header: __('Description'),
-            className: 'min-w-64',
-            cell: (contract) =>
-                contract.description ? (
-                    <span className="line-clamp-2 text-muted-foreground">
-                        {contract.description}
-                    </span>
-                ) : (
-                    <MutedDash />
-                ),
-        },
-        {
-            key: 'usage',
-            header: __('Employment Types'),
-            className: 'w-40',
-            cell: (contract) => (
-                <Badge variant="secondary" className="tabular-nums">
-                    {contract.employment_types_count}
-                </Badge>
-            ),
-        },
-    ];
-
     return (
         <>
             <Head title={__('Employment Contracts')} />
-            <HrConfigPage
-                title={__('Employment Contracts')}
-                description={__(
-                    'Contract statuses an employee can hold, such as civil servant or contract staff.',
-                )}
-                search={search}
-                onSearchChange={setSearch}
-                searchPlaceholder={__('Search name or description...')}
-                actionLabel={
-                    mayManage ? __('Add Employment Contract') : undefined
-                }
-                onAction={openCreate}
-            >
-                <ConfigTable
-                    columns={columns}
-                    rows={employmentContracts}
-                    rowKey={(contract) => contract.id}
+
+            <div className="container mx-auto max-w-7xl space-y-6 px-4 py-8">
+                <PageHeader
+                    title={__('Employment Contracts')}
+                    description={__(
+                        'Contract statuses an employee can hold, such as civil servant or contract staff.',
+                    )}
                     actions={
-                        mayManage
-                            ? (contract) => (
-                                  <RowActions
-                                      onEdit={() => openEdit(contract)}
-                                      onDelete={() => setDeleting(contract)}
-                                      deleteBlockedReason={
-                                          contract.employment_types_count > 0
-                                              ? __('In use by employment types')
-                                              : null
-                                      }
-                                  />
-                              )
-                            : undefined
-                    }
-                    empty={{
-                        icon: FileSignature,
-                        title: search
-                            ? __('No matching employment contracts')
-                            : __('No employment contracts yet'),
-                        description: search
-                            ? __('Try a different search term.')
-                            : __(
-                                  'Add the contract statuses used by the faculty.',
-                              ),
-                        action:
-                            !search && mayManage ? (
-                                <Button onClick={openCreate}>
-                                    <Plus />
+                        <>
+                            <HrConfigurationMenu current="employment-contracts" />
+                            {mayManage && (
+                                <Button
+                                    onClick={() => openForm(null)}
+                                    className="cursor-pointer gap-2"
+                                >
+                                    <Plus className="size-4" />
                                     {__('Add Employment Contract')}
                                 </Button>
-                            ) : undefined,
-                    }}
+                            )}
+                        </>
+                    }
                 />
-            </HrConfigPage>
 
-            <FormDialog
+                <StatGroup>
+                    <Stat
+                        label={__('Employment Contracts')}
+                        icon={<FileSignature className="size-5" />}
+                        value={employmentContracts.length}
+                    />
+                    <Stat
+                        label={__('Employment Types')}
+                        icon={<Layers className="size-5" />}
+                        value={linkCount}
+                        hint={__('Across all contracts')}
+                    />
+                    <Stat
+                        label={__('Not in Use')}
+                        icon={<CircleOff className="size-5" />}
+                        value={unusedCount}
+                    />
+                </StatGroup>
+
+                <TableCard
+                    toolbar={
+                        <SearchInput
+                            value={search}
+                            onChange={setSearch}
+                            placeholder={__(
+                                'Search code, name or description...',
+                            )}
+                        />
+                    }
+                    footer={
+                        visible.length > 0 &&
+                        __('Showing :count of :total employment contracts', {
+                            count: visible.length,
+                            total: employmentContracts.length,
+                        })
+                    }
+                >
+                    <table className="w-full min-w-[640px] border-collapse text-left">
+                        <thead>
+                            <tr className={tableHeadRowClass}>
+                                <th className="w-24 px-6 py-3">{__('Code')}</th>
+                                <th className="px-6 py-3">{__('Name')}</th>
+                                <th className="px-6 py-3">
+                                    {__('Description')}
+                                </th>
+                                <th className="w-48 px-6 py-3 text-right">
+                                    {__('Employment Types')}
+                                </th>
+                                {mayManage && (
+                                    <th className="w-16 px-6 py-3">
+                                        <span className="sr-only">
+                                            {__('Actions')}
+                                        </span>
+                                    </th>
+                                )}
+                            </tr>
+                        </thead>
+                        <tbody className="divide-y text-sm">
+                            {visible.length === 0 ? (
+                                <tr>
+                                    <td colSpan={columnCount}>
+                                        {employmentContracts.length === 0 ? (
+                                            <EmptyState
+                                                icon={
+                                                    <FileSignature className="size-6" />
+                                                }
+                                                title={__(
+                                                    'No employment contracts yet',
+                                                )}
+                                                description={__(
+                                                    'Add the contract statuses used by the faculty.',
+                                                )}
+                                                action={
+                                                    mayManage && (
+                                                        <Button
+                                                            variant="outline"
+                                                            onClick={() =>
+                                                                openForm(null)
+                                                            }
+                                                            className="cursor-pointer gap-2"
+                                                        >
+                                                            <Plus className="size-4" />
+                                                            {__(
+                                                                'Add Employment Contract',
+                                                            )}
+                                                        </Button>
+                                                    )
+                                                }
+                                            />
+                                        ) : (
+                                            <EmptyState
+                                                icon={
+                                                    <FileSignature className="size-6" />
+                                                }
+                                                title={__(
+                                                    'No employment contracts match your search',
+                                                )}
+                                            />
+                                        )}
+                                    </td>
+                                </tr>
+                            ) : (
+                                visible.map((contract) => (
+                                    <tr
+                                        key={contract.id}
+                                        onClick={
+                                            mayManage
+                                                ? () => openForm(contract)
+                                                : undefined
+                                        }
+                                        className={
+                                            mayManage ? tableRowClass : ''
+                                        }
+                                    >
+                                        <td className="px-6 py-4 font-mono text-xs text-muted-foreground tabular-nums">
+                                            {contract.id}
+                                        </td>
+                                        <td className="px-6 py-4 font-medium text-foreground">
+                                            {contract.name}
+                                        </td>
+                                        <td className="px-6 py-4 text-muted-foreground">
+                                            <span className="line-clamp-2">
+                                                {contract.description || '—'}
+                                            </span>
+                                        </td>
+                                        <td className="px-6 py-4 text-right font-mono text-foreground tabular-nums">
+                                            {contract.employment_types_count}
+                                        </td>
+                                        {mayManage && (
+                                            <td
+                                                className="px-6 py-4"
+                                                onClick={(e) =>
+                                                    e.stopPropagation()
+                                                }
+                                            >
+                                                <MasterDataRowActions
+                                                    onEdit={() =>
+                                                        openForm(contract)
+                                                    }
+                                                    onDelete={() =>
+                                                        setDeleting(contract)
+                                                    }
+                                                    deleteBlockedReason={
+                                                        contract.employment_types_count >
+                                                        0
+                                                            ? __(
+                                                                  'In use by employment types',
+                                                              )
+                                                            : null
+                                                    }
+                                                />
+                                            </td>
+                                        )}
+                                    </tr>
+                                ))
+                            )}
+                        </tbody>
+                    </table>
+                </TableCard>
+            </div>
+
+            <EmploymentContractFormModal
+                key={formKey}
                 open={formOpen}
                 onOpenChange={setFormOpen}
-                title={
-                    editing
-                        ? __('Edit Employment Contract')
-                        : __('Add Employment Contract')
-                }
-                description={
-                    editing
-                        ? __('Update the details of this contract status.')
-                        : __('Create a new contract status.')
-                }
-                submitLabel={editing ? __('Save Changes') : __('Create')}
-                processing={form.processing}
-                onSubmit={submit}
-            >
-                <div className="grid gap-5 sm:grid-cols-[8rem_1fr]">
-                    <FormField
-                        id="id"
-                        label={__('Code')}
-                        required
-                        error={form.errors.id}
-                    >
-                        <Input
-                            id="id"
-                            type="number"
-                            min={1}
-                            inputMode="numeric"
-                            value={form.data.id}
-                            onChange={(e) => form.setData('id', e.target.value)}
-                            placeholder="1"
-                            autoFocus
-                        />
-                    </FormField>
-                    <FormField
-                        id="name"
-                        label={__('Name')}
-                        required
-                        error={form.errors.name}
-                    >
-                        <Input
-                            id="name"
-                            value={form.data.name}
-                            onChange={(e) =>
-                                form.setData('name', e.target.value)
-                            }
-                            placeholder={__('e.g. Civil Servant')}
-                        />
-                    </FormField>
-                </div>
-                <FormField
-                    id="description"
-                    label={__('Description')}
-                    error={form.errors.description}
-                >
-                    <Textarea
-                        id="description"
-                        rows={3}
-                        value={form.data.description}
-                        onChange={(e) =>
-                            form.setData('description', e.target.value)
-                        }
-                        placeholder={__('Optional notes about this contract')}
-                    />
-                </FormField>
-            </FormDialog>
+                contract={editing}
+            />
 
             <ConfirmDeleteDialog
                 open={deleting !== null}
-                onOpenChange={(open) => !open && setDeleting(null)}
                 title={__('Delete Employment Contract')}
-                itemName={deleting?.name ?? ''}
+                description={__(
+                    'Delete the employment contract ":name"? This cannot be undone.',
+                    { name: deleting?.name ?? '' },
+                )}
                 processing={deleteProcessing}
-                onConfirm={confirmDelete}
+                onCancel={() => setDeleting(null)}
+                onConfirm={destroyContract}
             />
         </>
     );

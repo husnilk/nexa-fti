@@ -6,82 +6,42 @@ use App\Http\Requests\MeetingParticipantStoreRequest;
 use App\Http\Requests\MeetingParticipantUpdateRequest;
 use App\Models\MeetingParticipant;
 use Illuminate\Http\RedirectResponse;
-use Illuminate\Http\Request;
 use Inertia\Inertia;
-use Inertia\Response;
 
 class MeetingParticipantController extends Controller
 {
     public function __construct()
     {
-        $this->middleware('permission:meeting.view|meeting.manage')->only(['index', 'show', 'create', 'edit']);
-        $this->middleware('permission:meeting.manage')->only(['store', 'update', 'destroy']);
-    }
-
-    public function index(Request $request): Response
-    {
-        $meetingParticipants = MeetingParticipant::with(['meeting', 'user'])->get();
-
-        return Inertia::render('meetings/participants/index', [
-            'meetingParticipants' => $meetingParticipants,
-        ]);
-    }
-
-    public function create(Request $request): Response
-    {
-        return Inertia::render('meetings/participants/create');
+        $this->middleware('permission:meeting.manage');
     }
 
     public function store(MeetingParticipantStoreRequest $request): RedirectResponse
     {
-        $meetingParticipant = MeetingParticipant::create($request->validated());
+        MeetingParticipant::create($request->validated());
 
-        $request->session()->flash('meetingParticipant.id', $meetingParticipant->id);
+        Inertia::flash('toast', ['type' => 'success', 'message' => __('Participant added successfully.')]);
 
-        if ($request->header('X-Inertia')) {
-            return redirect()->back()->with('success', __('Participant added successfully.'));
-        }
-
-        return redirect()->route('meeting-participants.index')->with('success', __('Participant added successfully.'));
+        return back();
     }
 
-    public function show(Request $request, MeetingParticipant $meetingParticipant): Response
-    {
-        $meetingParticipant->load(['meeting', 'user']);
-
-        return Inertia::render('meetings/participants/show', [
-            'meetingParticipant' => $meetingParticipant,
-        ]);
-    }
-
-    public function edit(Request $request, MeetingParticipant $meetingParticipant): Response
-    {
-        return Inertia::render('meetings/participants/edit', [
-            'meetingParticipant' => $meetingParticipant,
-        ]);
-    }
-
+    /**
+     * Change a participant's role or attendance. Who the participant is stays fixed.
+     */
     public function update(MeetingParticipantUpdateRequest $request, MeetingParticipant $meetingParticipant): RedirectResponse
     {
         $meetingParticipant->update($request->validated());
 
-        $request->session()->flash('meetingParticipant.id', $meetingParticipant->id);
+        Inertia::flash('toast', ['type' => 'success', 'message' => __('Participant updated successfully.')]);
 
-        if ($request->header('X-Inertia')) {
-            return redirect()->back()->with('success', __('Participant updated successfully.'));
-        }
-
-        return redirect()->route('meeting-participants.index')->with('success', __('Participant updated successfully.'));
+        return back();
     }
 
-    public function destroy(Request $request, MeetingParticipant $meetingParticipant): RedirectResponse
+    public function destroy(MeetingParticipant $meetingParticipant): RedirectResponse
     {
         $meetingParticipant->delete();
 
-        if ($request->header('X-Inertia')) {
-            return redirect()->back()->with('success', __('Participant removed successfully.'));
-        }
+        Inertia::flash('toast', ['type' => 'success', 'message' => __('Participant removed successfully.')]);
 
-        return redirect()->route('meeting-participants.index')->with('success', __('Participant removed successfully.'));
+        return back();
     }
 }
