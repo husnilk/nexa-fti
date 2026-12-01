@@ -27,6 +27,7 @@ import { Fragment } from 'react';
 import AppLogo from '@/components/app-logo';
 import { NavFooter } from '@/components/nav-footer';
 import { NavMain } from '@/components/nav-main';
+import QuickSwitchUser from '@/components/quick-switch-user';
 import {
     Sidebar,
     SidebarContent,
@@ -420,6 +421,7 @@ export function AppSidebar() {
                         </SidebarMenuButton>
                     </SidebarMenuItem>
                 </SidebarMenu>
+                <QuickSwitchUser />
             </SidebarHeader>
 
             <SidebarContent className="gap-0">

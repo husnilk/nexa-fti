@@ -3989,5 +3989,9 @@
     "All Requests": "Semua Pengajuan",
     "Back to My Overtime Requests": "Kembali ke Pengajuan Lembur Saya",
     "Back to Request Details": "Kembali ke Detail Pengajuan",
-    "Waiting for reports": "Menunggu laporan"
+    "Waiting for reports": "Menunggu laporan",
+    "Switch user": "Ganti pengguna",
+    "Dev only": "Khusus dev",
+    "Search user by name or email": "Cari pengguna berdasarkan nama atau email",
+    "No users found.": "Pengguna tidak ditemukan."
 }
