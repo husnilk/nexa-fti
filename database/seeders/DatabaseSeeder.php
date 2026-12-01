@@ -31,10 +31,13 @@ class DatabaseSeeder extends Seeder
             EmployeeTypeSeeder::class,
             EmploymentContractSeeder::class,
             EmploymentTypeSeeder::class,
-            EmployeeSeeder::class,
-            LecturerSeeder::class,
-            StaffSeeder::class,
-            EmployeeRankHistorySeeder::class,
+            // Users, employees, lecturers, staff and their rank, functional and
+            // education histories come from the real FTI data in FtiEmployeeSeeder.
+            // EmployeeSeeder::class,
+            // LecturerSeeder::class,
+            // StaffSeeder::class,
+            // EmployeeRankHistorySeeder::class,
+            FtiEmployeeSeeder::class,
             AccountSeeder::class,
             EmployeeCertificationSeeder::class,
             TrainingSeeder::class,
@@ -58,11 +61,11 @@ class DatabaseSeeder extends Seeder
         $superAdminRole = Role::findOrCreate('administrator', 'web');
         $superAdminRole->givePermissionTo(Permission::all());
 
-        $user = User::factory()->create([
-            'name' => 'Test User',
-            'email' => 'test@example.com',
-        ]);
-
-        $user->assignRole($superAdminRole);
+        // $user = User::factory()->create([
+        //     'name' => 'Test User',
+        //     'email' => 'test@example.com',
+        // ]);
+        //
+        // $user->assignRole($superAdminRole);
     }
 }
