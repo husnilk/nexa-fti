@@ -10,6 +10,15 @@ class LeaveType extends Model
 {
     use HasFactory;
 
+    /** Quotas counted in days. */
+    public const UNIT_DAYS = 'DAYS';
+
+    /** Quotas counted in months. */
+    public const UNIT_MONTHS = 'MONTHS';
+
+    /** @var list<string> */
+    public const QUOTA_UNITS = [self::UNIT_DAYS, self::UNIT_MONTHS];
+
     /**
      * The attributes that are mass assignable.
      *
@@ -20,6 +29,9 @@ class LeaveType extends Model
         'code',
         'description',
         'default_quota',
+        'unit_quota',
+        'max_quota',
+        'rollover_quota',
         'requires_attachment',
     ];
 
@@ -32,6 +44,9 @@ class LeaveType extends Model
     {
         return [
             'id' => 'integer',
+            'default_quota' => 'integer',
+            'max_quota' => 'integer',
+            'rollover_quota' => 'integer',
             'requires_attachment' => 'boolean',
         ];
     }

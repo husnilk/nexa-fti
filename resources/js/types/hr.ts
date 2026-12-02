@@ -66,6 +66,8 @@ export interface Holiday {
     id: string;
     date: string;
     name: string;
+    /** A cuti bersama day set by Presidential decree rather than a public holiday. */
+    is_collective_leave: boolean;
 }
 
 /** An employee offered in the attendance form. */

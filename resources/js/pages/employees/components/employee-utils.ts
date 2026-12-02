@@ -54,6 +54,14 @@ export const genderLabels: Record<string, string> = {
     female: __('Female'),
 };
 
+export const maritalStatusLabels: Record<string, string> = {
+    Married: __('Married'),
+    'Not Married': __('Not Married'),
+    Single: __('Not Married'),
+    Divorce: __('Divorce'),
+    Divorced: __('Divorce'),
+};
+
 export const relationshipLabels: Record<string, string> = {
     spouse: __('Spouse'),
     child: __('Child'),

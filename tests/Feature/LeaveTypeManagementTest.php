@@ -6,6 +6,7 @@ use App\Models\LeaveRequest;
 use App\Models\LeaveType;
 use App\Models\Permission;
 use App\Models\User;
+use Database\Seeders\LeaveTypeSeeder;
 use Illuminate\Foundation\Http\Middleware\PreventRequestForgery;
 use Spatie\Permission\PermissionRegistrar;
 
@@ -49,6 +50,9 @@ test('a manager can add a leave type', function () {
             'code' => 'CT',
             'name' => 'Annual Leave',
             'default_quota' => 12,
+            'unit_quota' => 'DAYS',
+            'max_quota' => 24,
+            'rollover_quota' => 6,
             'requires_attachment' => true,
         ])
         ->assertRedirect(route('leave-types.index'))
@@ -58,6 +62,9 @@ test('a manager can add a leave type', function () {
         'code' => 'CT',
         'name' => 'Annual Leave',
         'default_quota' => 12,
+        'unit_quota' => 'DAYS',
+        'max_quota' => 24,
+        'rollover_quota' => 6,
         'requires_attachment' => true,
         'description' => null,
     ]);
@@ -78,6 +85,9 @@ test('a leave type code must be unique, ignoring the type being edited', functio
             'code' => 'CT',
             'name' => 'Annual Leave (renamed)',
             'default_quota' => 14,
+            'unit_quota' => 'DAYS',
+            'max_quota' => 14,
+            'rollover_quota' => 0,
             'requires_attachment' => false,
         ])
         ->assertRedirect(route('leave-types.index'))
@@ -87,6 +97,35 @@ test('a leave type code must be unique, ignoring the type being edited', functio
         ->name->toBe('Annual Leave (renamed)')
         ->default_quota->toBe(14)
         ->requires_attachment->toBeFalse();
+});
+
+test('a leave type needs a known quota unit and a maximum no lower than the default quota', function () {
+    actingAs($this->manager)
+        ->from(route('leave-types.index'))
+        ->post(route('leave-types.store'), [
+            'code' => 'CB',
+            'name' => 'Cuti Besar',
+            'default_quota' => 3,
+            'unit_quota' => 'YEARS',
+            'max_quota' => 2,
+            'rollover_quota' => -1,
+        ])
+        ->assertSessionHasErrors(['unit_quota', 'max_quota', 'rollover_quota']);
+
+    expect(LeaveType::where('code', 'CB')->exists())->toBeFalse();
+});
+
+test('the seeder adds the leave types of Peraturan BKN 24/2017', function () {
+    $this->seed(LeaveTypeSeeder::class);
+    $this->seed(LeaveTypeSeeder::class);
+
+    expect(LeaveType::orderBy('id')->pluck('code')->all())->toBe(['CT', 'CB', 'CS', 'CM', 'CAP', 'CBR', 'CLTN'])
+        ->and(LeaveType::where('code', 'CT')->sole())
+        ->default_quota->toBe(12)->unit_quota->toBe('DAYS')->max_quota->toBe(16)->rollover_quota->toBe(6)
+        ->and(LeaveType::where('code', 'CLTN')->sole())
+        ->default_quota->toBe(36)->unit_quota->toBe('MONTHS')->max_quota->toBe(48)
+        ->and(LeaveType::where('code', 'CBR')->sole())
+        ->default_quota->toBe(0)->max_quota->toBe(0)->rollover_quota->toBe(0);
 });
 
 test('a leave type in use cannot be deleted, so its requests are kept', function () {

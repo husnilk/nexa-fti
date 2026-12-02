@@ -248,10 +248,11 @@ Route::middleware(['auth', 'verified'])->group(function () {
 
     Route::resource('leave-types', LeaveTypeController::class)->only(['index', 'store', 'update', 'destroy']);
     Route::resource('employee-ranks', EmployeeRankController::class);
+    Route::get('leave-requests/{leave_request}/pdf', [LeaveRequestController::class, 'pdf'])->name('leave-requests.pdf');
     Route::resource('leave-requests', LeaveRequestController::class)->only(['index', 'store', 'show', 'destroy']);
-    Route::post('leave-requests/{leave_request}/approve', [LeaveRequestController::class, 'approve'])->name('leave-requests.approve');
-    Route::post('leave-requests/{leave_request}/reject', [LeaveRequestController::class, 'reject'])->name('leave-requests.reject');
-    Route::resource('personal-leave-requests', PersonalLeaveRequestController::class)->only(['index', 'store', 'show']);
+    Route::resource('personal-leave-requests', PersonalLeaveRequestController::class)->only(['index', 'create', 'store', 'show', 'edit', 'update']);
+    Route::post('personal-leave-requests/{personal_leave_request}/cancel', [PersonalLeaveRequestController::class, 'cancel'])->name('personal-leave-requests.cancel');
+    Route::get('personal-leave-requests/{personal_leave_request}/pdf', [PersonalLeaveRequestController::class, 'pdf'])->name('personal-leave-requests.pdf');
     Route::resource('personal-overtime-requests', PersonalOvertimeRequestController::class);
     Route::get('personal-overtime-requests/{personal_overtime_request}/report', [PersonalOvertimeRequestController::class, 'report'])->name('personal-overtime-requests.report');
     Route::post('personal-overtime-requests/{personal_overtime_request}/complete', [PersonalOvertimeRequestController::class, 'complete'])->name('personal-overtime-requests.complete');
@@ -263,6 +264,8 @@ Route::middleware(['auth', 'verified'])->group(function () {
         Route::get('leave-approvals/{leave_request}', [LeaveApprovalController::class, 'show'])->name('leave-approvals.show');
         Route::post('leave-approvals/{leave_request}/approve', [LeaveApprovalController::class, 'approve'])->name('leave-approvals.approve');
         Route::post('leave-approvals/{leave_request}/reject', [LeaveApprovalController::class, 'reject'])->name('leave-approvals.reject');
+        Route::post('leave-approvals/{leave_request}/postpone', [LeaveApprovalController::class, 'postpone'])->name('leave-approvals.postpone');
+        Route::post('leave-approvals/{leave_request}/modify', [LeaveApprovalController::class, 'modify'])->name('leave-approvals.modify');
     });
 
     Route::middleware('permission:overtime.approval')->group(function () {

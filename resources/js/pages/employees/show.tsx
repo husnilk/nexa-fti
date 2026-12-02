@@ -1,11 +1,15 @@
 import { Head, Link } from '@inertiajs/react';
-import { ArrowLeft } from 'lucide-react';
+import { ArrowLeft, Pencil } from 'lucide-react';
+import { Button } from '@/components/ui/button';
 import { __ } from '@/lib/i18n';
 import { EmployeeAccountsCard } from '@/pages/employees/components/employee-accounts-card';
 import { EmployeeProfile } from '@/pages/employees/components/employee-profile';
 import { EmployeeSyncMenu } from '@/pages/employees/components/employee-sync-menu';
 import { can } from '@/pages/employees/components/employee-utils';
-import { index as employeesIndex } from '@/routes/employees';
+import {
+    edit as employeeEdit,
+    index as employeesIndex,
+} from '@/routes/employees';
 import type { Auth } from '@/types';
 import type {
     EmployeeAccountLink,
@@ -75,10 +79,22 @@ export default function EmployeeShow({
                     canManage={canManage}
                     actions={
                         abilities.update && (
-                            <EmployeeSyncMenu
-                                employeeId={employee.id}
-                                accounts={syncAccounts}
-                            />
+                            <>
+                                <Button
+                                    variant="outline"
+                                    asChild
+                                    className="gap-2"
+                                >
+                                    <Link href={employeeEdit(employee.id)}>
+                                        <Pencil className="size-4" />
+                                        {__('Edit')}
+                                    </Link>
+                                </Button>
+                                <EmployeeSyncMenu
+                                    employeeId={employee.id}
+                                    accounts={syncAccounts}
+                                />
+                            </>
                         )
                     }
                     overviewFooter={

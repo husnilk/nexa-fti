@@ -8,7 +8,6 @@ use App\Models\EmployeeFunctionalHistory;
 use App\Models\EmployeeRank;
 use App\Models\EmployeeRankHistory;
 use App\Models\EmployeeType;
-use App\Models\EmploymentContract;
 use App\Models\EmploymentType;
 use App\Models\FunctionalPosition;
 use App\Models\Lecturer;
@@ -60,14 +59,6 @@ class FtiEmployeeSeeder extends Seeder
     private const UNKNOWN = '-';
 
     private const DEFAULT_PASSWORD = 'password';
-
-    private const CONTRACTS = [
-        'PNS' => 'Pegawai Negeri Sipil',
-        'CPNS' => 'Calon Pegawai Negeri Sipil',
-        'PT' => 'Pegawai Tetap',
-        'PTT' => 'Pegawai Tidak Tetap',
-        'PHL' => 'Pekerja Harian Lepas',
-    ];
 
     private const EMPLOYEE_TYPES = [
         'lecturer' => 'Dosen',
@@ -229,13 +220,8 @@ class FtiEmployeeSeeder extends Seeder
     {
         $contracts = [];
 
-        foreach (self::CONTRACTS as $code => $description) {
-            $contracts[$code] = EmploymentContract::query()->where('name', $code)->first()
-                ?? EmploymentContract::query()->create([
-                    'id' => (int) EmploymentContract::query()->max('id') + 1,
-                    'name' => $code,
-                    'description' => $description,
-                ]);
+        foreach (array_keys(EmploymentContractSeeder::CONTRACTS) as $code) {
+            $contracts[$code] = EmploymentContractSeeder::findOrCreate($code);
         }
 
         $employmentTypes = [];

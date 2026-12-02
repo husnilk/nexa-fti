@@ -45,14 +45,15 @@ class SyncEmployeeFromSister
     public const SOURCE = 'SISTER';
 
     /**
-     * SISTER status_kawin and the employee marital status each one becomes.
+     * SISTER status_kawin and the employee marital status each one becomes,
+     * using the values of the employee form.
      *
      * @var array<string, string>
      */
     private const MARITAL_STATUSES = [
-        'belum kawin' => 'Single',
+        'belum kawin' => 'Not Married',
         'kawin' => 'Married',
-        'cerai' => 'Divorced',
+        'cerai' => 'Divorce',
     ];
 
     public function __construct(private SisterClient $sister) {}

@@ -1,16 +1,14 @@
 import { Head, Link } from '@inertiajs/react';
 import {
     ArrowLeft,
+    CalendarClock,
+    CalendarCog,
     CircleCheck,
     CircleX,
-    ClipboardList,
     Hash,
     Hourglass,
 } from 'lucide-react';
 import { useState } from 'react';
-import LeaveApprovalController from '@/actions/App/Http/Controllers/LeaveApprovalController';
-import type { ApprovalDecision } from '@/components/approval-decision-dialog';
-import { ApprovalDecisionDialog } from '@/components/approval-decision-dialog';
 import { RequestStatusBadge } from '@/components/request-status-badge';
 import { Avatar, AvatarFallback } from '@/components/ui/avatar';
 import { Button } from '@/components/ui/button';
@@ -20,6 +18,8 @@ import {
     isMyTurn,
     myApproval,
 } from '@/pages/leave-approvals/components/approval-utils';
+import type { LeaveDecision } from '@/pages/leave-approvals/components/leave-decision-dialog';
+import { LeaveDecisionDialog } from '@/pages/leave-approvals/components/leave-decision-dialog';
 import {
     formatDateTime,
     LeaveRequestDetails,
@@ -39,7 +39,7 @@ export default function LeaveApprovalShow({
 }: PageProps) {
     const getInitials = useInitials();
 
-    const [decision, setDecision] = useState<ApprovalDecision | null>(null);
+    const [decision, setDecision] = useState<LeaveDecision | null>(null);
     const [decisionKey, setDecisionKey] = useState(0);
 
     const employee = leaveRequest.employee;
@@ -47,7 +47,7 @@ export default function LeaveApprovalShow({
     const myTurn = isMyTurn(leaveRequest, currentEmployeeId);
     const mine = myApproval(leaveRequest, currentEmployeeId);
 
-    function decide(next: ApprovalDecision): void {
+    function decide(next: LeaveDecision): void {
         setDecisionKey((key) => key + 1);
         setDecision(next);
     }
@@ -83,10 +83,6 @@ export default function LeaveApprovalShow({
                             <RequestStatusBadge status={leaveRequest.status} />
                         </div>
                         <div className="flex flex-wrap items-center gap-x-5 gap-y-1 text-sm text-muted-foreground">
-                            <span className="inline-flex items-center gap-1.5">
-                                <ClipboardList className="size-3.5" />
-                                {leaveRequest.leave_type?.name}
-                            </span>
                             {employee?.emp_number && (
                                 <span className="inline-flex items-center gap-1.5">
                                     <Hash className="size-3.5" />
@@ -131,6 +127,22 @@ export default function LeaveApprovalShow({
                                 {__('Reject')}
                             </Button>
                             <Button
+                                variant="outline"
+                                onClick={() => decide('postpone')}
+                                className="cursor-pointer gap-2"
+                            >
+                                <CalendarClock className="size-4" />
+                                {__('Postpone')}
+                            </Button>
+                            <Button
+                                variant="outline"
+                                onClick={() => decide('modify')}
+                                className="cursor-pointer gap-2"
+                            >
+                                <CalendarCog className="size-4" />
+                                {__('Modify')}
+                            </Button>
+                            <Button
                                 onClick={() => decide('approve')}
                                 className="cursor-pointer gap-2"
                             >
@@ -147,15 +159,11 @@ export default function LeaveApprovalShow({
                 />
             </div>
 
-            <ApprovalDecisionDialog
+            <LeaveDecisionDialog
                 key={decisionKey}
-                decision={decision}
+                leaveRequest={decision ? leaveRequest : null}
+                decision={decision ?? 'approve'}
                 onOpenChange={(open) => !open && setDecision(null)}
-                url={
-                    decision === 'reject'
-                        ? LeaveApprovalController.reject.url(leaveRequest.id)
-                        : LeaveApprovalController.approve.url(leaveRequest.id)
-                }
                 description={__('Acting as Level :level Approver', {
                     level: mine?.level ?? '',
                 })}

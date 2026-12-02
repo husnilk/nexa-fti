@@ -1,16 +1,7 @@
 import { Head, Link, router, usePage } from '@inertiajs/react';
-import {
-    ArrowLeft,
-    CircleCheck,
-    CircleX,
-    ClipboardList,
-    Hash,
-    Trash2,
-} from 'lucide-react';
+import { ArrowLeft, FileDown, Hash, Trash2 } from 'lucide-react';
 import { useState } from 'react';
 import LeaveRequestController from '@/actions/App/Http/Controllers/Hr/LeaveRequestController';
-import type { ApprovalDecision } from '@/components/approval-decision-dialog';
-import { ApprovalDecisionDialog } from '@/components/approval-decision-dialog';
 import { RequestStatusBadge } from '@/components/request-status-badge';
 import { Avatar, AvatarFallback } from '@/components/ui/avatar';
 import { Button } from '@/components/ui/button';
@@ -18,12 +9,15 @@ import { useInitials } from '@/hooks/use-initials';
 import { __ } from '@/lib/i18n';
 import { can } from '@/pages/employees/components/employee-utils';
 import { ConfirmDeleteDialog } from '@/pages/employees/components/record-ui';
-import { index as leaveRequestsIndex } from '@/routes/leave-requests';
+import {
+    index as leaveRequestsIndex,
+    pdf as leaveRequestPdf,
+} from '@/routes/leave-requests';
 import type { Auth, LeaveRequest } from '@/types';
 import {
     formatDateTime,
     LeaveRequestDetails,
-    nextPendingApproval,
+    isDeletable,
 } from './components/leave-request-details';
 
 type PageProps = {
@@ -36,19 +30,10 @@ export default function LeaveRequestShow({ leaveRequest }: PageProps) {
     const getInitials = useInitials();
     const canManage = can(auth, 'leave.manage');
 
-    const [decision, setDecision] = useState<ApprovalDecision | null>(null);
-    const [decisionKey, setDecisionKey] = useState(0);
     const [deleteOpen, setDeleteOpen] = useState(false);
     const [isDeleting, setIsDeleting] = useState(false);
 
-    const nextApproval = nextPendingApproval(leaveRequest);
-    const canDecide = canManage && nextApproval !== undefined;
     const employee = leaveRequest.employee;
-
-    function decide(next: ApprovalDecision): void {
-        setDecisionKey((key) => key + 1);
-        setDecision(next);
-    }
 
     function destroyRequest(): void {
         router.delete(LeaveRequestController.destroy.url(leaveRequest.id), {
@@ -88,10 +73,6 @@ export default function LeaveRequestShow({ leaveRequest }: PageProps) {
                             <RequestStatusBadge status={leaveRequest.status} />
                         </div>
                         <div className="flex flex-wrap items-center gap-x-5 gap-y-1 text-sm text-muted-foreground">
-                            <span className="inline-flex items-center gap-1.5">
-                                <ClipboardList className="size-3.5" />
-                                {leaveRequest.leave_type?.name}
-                            </span>
                             {employee?.emp_number && (
                                 <span className="inline-flex items-center gap-1.5">
                                     <Hash className="size-3.5" />
@@ -111,27 +92,14 @@ export default function LeaveRequestShow({ leaveRequest }: PageProps) {
                             )}
                         </div>
                     </div>
-                    {canManage && (
-                        <div className="flex shrink-0 flex-wrap items-center gap-2">
-                            {canDecide && (
-                                <>
-                                    <Button
-                                        variant="outline"
-                                        onClick={() => decide('reject')}
-                                        className="cursor-pointer gap-2 text-destructive hover:text-destructive"
-                                    >
-                                        <CircleX className="size-4" />
-                                        {__('Reject')}
-                                    </Button>
-                                    <Button
-                                        onClick={() => decide('approve')}
-                                        className="cursor-pointer gap-2"
-                                    >
-                                        <CircleCheck className="size-4" />
-                                        {__('Approve')}
-                                    </Button>
-                                </>
-                            )}
+                    <div className="flex shrink-0 flex-wrap items-center gap-2">
+                        <Button variant="outline" asChild className="gap-2">
+                            <a href={leaveRequestPdf.url(leaveRequest.id)}>
+                                <FileDown className="size-4" />
+                                {__('Download PDF')}
+                            </a>
+                        </Button>
+                        {canManage && isDeletable(leaveRequest) && (
                             <Button
                                 variant="outline"
                                 size="icon"
@@ -141,26 +109,12 @@ export default function LeaveRequestShow({ leaveRequest }: PageProps) {
                             >
                                 <Trash2 className="size-4" />
                             </Button>
-                        </div>
-                    )}
+                        )}
+                    </div>
                 </div>
 
                 <LeaveRequestDetails leaveRequest={leaveRequest} />
             </div>
-
-            <ApprovalDecisionDialog
-                key={decisionKey}
-                decision={decision}
-                onOpenChange={(open) => !open && setDecision(null)}
-                url={
-                    decision === 'reject'
-                        ? LeaveRequestController.reject.url(leaveRequest.id)
-                        : LeaveRequestController.approve.url(leaveRequest.id)
-                }
-                description={__('Acting as Level :level Approver', {
-                    level: nextApproval?.level ?? '',
-                })}
-            />
 
             <ConfirmDeleteDialog
                 open={deleteOpen}

@@ -11,6 +11,16 @@ class LeaveApproval extends Model
 {
     use HasFactory, HasUuids;
 
+    public const STATUS_PENDING = 'pending';
+
+    public const STATUS_APPROVED = 'approved';
+
+    public const STATUS_REJECTED = 'rejected';
+
+    public const STATUS_POSTPONED = 'postponed';
+
+    public const STATUS_MODIFIED = 'modified';
+
     /**
      * The attributes that are mass assignable.
      *
@@ -33,7 +43,7 @@ class LeaveApproval extends Model
     protected function casts(): array
     {
         return [
-            'action_date' => 'timestamp',
+            'action_date' => 'datetime',
         ];
     }
 

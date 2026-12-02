@@ -22,6 +22,7 @@ class HolidayStoreRequest extends FormRequest
         return [
             'date' => ['required', 'date'],
             'name' => ['required', 'string'],
+            'is_collective_leave' => ['boolean'],
         ];
     }
 }

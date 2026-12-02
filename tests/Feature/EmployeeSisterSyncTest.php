@@ -202,7 +202,7 @@ it('saves no spouse when SISTER names none', function () {
     $result = app(SyncEmployeeFromSister::class)->handle($this->employee);
 
     expect($result['family'])->toBe(0)
-        ->and($this->employee->fresh()->marital_status)->toBe('Single')
+        ->and($this->employee->fresh()->marital_status)->toBe('Not Married')
         ->and(EmployeeFamilyMember::where('employee_id', $this->employee->id)->exists())->toBeFalse();
 });
 

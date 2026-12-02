@@ -3,6 +3,8 @@
 namespace Tests\Feature\Http\Controllers;
 
 use App\Models\Employee;
+use App\Models\EmployeeAttendance;
+use App\Models\Holiday;
 use App\Models\LeaveRequest;
 use App\Models\LeaveType;
 use App\Models\Permission;
@@ -276,4 +278,163 @@ test('approvals index shows only requests awaiting the approver by default', fun
     $this->actingAs($this->user)
         ->get(route('leave-approvals.index', ['scope' => 'all']))
         ->assertInertia(fn ($page) => $page->has('leaveRequests.data', 2));
+});
+
+test('the final approval marks the leave working days as leave in the attendance', function () {
+    $this->travelTo('2026-03-02 09:00:00');
+    $annual = LeaveType::factory()->create(['unit_quota' => 'DAYS']);
+    Holiday::factory()->create(['date' => '2026-03-11', 'is_collective_leave' => false]);
+    // An attendance already recorded for a leave day is turned into leave.
+    EmployeeAttendance::factory()->create(['employee_id' => $this->requester->id, 'date' => '2026-03-10', 'status' => 'absent']);
+
+    $leaveRequest = LeaveRequest::factory()->create([
+        'employee_id' => $this->requester->id,
+        'leave_type_id' => $annual->id,
+        'start_date' => '2026-03-09',
+        'end_date' => '2026-03-16',
+        'total_days' => 5,
+        'status' => 'pending',
+    ]);
+    $leaveRequest->leaveApprovals()->createMany([
+        ['approver_id' => $this->employee->id, 'level' => 1, 'status' => 'pending'],
+        ['approver_id' => $this->employee->id, 'level' => 2, 'status' => 'pending'],
+    ]);
+
+    // Level 1 alone records nothing.
+    $this->actingAs($this->user)->post(route('leave-approvals.approve', $leaveRequest));
+    expect(EmployeeAttendance::where('status', 'leave')->count())->toBe(0);
+
+    $this->actingAs($this->user)->post(route('leave-approvals.approve', $leaveRequest));
+
+    $leaveDays = EmployeeAttendance::query()
+        ->where('employee_id', $this->requester->id)
+        ->where('status', 'leave')
+        ->get()
+        ->map(fn (EmployeeAttendance $attendance): string => $attendance->date->toDateString())
+        ->sort()
+        ->values()
+        ->all();
+
+    // Monday to Monday, without the weekend and the holiday on Wednesday.
+    expect($leaveDays)->toBe(['2026-03-09', '2026-03-10', '2026-03-12', '2026-03-13', '2026-03-16'])
+        ->and(EmployeeAttendance::where('employee_id', $this->requester->id)->count())->toBe(5);
+});
+
+test('a leave counted in months marks every calendar day as leave', function () {
+    $maternity = LeaveType::factory()->create(['unit_quota' => 'MONTHS']);
+    $leaveRequest = LeaveRequest::factory()->create([
+        'employee_id' => $this->requester->id,
+        'leave_type_id' => $maternity->id,
+        'start_date' => '2026-03-06',
+        'end_date' => '2026-03-09',
+        'status' => 'pending',
+    ]);
+    $leaveRequest->leaveApprovals()->create(['approver_id' => $this->employee->id, 'level' => 1, 'status' => 'pending']);
+
+    $this->actingAs($this->user)->post(route('leave-approvals.approve', $leaveRequest));
+
+    expect(EmployeeAttendance::where('employee_id', $this->requester->id)->where('status', 'leave')->count())->toBe(4);
+});
+
+/**
+ * A pending annual leave of the requester from Monday 9 to Friday 13 March 2026,
+ * with the signed-in approver at level 1 and another employee at level 2.
+ */
+function pendingLeaveWithTwoLevels(): LeaveRequest
+{
+    $leaveRequest = LeaveRequest::factory()->create([
+        'employee_id' => test()->requester->id,
+        'leave_type_id' => LeaveType::factory()->create(['unit_quota' => 'DAYS'])->id,
+        'start_date' => '2026-03-09',
+        'end_date' => '2026-03-13',
+        'total_days' => 5,
+        'status' => 'pending',
+    ]);
+    $leaveRequest->leaveApprovals()->createMany([
+        ['approver_id' => test()->employee->id, 'level' => 1, 'status' => 'pending'],
+        ['approver_id' => Employee::factory()->create()->id, 'level' => 2, 'status' => 'pending'],
+    ]);
+
+    return $leaveRequest;
+}
+
+test('an approver can approve with other dates, keeping the requested dates', function () {
+    $leaveRequest = pendingLeaveWithTwoLevels();
+
+    $this->actingAs($this->user)
+        ->post(route('leave-approvals.modify', $leaveRequest), [
+            'start_date' => '2026-03-16',
+            'end_date' => '2026-03-18',
+            'notes' => 'Busy week, move it',
+        ])
+        ->assertSessionHasNoErrors();
+
+    $leaveRequest->refresh();
+
+    expect($leaveRequest->status)->toBe('pending')
+        ->and($leaveRequest->start_date->toDateString())->toBe('2026-03-16')
+        ->and($leaveRequest->end_date->toDateString())->toBe('2026-03-18')
+        ->and($leaveRequest->total_days)->toBe(3)
+        ->and($leaveRequest->original_start_date->toDateString())->toBe('2026-03-09')
+        ->and($leaveRequest->original_end_date->toDateString())->toBe('2026-03-13')
+        ->and($leaveRequest->leaveApprovals()->where('level', 1)->value('status'))->toBe('modified');
+});
+
+test('a modification at the last level approves the leave and marks the new dates in the attendance', function () {
+    $leaveRequest = pendingLeaveWithTwoLevels();
+    $leaveRequest->leaveApprovals()->where('level', 1)->update(['status' => 'approved']);
+    $leaveRequest->leaveApprovals()->where('level', 2)->update(['approver_id' => $this->employee->id]);
+
+    $this->actingAs($this->user)
+        ->post(route('leave-approvals.modify', $leaveRequest), [
+            'start_date' => '2026-03-12',
+            'end_date' => '2026-03-13',
+            'notes' => 'Two days only',
+        ])
+        ->assertSessionHasNoErrors();
+
+    expect($leaveRequest->refresh()->status)->toBe('approved')
+        ->and(EmployeeAttendance::where('employee_id', $this->requester->id)->where('status', 'leave')->count())->toBe(2);
+});
+
+test('modifying needs new dates that take a working day and a reason', function () {
+    $leaveRequest = pendingLeaveWithTwoLevels();
+
+    $this->actingAs($this->user)
+        ->post(route('leave-approvals.modify', $leaveRequest), [])
+        ->assertSessionHasErrors(['start_date', 'end_date', 'notes']);
+
+    // Saturday and Sunday only.
+    $this->actingAs($this->user)
+        ->post(route('leave-approvals.modify', $leaveRequest), ['start_date' => '2026-03-14', 'end_date' => '2026-03-15', 'notes' => 'Weekend'])
+        ->assertSessionHasErrors('end_date');
+
+    expect($leaveRequest->refresh()->original_start_date)->toBeNull()
+        ->and($leaveRequest->start_date->toDateString())->toBe('2026-03-09');
+});
+
+test('postponing ends the request and needs a reason', function () {
+    $leaveRequest = pendingLeaveWithTwoLevels();
+
+    $this->actingAs($this->user)
+        ->post(route('leave-approvals.postpone', $leaveRequest), [])
+        ->assertSessionHasErrors('notes');
+
+    $this->actingAs($this->user)
+        ->post(route('leave-approvals.postpone', $leaveRequest), ['notes' => 'Accreditation visit'])
+        ->assertSessionHasNoErrors();
+
+    expect($leaveRequest->refresh()->status)->toBe('postponed')
+        ->and($leaveRequest->leaveApprovals()->where('level', 1)->value('status'))->toBe('postponed')
+        ->and($leaveRequest->leaveApprovals()->where('level', 2)->value('status'))->toBe('pending');
+});
+
+test('the decision dates reach the page as full date-times', function () {
+    $this->travelTo('2026-03-02 09:30:00');
+    $leaveRequest = pendingLeaveWithTwoLevels();
+    $leaveRequest->update(['submitted_at' => now()]);
+
+    $this->actingAs($this->user)
+        ->get(route('leave-approvals.show', $leaveRequest))
+        ->assertInertia(fn ($page) => $page->where('leaveRequest.submitted_at', '2026-03-02T09:30:00.000000Z'));
 });

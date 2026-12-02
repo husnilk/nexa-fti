@@ -114,95 +114,10 @@ class LeaveRequestControllerTest extends TestCase
         $response->assertInertia(fn ($page) => $page->component('leave-requests/show'));
     }
 
-    public function test_approve_updates_approval_and_request_status(): void
-    {
-        $this->user->givePermissionTo('leave.manage');
-
-        $leaveRequest = LeaveRequest::factory()->create(['status' => 'pending']);
-        $approver1 = Employee::factory()->create();
-        $approver2 = Employee::factory()->create();
-
-        $approval1 = $leaveRequest->leaveApprovals()->create([
-            'approver_id' => $approver1->id,
-            'level' => 1,
-            'status' => 'pending',
-        ]);
-
-        $approval2 = $leaveRequest->leaveApprovals()->create([
-            'approver_id' => $approver2->id,
-            'level' => 2,
-            'status' => 'pending',
-        ]);
-
-        // First approval
-        $response = $this->actingAs($this->user)
-            ->post(route('leave-requests.approve', $leaveRequest), [
-                'notes' => 'Looks good for level 1',
-            ]);
-
-        $response->assertRedirect();
-        $this->assertEquals('approved', $approval1->refresh()->status);
-        $this->assertEquals('pending', $leaveRequest->refresh()->status);
-
-        // Second approval (final level)
-        $response = $this->actingAs($this->user)
-            ->post(route('leave-requests.approve', $leaveRequest), [
-                'notes' => 'Approved level 2',
-            ]);
-
-        $response->assertRedirect();
-        $this->assertEquals('approved', $approval2->refresh()->status);
-        $this->assertEquals('approved', $leaveRequest->refresh()->status);
-        $this->assertNotNull($leaveRequest->approved_at);
-    }
-
-    public function test_approve_accepts_no_notes(): void
-    {
-        $this->user->givePermissionTo('leave.manage');
-
-        $leaveRequest = LeaveRequest::factory()->create(['status' => 'pending']);
-        $approval = $leaveRequest->leaveApprovals()->create([
-            'approver_id' => Employee::factory()->create()->id,
-            'level' => 1,
-            'status' => 'pending',
-        ]);
-
-        $this->actingAs($this->user)
-            ->from(route('leave-requests.show', $leaveRequest))
-            ->post(route('leave-requests.approve', $leaveRequest))
-            ->assertRedirect(route('leave-requests.show', $leaveRequest));
-
-        $this->assertEquals('approved', $approval->refresh()->status);
-        $this->assertNull($approval->notes);
-    }
-
-    public function test_reject_updates_approval_and_request_status(): void
-    {
-        $this->user->givePermissionTo('leave.manage');
-
-        $leaveRequest = LeaveRequest::factory()->create(['status' => 'pending']);
-        $approver = Employee::factory()->create();
-
-        $approval = $leaveRequest->leaveApprovals()->create([
-            'approver_id' => $approver->id,
-            'level' => 1,
-            'status' => 'pending',
-        ]);
-
-        $response = $this->actingAs($this->user)
-            ->post(route('leave-requests.reject', $leaveRequest), [
-                'notes' => 'Not allowed',
-            ]);
-
-        $response->assertRedirect();
-        $this->assertEquals('rejected', $approval->refresh()->status);
-        $this->assertEquals('rejected', $leaveRequest->refresh()->status);
-    }
-
     public function test_destroy_deletes_and_redirects(): void
     {
         $this->user->givePermissionTo('leave.manage');
-        $leaveRequest = LeaveRequest::factory()->create();
+        $leaveRequest = LeaveRequest::factory()->create(['status' => 'pending']);
 
         $response = $this->actingAs($this->user)
             ->delete(route('leave-requests.destroy', $leaveRequest));

@@ -4,6 +4,7 @@ import type { FormEvent } from 'react';
 import HolidayController from '@/actions/App/Http/Controllers/Hr/HolidayController';
 import InputError from '@/components/input-error';
 import { Button } from '@/components/ui/button';
+import { Checkbox } from '@/components/ui/checkbox';
 import {
     Dialog,
     DialogContent,
@@ -34,6 +35,7 @@ export function HolidayFormModal({
     const { data, setData, post, put, processing, errors } = useForm({
         date: holiday ? dateOf(holiday.date) : '',
         name: holiday?.name ?? '',
+        is_collective_leave: holiday?.is_collective_leave ?? false,
     });
 
     function handleSubmit(e: FormEvent): void {
@@ -92,6 +94,31 @@ export function HolidayFormModal({
                             required
                         />
                         <InputError message={errors.date} />
+                    </div>
+
+                    <div className="flex items-start gap-3 rounded-md border px-3 py-3">
+                        <Checkbox
+                            id="holiday-collective-leave"
+                            checked={data.is_collective_leave}
+                            onCheckedChange={(checked) =>
+                                setData('is_collective_leave', checked === true)
+                            }
+                            className="mt-0.5"
+                        />
+                        <div className="grid gap-1">
+                            <Label
+                                htmlFor="holiday-collective-leave"
+                                className="cursor-pointer"
+                            >
+                                {__('Cuti Bersama')}
+                            </Label>
+                            <p className="text-xs text-muted-foreground">
+                                {__(
+                                    'A collective leave day set by Presidential decree. Like holidays, it is not counted in leave requests.',
+                                )}
+                            </p>
+                        </div>
+                        <InputError message={errors.is_collective_leave} />
                     </div>
 
                     <DialogFooter>

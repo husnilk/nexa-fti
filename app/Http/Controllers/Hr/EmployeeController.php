@@ -53,11 +53,6 @@ class EmployeeController extends Controller
                 ->latest()
                 ->get(),
             'filters' => ['search' => $search],
-            'employmentTypes' => EmploymentType::with(['employeeType', 'employmentContract'])->get(),
-            'functionalPositions' => FunctionalPosition::all(),
-            'positions' => Position::all(),
-            'supervisors' => Employee::select('id', 'name', 'emp_number')->orderBy('name')->get(),
-            'organizations' => $this->organizationOptions(),
             'can' => ['transfer' => request()->user()->can('viewAny', EmployeeTransfer::class)],
         ]);
     }
@@ -109,17 +104,31 @@ class EmployeeController extends Controller
     }
 
     /**
+     * The choices of the add and edit employee forms. An employee cannot be
+     * their own supervisor, so the edited employee is left out of supervisors.
+     *
+     * @return array<string, Collection<int, mixed>>
+     */
+    private function formOptions(?Employee $employee = null): array
+    {
+        return [
+            'employmentTypes' => EmploymentType::with(['employeeType', 'employmentContract'])->get(),
+            'functionalPositions' => FunctionalPosition::all(),
+            'positions' => Position::all(),
+            'supervisors' => Employee::query()
+                ->when($employee, fn ($query) => $query->whereKeyNot($employee->id))
+                ->orderBy('name')
+                ->get(['id', 'name', 'emp_number']),
+            'organizations' => $this->organizationOptions(),
+        ];
+    }
+
+    /**
      * Show the form for creating a new resource.
      */
     public function create(): Response
     {
-        return Inertia::render('employees/create', [
-            'employmentTypes' => EmploymentType::with(['employeeType', 'employmentContract'])->get(),
-            'functionalPositions' => FunctionalPosition::all(),
-            'positions' => Position::all(),
-            'supervisors' => Employee::all(),
-            'organizations' => $this->organizationOptions(),
-        ]);
+        return Inertia::render('employees/create', $this->formOptions());
     }
 
     /**
@@ -127,7 +136,7 @@ class EmployeeController extends Controller
      */
     public function store(StoreEmployeeRequest $request): RedirectResponse
     {
-        DB::transaction(function () use ($request) {
+        $employee = DB::transaction(function () use ($request): Employee {
             $user = User::create([
                 'name' => $request->name,
                 'email' => $request->email,
@@ -173,9 +182,13 @@ class EmployeeController extends Controller
                     'skills' => $request->skills,
                 ]);
             }
+
+            return $employee;
         });
 
-        return redirect()->route('employees.index');
+        Inertia::flash('toast', ['type' => 'success', 'message' => __('Employee created successfully')]);
+
+        return redirect()->route('employees.show', $employee);
     }
 
     /**
@@ -251,11 +264,7 @@ class EmployeeController extends Controller
     {
         return Inertia::render('employees/edit', [
             'employee' => $employee->load(['lecturer', 'staff']),
-            'employmentTypes' => EmploymentType::with(['employeeType', 'employmentContract'])->get(),
-            'functionalPositions' => FunctionalPosition::all(),
-            'positions' => Position::all(),
-            'supervisors' => Employee::where('id', '!=', $employee->id)->get(),
-            'organizations' => $this->organizationOptions(),
+            ...$this->formOptions($employee),
         ]);
     }
 
@@ -320,7 +329,9 @@ class EmployeeController extends Controller
             }
         });
 
-        return redirect()->route('employees.index');
+        Inertia::flash('toast', ['type' => 'success', 'message' => __('Employee updated successfully')]);
+
+        return redirect()->route('employees.show', $employee);
     }
 
     /**

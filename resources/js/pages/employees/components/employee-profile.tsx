@@ -11,6 +11,7 @@ import { EmployeeStatusBadge } from '@/pages/employees/components/employee-statu
 import {
     formatDate,
     genderLabels,
+    maritalStatusLabels,
 } from '@/pages/employees/components/employee-utils';
 import {
     BookListSection,
@@ -238,7 +239,11 @@ export function EmployeeProfile({
                             {employee.religion}
                         </DetailItem>
                         <DetailItem label={__('Marital Status')}>
-                            {employee.marital_status}
+                            {employee.marital_status
+                                ? (maritalStatusLabels[
+                                      employee.marital_status
+                                  ] ?? employee.marital_status)
+                                : undefined}
                         </DetailItem>
                         <DetailItem label={__('ID Card Number (NIK)')} mono>
                             {employee.id_card_number}
