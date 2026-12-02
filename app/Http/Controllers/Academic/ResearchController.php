@@ -2,15 +2,19 @@
 
 namespace App\Http\Controllers\Academic;
 
+use App\Exports\ResearchExport;
 use App\Http\Controllers\Academic\Concerns\ListsPeople;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\ResearchStoreRequest;
 use App\Http\Requests\ResearchUpdateRequest;
 use App\Models\Research;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Inertia\Inertia;
 use Inertia\Response;
+use Maatwebsite\Excel\Facades\Excel;
+use Symfony\Component\HttpFoundation\BinaryFileResponse;
 
 class ResearchController extends Controller
 {
@@ -23,7 +27,7 @@ class ResearchController extends Controller
 
     public function __construct()
     {
-        $this->middleware('permission:research.view')->only(['index', 'show']);
+        $this->middleware('permission:research.view')->only(['index', 'show', 'export']);
         $this->middleware('permission:research.manage')->only(['store', 'update', 'destroy']);
     }
 
@@ -32,16 +36,12 @@ class ResearchController extends Controller
      */
     public function index(Request $request): Response
     {
-        $search = trim((string) $request->input('search', ''));
+        $search = $request->string('search')->trim()->value();
         $status = in_array($request->input('status'), self::STATUSES, true) ? $request->input('status') : '';
         $perPage = $this->perPage($request);
 
-        $research = Research::query()
+        $research = $this->filteredResearch($search, $status)
             ->withCount(['researchMembers', 'publications'])
-            ->when($search !== '', fn ($query) => $query->where(fn ($query) => $query
-                ->where('title', 'like', "%{$search}%")
-                ->orWhere('funding_source', 'like', "%{$search}%")))
-            ->when($status !== '', fn ($query) => $query->where('status', $status))
             ->orderByDesc('start_date')
             ->paginate($perPage)
             ->withQueryString();
@@ -66,6 +66,39 @@ class ResearchController extends Controller
                 'per_page' => $perPage,
             ],
         ]);
+    }
+
+    /**
+     * Download the research projects matching the list filters (search and
+     * status) as an Excel sheet.
+     */
+    public function export(Request $request): BinaryFileResponse
+    {
+        $search = $request->string('search')->trim()->value();
+        $status = in_array($request->input('status'), self::STATUSES, true) ? $request->input('status') : '';
+
+        $research = $this->filteredResearch($search, $status)
+            ->orderByDesc('start_date')
+            ->orderBy('title');
+
+        return Excel::download(
+            new ResearchExport($research),
+            str(__('Research').' '.now()->format('Y-m-d'))->slug()->append('.xlsx')->toString(),
+        );
+    }
+
+    /**
+     * Scope the research query by search term and status.
+     *
+     * @return Builder<Research>
+     */
+    private function filteredResearch(string $search, string $status): Builder
+    {
+        return Research::query()
+            ->when($search !== '', fn (Builder $query) => $query->where(fn (Builder $query) => $query
+                ->where('title', 'like', "%{$search}%")
+                ->orWhere('funding_source', 'like', "%{$search}%")))
+            ->when($status !== '', fn (Builder $query) => $query->where('status', $status));
     }
 
     public function store(ResearchStoreRequest $request): RedirectResponse

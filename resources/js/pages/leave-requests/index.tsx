@@ -5,6 +5,7 @@ import {
     CalendarX,
     ClipboardList,
     Eye,
+    FileText,
     MoreHorizontal,
     Plane,
     Plus,
@@ -155,6 +156,7 @@ export default function LeaveRequestIndex({
 
             <div className="container mx-auto max-w-7xl space-y-6 px-4 py-8">
                 <PageHeader
+                    icon={<FileText />}
                     title={__('Leave Requests')}
                     description={__(
                         'Manage employee leave requests and approvals workflow.',

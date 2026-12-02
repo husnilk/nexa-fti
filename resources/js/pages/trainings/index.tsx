@@ -112,6 +112,7 @@ export default function TrainingsIndex({
 
             <div className="container mx-auto max-w-7xl space-y-6 px-4 py-8">
                 <PageHeader
+                    icon={<GraduationCap />}
                     title={__('Trainings')}
                     description={__(
                         'Training courses employees have taken, with their providers, hours and certificates.',

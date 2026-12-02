@@ -102,6 +102,7 @@ use App\Http\Controllers\MeetingMinuteController;
 use App\Http\Controllers\MeetingParticipantController;
 use App\Http\Controllers\MeetingRefreshmentItemController;
 use App\Http\Controllers\MeetingRefreshmentRequestController;
+use App\Http\Controllers\MyProfileController;
 use App\Http\Controllers\OvertimeApprovalController;
 use App\Http\Controllers\PersonalLeaveRequestController;
 use App\Http\Controllers\PersonalOvertimeRequestController;
@@ -169,6 +170,7 @@ if (config('app.debug')) {
 
 Route::middleware(['auth', 'verified'])->group(function () {
     Route::get('dashboard', DashboardController::class)->middleware('permission:dashboard.view')->name('dashboard');
+    Route::get('my-profile', MyProfileController::class)->middleware('permission:personal.view')->name('my-profile');
 
     Route::resource('users', UserController::class);
     Route::patch('users/{user}/toggle-status', [UserController::class, 'toggleStatus'])
@@ -233,6 +235,7 @@ Route::middleware(['auth', 'verified'])->group(function () {
             ->scoped(['employee_account' => 'id']);
 
         Route::get('sister-accounts', [SisterAccountController::class, 'index'])->name('sister-accounts.index');
+        Route::get('sister-accounts/export', [SisterAccountController::class, 'export'])->name('sister-accounts.export');
         Route::post('sister-accounts/sync', [SisterAccountController::class, 'sync'])->name('sister-accounts.sync');
     });
     Route::resource('students', StudentController::class);
@@ -330,12 +333,17 @@ Route::middleware(['auth', 'verified'])->group(function () {
         ->middleware('permission:account.manage')
         ->name('permissions.destroy');
 
+    // Registered before the resource so 'export' is not read as a research id.
+    Route::get('research/export', [ResearchController::class, 'export'])->name('research.export');
     Route::resource('research', ResearchController::class)->except(['create', 'edit']);
     Route::resource('research-members', ResearchMemberController::class)->only(['store', 'update', 'destroy']);
+    Route::get('community-services/export', [CommunityServiceController::class, 'export'])->name('community-services.export');
     Route::resource('community-services', CommunityServiceController::class)->except(['create', 'edit']);
     Route::resource('community-service-members', CommunityServiceMemberController::class)->only(['store', 'update', 'destroy']);
+    Route::get('publications/export', [PublicationController::class, 'export'])->name('publications.export');
     Route::resource('publications', PublicationController::class)->except(['create', 'edit']);
     Route::resource('publication-authors', PublicationAuthorController::class)->only(['store', 'update', 'destroy']);
+    Route::get('books/export', [BookController::class, 'export'])->name('books.export');
     Route::resource('books', BookController::class)->except(['create', 'edit']);
 
     // Asset & Facilities Module

@@ -1,310 +1,309 @@
-import { Head, Link } from '@inertiajs/react';
+import { Head, Link, router } from '@inertiajs/react';
+import { ArrowLeft, Hash, Mail, Pencil, Phone, Trash2 } from 'lucide-react';
+import { useState } from 'react';
+import StudentController from '@/actions/App/Http/Controllers/Hr/StudentController';
+import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
+import { Button } from '@/components/ui/button';
+import { useInitials } from '@/hooks/use-initials';
+import { __ } from '@/lib/i18n';
+import { cn } from '@/lib/utils';
+import { DetailCard, DetailItem } from '@/pages/employees/components/detail-ui';
 import {
-    ArrowLeft,
-    UserRound,
-    GraduationCap,
-    Building,
-    Phone,
-    Mail,
-    MapPin,
-    Calendar,
-    UserPlus,
-    Info,
-    Home,
-} from 'lucide-react';
-import Heading from '@/components/heading';
-import { Badge } from '@/components/ui/badge';
-import { Label } from '@/components/ui/label';
-import { __, intlLocale } from '@/lib/i18n';
+    can,
+    formatDate,
+    genderLabels,
+    storageUrl,
+} from '@/pages/employees/components/employee-utils';
+import { ConfirmDeleteDialog } from '@/pages/employees/components/record-ui';
+import { StudentFormModal } from '@/pages/students/components/student-form-modal';
+import { StudentStatusBadge } from '@/pages/students/components/student-status-badge';
+import { religionLabels } from '@/pages/students/components/student-utils';
 import { index as studentsIndex } from '@/routes/students';
 import type { Auth } from '@/types';
+import type { Student, StudentFormOption } from '@/types/student';
 
 type PageProps = {
     auth: Auth;
-    student: any;
+    student: Student;
+    departments: StudentFormOption[];
+    advisors: StudentFormOption[];
 };
 
-const statusLabels: Record<string, string> = {
-    active: __('Active'),
-    inactive: __('Inactive'),
-    graduated: __('Graduated'),
-    withdrawn: __('Withdrawn'),
-    on_leave: __('On Leave'),
-};
+const tabs = ['overview', 'address'] as const;
 
-const genderLabels: Record<string, string> = {
-    male: __('Male'),
-    female: __('Female'),
-};
+type Tab = (typeof tabs)[number];
 
-const religionLabels: Record<string, string> = {
-    Kristen: __('Protestant'),
-    Katolik: __('Catholic'),
-    Budha: __('Buddhist'),
-    Konghucu: __('Confucian'),
-    Lainnya: __('Other'),
-};
+function initialTab(): Tab {
+    if (typeof window === 'undefined') {
+        return 'overview';
+    }
 
-export default function StudentShow({ student }: PageProps) {
-    if (!student) {
-        return null;
+    const hash = window.location.hash.replace('#', '') as Tab;
+
+    return tabs.includes(hash) ? hash : 'overview';
+}
+
+export default function StudentShow({
+    auth,
+    student,
+    departments,
+    advisors,
+}: PageProps) {
+    const getInitials = useInitials();
+    const [activeTab, setActiveTab] = useState<Tab>(initialTab);
+    const [isEditOpen, setIsEditOpen] = useState(false);
+    const [isDeleteOpen, setIsDeleteOpen] = useState(false);
+    const [isDeleting, setIsDeleting] = useState(false);
+
+    const canManage = can(auth, 'students.manage');
+
+    const tabLabels: Record<Tab, string> = {
+        overview: __('Overview'),
+        address: __('Address'),
+    };
+
+    function selectTab(tab: Tab): void {
+        setActiveTab(tab);
+        window.history.replaceState(window.history.state, '', `#${tab}`);
+    }
+
+    function confirmDelete(): void {
+        router.delete(StudentController.destroy.url(student.id), {
+            onStart: () => setIsDeleting(true),
+            onFinish: () => setIsDeleting(false),
+        });
     }
 
     return (
         <>
-            <Head title={__('Student: :name', { name: student.name })} />
-            <div className="mx-auto flex h-full max-w-7xl flex-1 flex-col gap-6 p-4">
-                <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
-                    <div className="flex flex-col gap-2">
-                        <Link
-                            href={studentsIndex()}
-                            className="flex items-center gap-2 text-sm text-muted-foreground hover:text-foreground"
-                        >
-                            <ArrowLeft className="size-4" />{' '}
-                            {__('Back to Students')}
-                        </Link>
-                        <Heading
-                            title={student.name}
-                            description={__(
-                                'Student Profile • Class of :year',
-                                {
-                                    year: student.year,
-                                },
-                            )}
-                        />
-                    </div>
-                    <div className="flex gap-2">
-                        <Badge
-                            variant={
-                                student.status === 'active'
-                                    ? 'default'
-                                    : 'secondary'
-                            }
-                            className="h-8 px-3 uppercase"
-                        >
-                            {statusLabels[student.status] ?? student.status}
-                        </Badge>
-                        <Badge variant="outline" className="h-8 px-3 font-mono">
-                            {student.reg_no}
-                        </Badge>
-                    </div>
-                </div>
+            <Head title={student.name} />
 
-                <div className="grid gap-6 lg:grid-cols-12">
-                    {/* Profile & Contact Card */}
-                    <div className="space-y-6 lg:col-span-4">
-                        <div className="flex flex-col items-center rounded-lg border bg-card p-6 text-center shadow-sm">
-                            <div className="relative mb-4 flex size-32 items-center justify-center overflow-hidden rounded-full border-2 border-muted bg-muted">
-                                {student.photo ? (
-                                    <img
-                                        src={`/storage/${student.photo}`}
-                                        alt={student.name}
-                                        className="h-full w-full object-cover"
-                                    />
-                                ) : (
-                                    <UserRound className="size-16 text-muted-foreground" />
-                                )}
-                            </div>
-                            <h3 className="text-xl font-bold">
+            <div className="mx-auto flex w-full max-w-6xl flex-1 flex-col gap-6 px-4 py-6">
+                <Link
+                    href={studentsIndex()}
+                    className="inline-flex w-fit items-center gap-1.5 text-sm text-muted-foreground transition-colors hover:text-foreground"
+                >
+                    <ArrowLeft className="size-4" />
+                    {__('Back to Students')}
+                </Link>
+
+                {/* Profile header */}
+                <div className="flex flex-col gap-5 sm:flex-row sm:items-center">
+                    <Avatar className="size-16 text-lg">
+                        {student.photo && (
+                            <AvatarImage
+                                src={storageUrl(student.photo)}
+                                alt={student.name}
+                                className="object-cover"
+                            />
+                        )}
+                        <AvatarFallback className="bg-muted font-semibold text-muted-foreground">
+                            {getInitials(student.name)}
+                        </AvatarFallback>
+                    </Avatar>
+                    <div className="min-w-0 flex-1 space-y-2">
+                        <div className="flex flex-wrap items-center gap-2">
+                            <h1 className="text-2xl font-semibold tracking-tight">
                                 {student.name}
-                            </h3>
-                            <p className="font-mono text-sm text-muted-foreground">
-                                {student.reg_no}
-                            </p>
-
-                            <div className="mt-6 w-full space-y-3 border-t pt-6 text-left">
-                                <div className="group flex items-center gap-3 text-sm text-muted-foreground transition-colors hover:text-foreground">
-                                    <Mail className="size-4 shrink-0" />
-                                    <span className="truncate">
-                                        {student.email}
-                                    </span>
-                                </div>
-                                {student.campus_email && (
-                                    <div className="group flex items-center gap-3 text-sm text-muted-foreground">
-                                        <GraduationCap className="size-4 shrink-0 text-primary" />
-                                        <span className="truncate font-medium text-primary">
-                                            {student.campus_email}
-                                        </span>
-                                    </div>
-                                )}
-                                <div className="flex items-center gap-3 text-sm text-muted-foreground">
-                                    <Phone className="size-4 shrink-0" />
-                                    <span>{student.phone_no || '-'}</span>
-                                </div>
-                            </div>
+                            </h1>
+                            <StudentStatusBadge status={student.status} />
                         </div>
-
-                        <div className="space-y-4 rounded-lg border bg-card p-6 shadow-sm">
-                            <h4 className="flex items-center gap-2 border-b pb-2 text-xs font-semibold tracking-wider text-muted-foreground uppercase">
-                                <Info className="size-3" />
-                                {__('Academic Information')}
-                            </h4>
-                            <div className="space-y-4">
-                                <div className="space-y-1">
-                                    <Label className="text-[10px] font-bold tracking-tight text-muted-foreground uppercase">
-                                        {__('Department')}
-                                    </Label>
-                                    <div className="flex items-center gap-2">
-                                        <Building className="size-3.5 text-muted-foreground" />
-                                        <p className="text-sm leading-none font-medium">
-                                            {student.department?.name || '-'}
-                                        </p>
-                                    </div>
-                                </div>
-                                <div className="space-y-1">
-                                    <Label className="text-[10px] font-bold tracking-tight text-muted-foreground uppercase">
-                                        {__('Academic Advisor')}
-                                    </Label>
-                                    <div className="flex items-center gap-2">
-                                        <UserPlus className="size-3.5 text-muted-foreground" />
-                                        <p className="text-sm leading-none font-medium">
-                                            {student.advisor?.employee?.name ||
-                                                __('Not Assigned')}
-                                        </p>
-                                    </div>
-                                </div>
-                                <div className="space-y-1">
-                                    <Label className="text-[10px] font-bold tracking-tight text-muted-foreground uppercase">
-                                        {__('Registration Date')}
-                                    </Label>
-                                    <div className="flex items-center gap-2">
-                                        <Calendar className="size-3.5 text-muted-foreground" />
-                                        <p className="text-sm leading-none">
-                                            {student.reg_date
-                                                ? new Date(
-                                                      student.reg_date,
-                                                  ).toLocaleDateString(
-                                                      intlLocale(),
-                                                      { dateStyle: 'long' },
-                                                  )
-                                                : '-'}
-                                        </p>
-                                    </div>
-                                </div>
-                            </div>
+                        <div className="flex flex-wrap items-center gap-x-5 gap-y-1 text-sm text-muted-foreground">
+                            <span>
+                                {__('Student')}
+                                {student.department &&
+                                    ` · ${student.department.name}`}
+                            </span>
+                            <span className="inline-flex items-center gap-1.5">
+                                <Hash className="size-3.5" />
+                                <span className="font-mono">
+                                    {student.reg_no}
+                                </span>
+                            </span>
+                            <a
+                                href={`mailto:${student.email}`}
+                                className="inline-flex items-center gap-1.5 hover:text-foreground"
+                            >
+                                <Mail className="size-3.5" />
+                                {student.email}
+                            </a>
+                            {student.phone_no && (
+                                <span className="inline-flex items-center gap-1.5">
+                                    <Phone className="size-3.5" />
+                                    {student.phone_no}
+                                </span>
+                            )}
                         </div>
                     </div>
-
-                    {/* Detailed Data */}
-                    <div className="space-y-6 lg:col-span-8">
-                        <div className="grid gap-8 rounded-lg border bg-card p-6 shadow-sm md:grid-cols-2">
-                            <div className="space-y-6">
-                                <h3 className="flex items-center gap-2 border-b pb-2 text-lg font-semibold">
-                                    <UserRound className="size-5 text-primary" />
-                                    {__('Personal Bio')}
-                                </h3>
-                                <div className="grid gap-4">
-                                    <div className="grid grid-cols-2 border-b border-dashed pb-2">
-                                        <span className="text-sm text-muted-foreground">
-                                            {__('Place of Birth')}
-                                        </span>
-                                        <span className="text-right text-sm font-medium">
-                                            {student.birth_place}
-                                        </span>
-                                    </div>
-                                    <div className="grid grid-cols-2 border-b border-dashed pb-2">
-                                        <span className="text-sm text-muted-foreground">
-                                            {__('Date of Birth')}
-                                        </span>
-                                        <span className="text-right text-sm font-medium">
-                                            {student.birth_date
-                                                ? new Date(
-                                                      student.birth_date,
-                                                  ).toLocaleDateString(
-                                                      intlLocale(),
-                                                  )
-                                                : '-'}
-                                        </span>
-                                    </div>
-                                    <div className="grid grid-cols-2 border-b border-dashed pb-2">
-                                        <span className="text-sm text-muted-foreground">
-                                            {__('Gender / Religion')}
-                                        </span>
-                                        <span className="text-right text-sm font-medium capitalize">
-                                            {genderLabels[student.gender] ??
-                                                student.gender}{' '}
-                                            /{' '}
-                                            {religionLabels[student.religion] ??
-                                                student.religion}
-                                        </span>
-                                    </div>
-                                    <div className="grid grid-cols-2 border-b border-dashed pb-2">
-                                        <span className="text-sm text-muted-foreground">
-                                            {__('Marital Status')}
-                                        </span>
-                                        <span className="text-right text-sm font-medium capitalize">
-                                            {student.marital_status ||
-                                                __('Single')}
-                                        </span>
-                                    </div>
-                                </div>
-                            </div>
-
-                            <div className="space-y-6">
-                                <h3 className="flex items-center gap-2 border-b pb-2 text-lg font-semibold">
-                                    <MapPin className="size-5 text-primary" />
-                                    {__('Residence Information')}
-                                </h3>
-                                <div className="space-y-5">
-                                    <div className="space-y-1.5">
-                                        <div className="flex items-center gap-1.5">
-                                            <Home className="size-3 text-muted-foreground" />
-                                            <Label className="text-[10px] font-bold tracking-tight text-muted-foreground uppercase">
-                                                {__('Home Town Address')}
-                                            </Label>
-                                        </div>
-                                        <p className="mt-1 border-l-2 border-muted pl-4.5 text-sm leading-relaxed">
-                                            {student.home_address || '-'}
-                                        </p>
-                                        <p className="mt-1 pl-4.5 text-xs text-muted-foreground">
-                                            {student.home_town},{' '}
-                                            {student.home_province}{' '}
-                                            {student.home_postalcode}
-                                        </p>
-                                    </div>
-                                    <div className="space-y-1.5">
-                                        <div className="flex items-center gap-1.5">
-                                            <MapPin className="size-3 text-muted-foreground" />
-                                            <Label className="text-[10px] font-bold tracking-tight text-muted-foreground uppercase">
-                                                {__('Current Residence')}
-                                            </Label>
-                                        </div>
-                                        <p className="mt-1 border-l-2 border-primary/30 pl-4.5 text-sm leading-relaxed">
-                                            {student.current_address ||
-                                                __('Same as home address')}
-                                        </p>
-                                        <p className="mt-1 pl-4.5 text-xs text-muted-foreground">
-                                            {student.current_town},{' '}
-                                            {student.current_province}{' '}
-                                            {student.current_postalcode}
-                                        </p>
-                                    </div>
-                                </div>
-                            </div>
+                    {canManage && (
+                        <div className="flex shrink-0 items-center gap-2">
+                            <Button
+                                variant="outline"
+                                onClick={() => setIsEditOpen(true)}
+                                className="cursor-pointer gap-2"
+                            >
+                                <Pencil className="size-4" />
+                                {__('Edit')}
+                            </Button>
+                            <Button
+                                variant="outline"
+                                onClick={() => setIsDeleteOpen(true)}
+                                className="cursor-pointer gap-2 text-destructive hover:text-destructive"
+                            >
+                                <Trash2 className="size-4" />
+                                {__('Delete')}
+                            </Button>
                         </div>
-
-                        {/* Placeholder for future sub-modules */}
-                        <div className="flex flex-col items-center rounded-lg border-2 border-dashed bg-muted/20 p-10 text-center">
-                            <Calendar className="mb-3 size-10 text-muted-foreground/40" />
-                            <h4 className="font-semibold text-muted-foreground">
-                                {__('Academic History & Enrollment')}
-                            </h4>
-                            <p className="mx-auto max-w-xs text-sm text-muted-foreground/60">
-                                {__(
-                                    'This section will manage course enrollments, semester statuses, and academic transcripts in future updates.',
-                                )}
-                            </p>
-                        </div>
-                    </div>
+                    )}
                 </div>
+
+                {/* Tabs */}
+                <div className="border-b">
+                    <nav
+                        role="tablist"
+                        aria-label={__('Student sections')}
+                        className="-mb-px flex gap-6 overflow-x-auto"
+                    >
+                        {tabs.map((tab) => (
+                            <button
+                                key={tab}
+                                type="button"
+                                role="tab"
+                                aria-selected={activeTab === tab}
+                                onClick={() => selectTab(tab)}
+                                className={cn(
+                                    'inline-flex shrink-0 items-center gap-2 border-b-2 px-1 pb-3 text-sm font-medium transition-colors',
+                                    activeTab === tab
+                                        ? 'border-foreground text-foreground'
+                                        : 'border-transparent text-muted-foreground hover:text-foreground',
+                                )}
+                            >
+                                {tabLabels[tab]}
+                            </button>
+                        ))}
+                    </nav>
+                </div>
+
+                {activeTab === 'overview' && (
+                    <div className="grid gap-6 lg:grid-cols-2">
+                        <DetailCard title={__('Personal Information')}>
+                            <DetailItem label={__('Full Name')}>
+                                {student.name}
+                            </DetailItem>
+                            <DetailItem label={__('Gender')}>
+                                {genderLabels[student.gender] ?? student.gender}
+                            </DetailItem>
+                            <DetailItem label={__('Place of Birth')}>
+                                {student.birth_place}
+                            </DetailItem>
+                            <DetailItem label={__('Date of Birth')}>
+                                {student.birth_date &&
+                                    formatDate(student.birth_date)}
+                            </DetailItem>
+                            <DetailItem label={__('Religion')}>
+                                {religionLabels[student.religion] ??
+                                    student.religion}
+                            </DetailItem>
+                        </DetailCard>
+
+                        <DetailCard title={__('Academic Information')}>
+                            <DetailItem
+                                label={__('Registration Number (NIM)')}
+                                mono
+                            >
+                                {student.reg_no}
+                            </DetailItem>
+                            <DetailItem label={__('Status')}>
+                                <StudentStatusBadge status={student.status} />
+                            </DetailItem>
+                            <DetailItem label={__('Department')}>
+                                {student.department?.name}
+                            </DetailItem>
+                            <DetailItem label={__('Entry Year')}>
+                                {student.year}
+                            </DetailItem>
+                            <DetailItem label={__('Registration Date')}>
+                                {student.reg_date &&
+                                    formatDate(student.reg_date)}
+                            </DetailItem>
+                            <DetailItem label={__('Academic Advisor')}>
+                                {student.advisor?.employee?.name}
+                            </DetailItem>
+                        </DetailCard>
+
+                        <DetailCard title={__('Contact')}>
+                            <DetailItem label={__('Personal Email')}>
+                                {student.email}
+                            </DetailItem>
+                            <DetailItem label={__('Campus Email')}>
+                                {student.campus_email}
+                            </DetailItem>
+                            <DetailItem label={__('Phone')}>
+                                {student.phone_no}
+                            </DetailItem>
+                        </DetailCard>
+                    </div>
+                )}
+
+                {activeTab === 'address' && (
+                    <div className="grid gap-6 lg:grid-cols-2">
+                        {(['home', 'current'] as const).map((kind) => (
+                            <DetailCard
+                                key={kind}
+                                title={
+                                    kind === 'home'
+                                        ? __('Home Address')
+                                        : __('Current Address')
+                                }
+                            >
+                                <DetailItem
+                                    label={__('Address')}
+                                    className="sm:col-span-2"
+                                >
+                                    {student[`${kind}_address`]}
+                                </DetailItem>
+                                <DetailItem label={__('Town / City')}>
+                                    {student[`${kind}_town`]}
+                                </DetailItem>
+                                <DetailItem label={__('Province')}>
+                                    {student[`${kind}_province`]}
+                                </DetailItem>
+                                <DetailItem label={__('Postal Code')} mono>
+                                    {student[`${kind}_postalcode`]}
+                                </DetailItem>
+                            </DetailCard>
+                        ))}
+                    </div>
+                )}
             </div>
+
+            <StudentFormModal
+                open={isEditOpen}
+                onOpenChange={setIsEditOpen}
+                student={student}
+                departments={departments}
+                advisors={advisors}
+            />
+
+            <ConfirmDeleteDialog
+                open={isDeleteOpen}
+                title={__('Delete Student')}
+                description={__(
+                    'Are you sure you want to delete :name? This will also delete the associated user account.',
+                    { name: student.name },
+                )}
+                processing={isDeleting}
+                onCancel={() => setIsDeleteOpen(false)}
+                onConfirm={confirmDelete}
+            />
         </>
     );
 }
 
 StudentShow.layout = {
     breadcrumbs: [
+        { title: __('HR'), href: '#' },
         { title: __('Students'), href: studentsIndex() },
-        { title: __('Details'), href: '' },
+        { title: __('Detail'), href: '' },
     ],
 };

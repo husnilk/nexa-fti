@@ -2,6 +2,7 @@ import { Head, router, usePage } from '@inertiajs/react';
 import {
     CircleCheck,
     CircleDashed,
+    Download,
     Eye,
     Loader,
     Microscope,
@@ -11,7 +12,6 @@ import {
     Trash2,
 } from 'lucide-react';
 import { useEffect, useState } from 'react';
-import ResearchController from '@/actions/App/Http/Controllers/Academic/ResearchController';
 import type { Paginated } from '@/components/management-ui';
 import {
     EmptyState,
@@ -44,6 +44,8 @@ import { __ } from '@/lib/i18n';
 import { can } from '@/pages/employees/components/employee-utils';
 import { ConfirmDeleteDialog } from '@/pages/employees/components/record-ui';
 import {
+    destroy as researchDestroy,
+    exportMethod as researchExport,
     index as researchIndex,
     show as researchShow,
 } from '@/routes/research';
@@ -127,7 +129,7 @@ export default function ResearchIndex({
             return;
         }
 
-        router.delete(ResearchController.destroy.url(deleting.id), {
+        router.delete(researchDestroy.url(deleting.id), {
             preserveScroll: true,
             onStart: () => setIsDeleting(true),
             onFinish: () => {
@@ -151,15 +153,40 @@ export default function ResearchIndex({
                     )}
                     icon={<Microscope />}
                     actions={
-                        mayManage && (
+                        <>
                             <Button
-                                onClick={() => openForm(null)}
+                                variant="outline"
+                                asChild
                                 className="cursor-pointer gap-2"
                             >
-                                <Plus className="size-4" />
-                                {__('Add Research')}
+                                <a
+                                    href={
+                                        researchExport({
+                                            query: {
+                                                search:
+                                                    search.trim() || undefined,
+                                                status:
+                                                    status === 'all'
+                                                        ? undefined
+                                                        : status,
+                                            },
+                                        }).url
+                                    }
+                                >
+                                    <Download className="size-4" />
+                                    {__('Download Excel')}
+                                </a>
                             </Button>
-                        )
+                            {mayManage && (
+                                <Button
+                                    onClick={() => openForm(null)}
+                                    className="cursor-pointer gap-2"
+                                >
+                                    <Plus className="size-4" />
+                                    {__('Add Research')}
+                                </Button>
+                            )}
+                        </>
                     }
                 />
 

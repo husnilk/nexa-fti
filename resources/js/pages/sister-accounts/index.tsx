@@ -2,6 +2,7 @@ import { Head, Link, router } from '@inertiajs/react';
 import {
     ArrowLeft,
     CloudDownload,
+    Download,
     History,
     LoaderCircle,
     TriangleAlert,
@@ -9,7 +10,6 @@ import {
     Users,
 } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
-import SisterAccountController from '@/actions/App/Http/Controllers/Hr/SisterAccountController';
 import {
     EmptyState,
     PageHeader,
@@ -31,7 +31,11 @@ import { useDebounce } from '@/hooks/use-debounce';
 import { __, intlLocale } from '@/lib/i18n';
 import { cn } from '@/lib/utils';
 import { index as accountsIndex } from '@/routes/accounts';
-import { index as sisterAccountsIndex } from '@/routes/sister-accounts';
+import {
+    exportMethod as sisterAccountsExport,
+    index as sisterAccountsIndex,
+    sync as sisterAccountsSync,
+} from '@/routes/sister-accounts';
 import type { SisterAccount } from '@/types/account';
 
 const ALL_TYPES = 'all';
@@ -111,7 +115,7 @@ export default function SisterAccountsIndex({
 
     function sync(): void {
         router.post(
-            SisterAccountController.sync.url(),
+            sisterAccountsSync.url(),
             {},
             {
                 preserveScroll: true,
@@ -133,6 +137,27 @@ export default function SisterAccountsIndex({
                     )}
                     actions={
                         <>
+                            <Button
+                                variant="outline"
+                                asChild
+                                className="cursor-pointer gap-2"
+                            >
+                                <a
+                                    href={
+                                        sisterAccountsExport({
+                                            query: {
+                                                search:
+                                                    search.trim() || undefined,
+                                                jenis_sdm:
+                                                    jenisSdm || undefined,
+                                            },
+                                        }).url
+                                    }
+                                >
+                                    <Download className="size-4" />
+                                    {__('Download Excel')}
+                                </a>
+                            </Button>
                             <Button
                                 onClick={sync}
                                 disabled={!isConfigured || syncing}

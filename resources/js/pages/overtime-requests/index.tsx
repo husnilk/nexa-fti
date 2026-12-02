@@ -2,6 +2,7 @@ import { Head, router, usePage } from '@inertiajs/react';
 import {
     BadgeCheck,
     CircleX,
+    Clock,
     Eye,
     Hourglass,
     MoreHorizontal,
@@ -153,6 +154,7 @@ export default function OvertimeRequestIndex({
 
             <div className="container mx-auto max-w-7xl space-y-6 px-4 py-8">
                 <PageHeader
+                    icon={<Clock />}
                     title={__('Overtime Requests')}
                     description={__(
                         'Manage employee overtime requests and their approval.',

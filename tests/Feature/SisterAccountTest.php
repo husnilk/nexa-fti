@@ -1,6 +1,7 @@
 <?php
 
 use App\Actions\SisterToken;
+use App\Exports\SisterAccountExport;
 use App\Models\Permission;
 use App\Models\SisterAccount;
 use App\Models\User;
@@ -11,9 +12,14 @@ use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
 use Inertia\Testing\AssertableInertia as Assert;
+use Maatwebsite\Excel\Excel as ExcelFormat;
+use Maatwebsite\Excel\Facades\Excel;
+use PhpOffice\PhpSpreadsheet\Cell\DataType;
+use PhpOffice\PhpSpreadsheet\IOFactory;
 use Spatie\Permission\PermissionRegistrar;
 
 use function Pest\Laravel\actingAs;
+use function Pest\Laravel\travelTo;
 
 const SISTER_URL = 'https://sister.test/ws.php/1.0';
 
@@ -73,9 +79,85 @@ it('is only open to users with hr.admin', function () {
     $user->givePermissionTo('hr.manage');
 
     actingAs($user)->get(route('sister-accounts.index'))->assertForbidden();
+    actingAs($user)->get(route('sister-accounts.export'))->assertForbidden();
     actingAs($user)->post(route('sister-accounts.sync'))->assertForbidden();
 
     Http::assertNothingSent();
+});
+
+it('downloads the filtered SISTER accounts as an Excel sheet', function () {
+    Excel::fake();
+    travelTo('2026-12-02 10:00:00');
+
+    SisterAccount::factory()->create(['nama_sdm' => 'Zulkifli Hasan', 'jenis_sdm' => 'Dosen', 'nidn' => '0099887766']);
+    SisterAccount::factory()->create(['nama_sdm' => 'Ani Lestari', 'jenis_sdm' => 'Dosen', 'nidn' => '0099112233']);
+    SisterAccount::factory()->create(['nama_sdm' => 'Siti Aminah', 'jenis_sdm' => 'Tenaga Kependidikan', 'nidn' => '0099000011']);
+    SisterAccount::factory()->create(['source' => 'OTHER', 'nama_sdm' => 'Other Source', 'jenis_sdm' => 'Dosen', 'nidn' => '0099554433']);
+
+    actingAs($this->admin)
+        ->get(route('sister-accounts.export', ['search' => '0099', 'jenis_sdm' => 'Dosen']))
+        ->assertOk();
+
+    Excel::assertDownloaded(
+        'sister-accounts-2026-12-02.xlsx',
+        fn (SisterAccountExport $export) => $export->query()->pluck('nama_sdm')->all() === [
+            'Ani Lestari',
+            'Zulkifli Hasan',
+        ],
+    );
+});
+
+it('writes SISTER account identifiers as explicit text cells in the Excel sheet', function () {
+    SisterAccount::factory()->create([
+        'id_sdm' => 'sdm-123',
+        'nama_sdm' => 'Budi Santoso',
+        'nip' => '198001012005011001',
+        'nidn' => '0011223344',
+        'nuptk' => '0123456789012345',
+        'jenis_sdm' => 'Dosen',
+        'nama_status_pegawai' => 'PNS',
+        'nama_status_aktif' => 'Aktif',
+    ]);
+
+    $raw = Excel::raw(
+        new SisterAccountExport(SisterAccount::query()->orderBy('nama_sdm')),
+        ExcelFormat::XLSX,
+    );
+
+    $tempFile = tempnam(sys_get_temp_dir(), 'sister-export-');
+    file_put_contents($tempFile, $raw);
+
+    try {
+        $spreadsheet = IOFactory::load($tempFile);
+        $sheet = $spreadsheet->getActiveSheet();
+
+        expect($sheet->getTitle())->toBe('SISTER Accounts')
+            ->and($sheet->rangeToArray('A1:H2')[0])->toBe([
+                'ID SDM',
+                'Name',
+                'NIP',
+                'NIDN',
+                'NUPTK',
+                'SDM Type',
+                'Employee Status',
+                'Active Status',
+            ])
+            ->and($sheet->rangeToArray('A2:H2')[0])->toBe([
+                'sdm-123',
+                'Budi Santoso',
+                '198001012005011001',
+                '0011223344',
+                '0123456789012345',
+                'Dosen',
+                'PNS',
+                'Aktif',
+            ])
+            ->and($sheet->getCell('C2')->getDataType())->toBe(DataType::TYPE_STRING)
+            ->and($sheet->getCell('D2')->getDataType())->toBe(DataType::TYPE_STRING)
+            ->and($sheet->getCell('E2')->getDataType())->toBe(DataType::TYPE_STRING);
+    } finally {
+        @unlink($tempFile);
+    }
 });
 
 it('lists the downloaded employees with search and type filters', function () {

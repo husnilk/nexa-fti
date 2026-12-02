@@ -142,6 +142,7 @@ export default function EmployeesIndex({
 
             <div className="container mx-auto max-w-7xl space-y-6 px-4 py-8">
                 <PageHeader
+                    icon={<Users />}
                     title={__('Employees')}
                     description={__(
                         'Manage all university employees — Lecturers & Staff.',

@@ -5,6 +5,7 @@ use App\Models\Account;
 use App\Models\Employee;
 use App\Models\EmployeeAccount;
 use App\Models\EmployeeEducationHistory;
+use App\Models\EmployeeFamilyMember;
 use App\Models\EmployeeFunctionalHistory;
 use App\Models\EmployeePositionHistory;
 use App\Models\EmployeeRank;
@@ -87,6 +88,19 @@ function fakeSisterHistories(array $overrides = []): void
             'sk' => 'SK/PKT/2018',
             'tanggal_mulai' => '2018-10-01',
         ]]),
+        SYNC_SISTER_URL.'/diklat*' => Http::response([]),
+        SYNC_SISTER_URL.'/sertifikasi_profesi*' => Http::response([]),
+        SYNC_SISTER_URL.'/penelitian*' => Http::response([]),
+        SYNC_SISTER_URL.'/pengabdian*' => Http::response([]),
+        SYNC_SISTER_URL.'/publikasi*' => Http::response([]),
+        SYNC_SISTER_URL.'/data_pribadi/keluarga/*' => Http::response($overrides['keluarga'] ?? [
+            'id_status_kawin' => 1,
+            'status_kawin' => 'Kawin',
+            'nama_pasangan' => 'Handayani',
+            'nip_pasangan' => '198001012005012001',
+            'id_pekerjaan_pasangan' => 2,
+            'pekerjaan_pasangan' => 'PNS/TNI/Polri',
+        ]),
         SYNC_SISTER_URL.'/tugas_tambahan*' => Http::response($overrides['tugas_tambahan'] ?? [[
             'id' => 'tgs-1',
             'jenis_tugas' => 'Ketua Departemen',
@@ -151,7 +165,45 @@ it('updates the synchronized records on a second sync instead of adding them aga
     expect(EmployeeEducationHistory::where('employee_id', $this->employee->id)->count())->toBe(1)
         ->and(EmployeeFunctionalHistory::where('employee_id', $this->employee->id)->count())->toBe(1)
         ->and(EmployeeRankHistory::where('employee_id', $this->employee->id)->count())->toBe(1)
-        ->and(EmployeePositionHistory::where('employee_id', $this->employee->id)->count())->toBe(1);
+        ->and(EmployeePositionHistory::where('employee_id', $this->employee->id)->count())->toBe(1)
+        ->and(EmployeeFamilyMember::where('employee_id', $this->employee->id)->count())->toBe(1);
+});
+
+it('synchronizes the marital status and spouse from SISTER and keeps family members entered by hand', function () {
+    $this->employee->update(['gender' => 'male', 'marital_status' => '-']);
+    $child = EmployeeFamilyMember::factory()->create(['employee_id' => $this->employee->id, 'relationship' => 'child']);
+    fakeSisterHistories();
+
+    actingAs($this->admin)->post(route('employees.sync', [$this->employee, $this->sister]))
+        ->assertInertiaFlash('toast.message', 'Synchronized Budi with SISTER: 1 education, 1 functional position, 1 rank, 1 additional assignment and 1 family member records. Activities: 0 training, 0 certification, 0 research, 0 community service, 0 book and 0 publication records.');
+
+    expect($this->employee->fresh()->marital_status)->toBe('Married')
+        ->and($child->fresh())->not->toBeNull()
+        ->and(EmployeeFamilyMember::where('employee_id', $this->employee->id)->where('source', 'SISTER')->sole())
+        ->relationship->toBe('spouse')
+        ->name->toBe('Handayani')
+        ->gender->toBe('female')
+        ->occupation->toBe('PNS/TNI/Polri')
+        ->notes->toBe('NIP: 198001012005012001');
+
+    Http::assertSent(fn (Request $request) => $request->url() === SYNC_SISTER_URL.'/data_pribadi/keluarga/sdm-budi');
+});
+
+it('saves no spouse when SISTER names none', function () {
+    fakeSisterHistories(['keluarga' => [
+        'id_status_kawin' => 0,
+        'status_kawin' => 'Belum Kawin',
+        'nama_pasangan' => null,
+        'nip_pasangan' => null,
+        'id_pekerjaan_pasangan' => 0,
+        'pekerjaan_pasangan' => null,
+    ]]);
+
+    $result = app(SyncEmployeeFromSister::class)->handle($this->employee);
+
+    expect($result['family'])->toBe(0)
+        ->and($this->employee->fresh()->marital_status)->toBe('Single')
+        ->and(EmployeeFamilyMember::where('employee_id', $this->employee->id)->exists())->toBeFalse();
 });
 
 it('matches an assignment by pattern and prefers the closest names', function () {
@@ -216,6 +268,7 @@ it('treats a 404 from SISTER as no records', function () {
         SYNC_SISTER_URL.'/pendidikan_formal*' => Http::response(['detail' => 'Data tidak ditemukan'], 404),
         SYNC_SISTER_URL.'/jabatan_fungsional*' => Http::response([]),
         SYNC_SISTER_URL.'/tugas_tambahan*' => Http::response(['detail' => 'Data tidak ditemukan'], 404),
+        SYNC_SISTER_URL.'/data_pribadi/keluarga/*' => Http::response(['detail' => 'Data tidak ditemukan'], 404),
         SYNC_SISTER_URL.'/kepangkatan*' => Http::response([[
             'id' => 'pkt-1',
             'pangkat_golongan' => 'III/b (Penata Muda Tingkat I)',
@@ -227,6 +280,7 @@ it('treats a 404 from SISTER as no records', function () {
     $result = app(SyncEmployeeFromSister::class)->handle($this->employee);
 
     expect($result['education'])->toBe(0)
+        ->and($result['family'])->toBe(0)
         ->and($result['ranks'])->toBe(1);
 });
 

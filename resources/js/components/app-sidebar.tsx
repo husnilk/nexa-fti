@@ -22,6 +22,7 @@ import {
     Tags,
     Users,
     Wrench,
+    UserRound,
 } from 'lucide-react';
 import { Fragment } from 'react';
 import AppLogo from '@/components/app-logo';
@@ -39,7 +40,7 @@ import {
     SidebarSeparator,
 } from '@/components/ui/sidebar';
 import { __ } from '@/lib/i18n';
-import { dashboard } from '@/routes';
+import { dashboard, myProfile } from '@/routes';
 import { index as assignmentsIndex } from '@/routes/assignments';
 import { index as booksIndex } from '@/routes/books';
 import { index as certificationsIndex } from '@/routes/certifications';
@@ -108,6 +109,12 @@ const navGroups: NavGroup[] = [
                 href: dashboard(),
                 icon: LayoutGrid,
                 permissions: ['dashboard.view'],
+            },
+            {
+                title: __('My Profile'),
+                href: myProfile(),
+                icon: UserRound,
+                permissions: ['personal.view'],
             },
         ],
     },

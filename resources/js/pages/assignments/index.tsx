@@ -5,6 +5,7 @@ import {
     ClipboardList,
     Eye,
     Hourglass,
+    ListChecks,
     ListTodo,
     MoreHorizontal,
     Pencil,
@@ -148,6 +149,7 @@ export default function AssignmentsIndex({
 
             <div className="container mx-auto max-w-7xl space-y-6 px-4 py-8">
                 <PageHeader
+                    icon={<ListChecks />}
                     title={__('Assignments')}
                     description={__(
                         'Tasks given to employees, with their schedule, priority and progress.',

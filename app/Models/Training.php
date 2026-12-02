@@ -12,7 +12,7 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Support\Facades\Storage;
 
-#[Fillable(['title', 'description', 'provider', 'location', 'start_date', 'end_date', 'hours', 'certificate_file'])]
+#[Fillable(['title', 'description', 'provider', 'location', 'start_date', 'end_date', 'hours', 'certificate_file', 'source', 'source_id'])]
 #[Appends(['certificate_url'])]
 class Training extends Model
 {

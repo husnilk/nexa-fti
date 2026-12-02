@@ -1,18 +1,27 @@
 <?php
 
 use App\Exports\EmployeeExport;
+use App\Models\Book;
+use App\Models\CommunityService;
+use App\Models\CommunityServiceMember;
 use App\Models\Employee;
 use App\Models\EmployeePositionHistory;
 use App\Models\EmployeeType;
 use App\Models\EmploymentContract;
 use App\Models\EmploymentType;
 use App\Models\FunctionalPosition;
+use App\Models\JournalPublication;
 use App\Models\Lecturer;
 use App\Models\Position;
 use App\Models\PositionNomenclature;
 use App\Models\PositionNomenclatureClassification;
+use App\Models\Publication;
+use App\Models\PublicationAuthor;
+use App\Models\Research;
+use App\Models\ResearchMember;
 use App\Models\Role;
 use App\Models\Staff;
+use App\Models\Training;
 use App\Models\User;
 use Illuminate\Foundation\Http\Middleware\PreventRequestForgery;
 use Illuminate\Http\UploadedFile;
@@ -474,6 +483,51 @@ test('authorized user can view employee profile', function () {
             ->has('functionalPositions')
             ->has('nomenclatureClassifications')
             ->has('ranks')
+        );
+});
+
+test('employee profile lists the trainings, research, community services, publications and books of the employee', function () {
+    $employee = Employee::factory()->create(['employment_type_id' => $this->empType->id]);
+    $other = Employee::factory()->create(['employment_type_id' => $this->empType->id]);
+
+    $training = Training::factory()->create(['start_date' => '2024-01-01', 'end_date' => '2024-01-02']);
+    $training->employees()->attach($employee->id);
+    Training::factory()->create()->employees()->attach($other->id);
+
+    $research = Research::factory()->create();
+    ResearchMember::factory()->create(['research_id' => $research->id, 'user_id' => $employee->id, 'role' => 'Ketua']);
+    ResearchMember::factory()->create(['research_id' => $research->id, 'user_id' => $other->id]);
+    ResearchMember::factory()->create(['user_id' => $other->id]);
+
+    $service = CommunityService::factory()->create();
+    CommunityServiceMember::factory()->create(['community_service_id' => $service->id, 'user_id' => $employee->id, 'role' => 'Anggota']);
+    CommunityServiceMember::factory()->create(['user_id' => $other->id]);
+
+    $journal = Publication::factory()->create();
+    JournalPublication::factory()->create(['id' => $journal->id, 'journal_name' => 'IJET']);
+    PublicationAuthor::factory()->create(['publication_id' => $journal->id, 'user_id' => $employee->id, 'author_id' => $employee->id]);
+    PublicationAuthor::factory()->create(['user_id' => $other->id, 'author_id' => $other->id]);
+
+    $book = Book::factory()->create();
+    $book->authors()->attach($employee->id);
+    Book::factory()->create()->authors()->attach($other->id);
+
+    actingAs($this->admin)
+        ->get(route('employees.show', $employee))
+        ->assertOk()
+        ->assertInertia(fn ($page) => $page
+            ->has('activities.trainings', 1)
+            ->where('activities.trainings.0.id', $training->id)
+            ->has('activities.research', 1)
+            ->where('activities.research.0.id', $research->id)
+            ->has('activities.research.0.research_members', 1)
+            ->where('activities.research.0.research_members.0.role', 'Ketua')
+            ->has('activities.community_services', 1)
+            ->where('activities.community_services.0.community_service_members.0.role', 'Anggota')
+            ->has('activities.publications', 1)
+            ->where('activities.publications.0.journal_publication.journal_name', 'IJET')
+            ->has('activities.books', 1)
+            ->where('activities.books.0.id', $book->id)
         );
 });
 

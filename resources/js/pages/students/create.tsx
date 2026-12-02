@@ -236,7 +236,7 @@ export default function StudentCreate({ departments, advisors }: PageProps) {
                                         </SelectItem>
                                         {advisors.map((a) => (
                                             <SelectItem key={a.id} value={a.id}>
-                                                {a.employee?.name}
+                                                {a.name}
                                             </SelectItem>
                                         ))}
                                     </SelectContent>

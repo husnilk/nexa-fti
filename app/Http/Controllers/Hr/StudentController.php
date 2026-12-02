@@ -10,6 +10,7 @@ use App\Models\Organization;
 use App\Models\Role;
 use App\Models\Student;
 use App\Models\User;
+use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
@@ -43,6 +44,7 @@ class StudentController extends Controller
                 ->latest()
                 ->get(),
             'filters' => ['search' => $search],
+            ...$this->formOptions(),
         ]);
     }
 
@@ -51,10 +53,7 @@ class StudentController extends Controller
      */
     public function create(): Response
     {
-        return Inertia::render('students/create', [
-            'departments' => Organization::all(),
-            'advisors' => Lecturer::with('employee')->get(),
-        ]);
+        return Inertia::render('students/create', $this->formOptions());
     }
 
     /**
@@ -82,6 +81,8 @@ class StudentController extends Controller
             Student::create($data);
         });
 
+        Inertia::flash('toast', ['type' => 'success', 'message' => __('Student created successfully.')]);
+
         return redirect()->route('students.index');
     }
 
@@ -92,6 +93,7 @@ class StudentController extends Controller
     {
         return Inertia::render('students/show', [
             'student' => $student->load(['user', 'department', 'advisor.employee']),
+            ...$this->formOptions(),
         ]);
     }
 
@@ -102,8 +104,7 @@ class StudentController extends Controller
     {
         return Inertia::render('students/edit', [
             'student' => $student,
-            'departments' => Organization::all(),
-            'advisors' => Lecturer::with('employee')->get(),
+            ...$this->formOptions(),
         ]);
     }
 
@@ -129,7 +130,9 @@ class StudentController extends Controller
             ]);
         });
 
-        return redirect()->route('students.index');
+        Inertia::flash('toast', ['type' => 'success', 'message' => __('Student updated successfully.')]);
+
+        return back();
     }
 
     /**
@@ -144,6 +147,27 @@ class StudentController extends Controller
             $student->user->delete(); // Cascades to student
         });
 
+        Inertia::flash('toast', ['type' => 'success', 'message' => __('Student deleted successfully.')]);
+
         return redirect()->route('students.index');
+    }
+
+    /**
+     * The departments and academic advisors offered by the student form.
+     *
+     * @return array{departments: Collection<int, Organization>, advisors: list<array{id: string, name: string}>}
+     */
+    private function formOptions(): array
+    {
+        return [
+            'departments' => Organization::query()->orderBy('name')->get(['id', 'name']),
+            'advisors' => Lecturer::query()
+                ->with('employee:id,name')
+                ->get(['id'])
+                ->map(fn (Lecturer $lecturer): array => ['id' => $lecturer->id, 'name' => (string) $lecturer->employee?->name])
+                ->sortBy('name', SORT_NATURAL | SORT_FLAG_CASE)
+                ->values()
+                ->all(),
+        ];
     }
 }

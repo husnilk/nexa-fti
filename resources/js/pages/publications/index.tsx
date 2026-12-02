@@ -2,6 +2,7 @@ import { Head, router, usePage } from '@inertiajs/react';
 import {
     BookOpen,
     CalendarDays,
+    Download,
     Eye,
     MoreHorizontal,
     Newspaper,
@@ -11,7 +12,6 @@ import {
     Trash2,
 } from 'lucide-react';
 import { useEffect, useState } from 'react';
-import PublicationController from '@/actions/App/Http/Controllers/Academic/PublicationController';
 import type { Paginated } from '@/components/management-ui';
 import {
     EmptyState,
@@ -45,6 +45,8 @@ import { formatAttendanceDate } from '@/pages/employee-attendances/components/at
 import { can } from '@/pages/employees/components/employee-utils';
 import { ConfirmDeleteDialog } from '@/pages/employees/components/record-ui';
 import {
+    destroy as publicationDestroy,
+    exportMethod as publicationsExport,
     index as publicationsIndex,
     show as publicationShow,
 } from '@/routes/publications';
@@ -125,7 +127,7 @@ export default function PublicationsIndex({
             return;
         }
 
-        router.delete(PublicationController.destroy.url(deleting.id), {
+        router.delete(publicationDestroy.url(deleting.id), {
             preserveScroll: true,
             onStart: () => setIsDeleting(true),
             onFinish: () => {
@@ -149,15 +151,40 @@ export default function PublicationsIndex({
                     )}
                     icon={<BookOpen />}
                     actions={
-                        mayManage && (
+                        <>
                             <Button
-                                onClick={() => openForm(null)}
+                                variant="outline"
+                                asChild
                                 className="cursor-pointer gap-2"
                             >
-                                <Plus className="size-4" />
-                                {__('Add Publication')}
+                                <a
+                                    href={
+                                        publicationsExport({
+                                            query: {
+                                                search:
+                                                    search.trim() || undefined,
+                                                type:
+                                                    type === 'all'
+                                                        ? undefined
+                                                        : type,
+                                            },
+                                        }).url
+                                    }
+                                >
+                                    <Download className="size-4" />
+                                    {__('Download Excel')}
+                                </a>
                             </Button>
-                        )
+                            {mayManage && (
+                                <Button
+                                    onClick={() => openForm(null)}
+                                    className="cursor-pointer gap-2"
+                                >
+                                    <Plus className="size-4" />
+                                    {__('Add Publication')}
+                                </Button>
+                            )}
+                        </>
                     }
                 />
 

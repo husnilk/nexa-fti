@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Hr;
 
+use App\Actions\GetEmployeeProfile;
 use App\Exports\EmployeeExport;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\StoreEmployeeRequest;
@@ -180,21 +181,13 @@ class EmployeeController extends Controller
     /**
      * Display the specified resource.
      */
-    public function show(Request $request, Employee $employee): Response
+    public function show(Request $request, Employee $employee, GetEmployeeProfile $profile): Response
     {
         $canManageAccounts = $request->user()->can('hr.admin');
         $canManage = $request->user()->can('hr.manage');
 
         return Inertia::render('employees/show', [
-            'employee' => $employee->load([
-                'user', 'employmentType.employeeType', 'employmentType.employmentContract',
-                'supervisor', 'organization:id,name', 'lecturer.functionalPosition', 'staff.position',
-                'positionHistories.position', 'educationHistories', 'certifications',
-                'functionalHistories.functionalPosition',
-                'staff.nomenclatureClassificationHistories.nomenclatureClassification',
-                'familyMembers',
-                'rankHistories.rank',
-            ]),
+            ...$profile->handle($employee),
             'positions' => Position::all(),
             'functionalPositions' => FunctionalPosition::all(),
             'nomenclatureClassifications' => PositionNomenclatureClassification::all(),

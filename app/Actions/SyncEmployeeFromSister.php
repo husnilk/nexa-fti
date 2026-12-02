@@ -5,6 +5,7 @@ namespace App\Actions;
 use App\Models\Employee;
 use App\Models\EmployeeAccount;
 use App\Models\EmployeeEducationHistory;
+use App\Models\EmployeeFamilyMember;
 use App\Models\EmployeeFunctionalHistory;
 use App\Models\EmployeePositionHistory;
 use App\Models\EmployeeRank;
@@ -25,7 +26,11 @@ use Throwable;
  * - GET /pendidikan_formal into employee_education_histories;
  * - GET /jabatan_fungsional into employee_functional_histories (lecturers only);
  * - GET /kepangkatan into employee_rank_histories;
- * - GET /tugas_tambahan (additional assignments) into employee_position_histories.
+ * - GET /tugas_tambahan (additional assignments) into employee_position_histories;
+ * - GET /data_pribadi/keluarga/{id_sdm} into the employee's marital status and
+ *   spouse in employee_family_members. SISTER keeps only the spouse there, no
+ *   children or parents, and gives the spouse no id, so the employee has at most
+ *   one SISTER spouse record and a later sync updates it.
  *
  * Every record is saved with source SISTER and source_id the SISTER record id,
  * so a later sync updates it instead of adding it again. Records entered by
@@ -39,10 +44,21 @@ class SyncEmployeeFromSister
 {
     public const SOURCE = 'SISTER';
 
+    /**
+     * SISTER status_kawin and the employee marital status each one becomes.
+     *
+     * @var array<string, string>
+     */
+    private const MARITAL_STATUSES = [
+        'belum kawin' => 'Single',
+        'kawin' => 'Married',
+        'cerai' => 'Divorced',
+    ];
+
     public function __construct(private SisterClient $sister) {}
 
     /**
-     * @return array{education: int, functional_positions: int, ranks: int, positions: int, skipped: list<string>}
+     * @return array{education: int, functional_positions: int, ranks: int, positions: int, family: int, skipped: list<string>}
      *
      * @throws RuntimeException
      */
@@ -60,15 +76,17 @@ class SyncEmployeeFromSister
         $functionalPositions = $isLecturer ? $this->list('/jabatan_fungsional', $idSdm) : [];
         $ranks = $this->list('/kepangkatan', $idSdm);
         $assignments = $this->list('/tugas_tambahan', $idSdm);
+        $family = $this->sister->get('/data_pribadi/keluarga/'.rawurlencode($idSdm), notFoundAsNull: true);
 
         $skipped = [];
 
-        $counts = DB::transaction(function () use ($employee, $education, $functionalPositions, $ranks, $assignments, &$skipped): array {
+        $counts = DB::transaction(function () use ($employee, $education, $functionalPositions, $ranks, $assignments, $family, &$skipped): array {
             return [
                 'education' => $this->syncEducation($employee, $education),
                 'functional_positions' => $this->syncFunctionalPositions($employee, $functionalPositions, $skipped),
                 'ranks' => $this->syncRanks($employee, $ranks, $skipped),
                 'positions' => $this->syncAssignments($employee, $assignments, $skipped),
+                'family' => $this->syncFamily($employee, is_array($family) ? $family : []),
             ];
         });
 
@@ -240,6 +258,42 @@ class SyncEmployeeFromSister
     }
 
     /**
+     * Copy the marital status onto the employee and save the spouse, if SISTER
+     * names one. The spouse's gender is taken as the opposite of the employee's,
+     * since SISTER does not give it. Returns the number of family members saved.
+     *
+     * @param  array<string, mixed>  $record
+     */
+    private function syncFamily(Employee $employee, array $record): int
+    {
+        $maritalStatus = self::MARITAL_STATUSES[self::key(self::text($record['status_kawin'] ?? null))] ?? null;
+
+        if ($maritalStatus !== null) {
+            $employee->update(['marital_status' => $maritalStatus]);
+        }
+
+        $name = self::text($record['nama_pasangan'] ?? null);
+
+        if ($name === null) {
+            return 0;
+        }
+
+        $nip = self::text($record['nip_pasangan'] ?? null);
+
+        EmployeeFamilyMember::query()->updateOrCreate(
+            ['employee_id' => $employee->id, 'relationship' => 'spouse', 'source' => self::SOURCE],
+            [
+                'name' => $name,
+                'gender' => $employee->gender === 'female' ? 'male' : 'female',
+                'occupation' => self::text($record['pekerjaan_pasangan'] ?? null),
+                'notes' => $nip === null ? null : __('NIP: :nip', ['nip' => $nip]),
+            ],
+        );
+
+        return 1;
+    }
+
+    /**
      * The position whose name matches jenis_tugas; the closest name wins.
      */
     private function findPosition(string $task): ?Position
@@ -342,7 +396,7 @@ class SyncEmployeeFromSister
         return is_array($records) ? array_values(array_filter($records, 'is_array')) : [];
     }
 
-    private static function text(mixed $value): ?string
+    public static function text(mixed $value): ?string
     {
         $value = is_scalar($value) ? trim((string) $value) : '';
 
@@ -354,7 +408,7 @@ class SyncEmployeeFromSister
         return mb_strtolower(preg_replace('/\s+/u', ' ', trim((string) $value)));
     }
 
-    private static function date(mixed $value): ?string
+    public static function date(mixed $value): ?string
     {
         $value = self::text($value);
 
