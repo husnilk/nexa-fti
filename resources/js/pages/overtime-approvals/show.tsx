@@ -24,16 +24,20 @@ import type { OvertimeRequest } from '@/types';
 
 type PageProps = {
     overtimeRequest: OvertimeRequest;
+    /** Whether it is the signed-in approver's turn to decide. */
+    canDecide: boolean;
 };
 
-export default function OvertimeApprovalShow({ overtimeRequest }: PageProps) {
+export default function OvertimeApprovalShow({
+    overtimeRequest,
+    canDecide,
+}: PageProps) {
     const getInitials = useInitials();
 
     const [decision, setDecision] = useState<ApprovalDecision | null>(null);
     const [decisionKey, setDecisionKey] = useState(0);
 
     const requester = overtimeRequest.requester;
-    const isPending = overtimeRequest.status === 'pending';
 
     function decide(next: ApprovalDecision): void {
         setDecisionKey((key) => key + 1);
@@ -94,7 +98,7 @@ export default function OvertimeApprovalShow({ overtimeRequest }: PageProps) {
                             )}
                         </div>
                     </div>
-                    {isPending && (
+                    {canDecide && (
                         <div className="flex shrink-0 flex-wrap items-center gap-2">
                             <Button
                                 variant="outline"

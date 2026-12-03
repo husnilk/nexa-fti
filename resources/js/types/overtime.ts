@@ -26,6 +26,8 @@ export interface OvertimeRequest {
     members?: OvertimeRequestMember[];
     approval_logs?: OvertimeApprovalLog[];
     members_count?: number;
+    /** Set on the approvals list: whether it is the signed-in approver's turn. */
+    can_decide?: boolean;
     created_at: string;
     updated_at: string;
 }
@@ -51,7 +53,11 @@ export interface OvertimeApprovalLog {
     id: string;
     overtime_request_id: string;
     approver_id: string;
-    status: 'approved' | 'rejected';
+    /** 1 = the requester's supervisor, 2 = the supervisor above with approval authority. */
+    level: number;
+    status: 'pending' | 'approved' | 'rejected';
+    /** Approved by the system because the level 1 supervisor holds approval authority. */
+    is_automatic: boolean;
     notes: string | null;
     action_date: string | null;
     approver?: Employee;

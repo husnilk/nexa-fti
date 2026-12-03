@@ -4,6 +4,7 @@ import {
     BookOpen,
     Building2,
     Calendar,
+    CalendarCheck,
     ClipboardCheck,
     Clock,
     FileText,
@@ -63,6 +64,7 @@ import { index as requestIndex } from '@/routes/inventory-requests';
 import { index as leaveApprovalsIndex } from '@/routes/leave-approvals';
 import { index as leaveRequestsIndex } from '@/routes/leave-requests';
 import { index as meetingsIndex } from '@/routes/meetings';
+import { index as myAttendancesIndex } from '@/routes/my-attendances';
 import { index as organizationPositionsIndex } from '@/routes/organization-positions';
 import { structure as organizationsStructure } from '@/routes/organizations';
 import { index as overtimeApprovalsIndex } from '@/routes/overtime-approvals';
@@ -321,6 +323,12 @@ const navGroups: NavGroup[] = [
         label: __('Self-Service'),
         items: [
             {
+                title: __('My Attendance'),
+                href: myAttendancesIndex(),
+                icon: CalendarCheck,
+                permissions: ['personal.view', 'personal.manage'],
+            },
+            {
                 title: __('My Leave Requests'),
                 href: personalLeaveRequestsIndex(),
                 icon: FileText,
@@ -342,7 +350,11 @@ const navGroups: NavGroup[] = [
                 title: __('Overtime Approvals'),
                 href: overtimeApprovalsIndex(),
                 icon: ClipboardCheck,
-                permissions: ['overtime.approval'],
+                permissions: [
+                    'personal.view',
+                    'personal.manage',
+                    'overtime.approval',
+                ],
             },
         ],
     },

@@ -80,6 +80,7 @@ use App\Http\Controllers\Hr\HolidayController;
 use App\Http\Controllers\Hr\LeaveRequestController;
 use App\Http\Controllers\Hr\LeaveTypeController;
 use App\Http\Controllers\Hr\NomenclatureClassificationHistoryController;
+use App\Http\Controllers\Hr\OvertimeReportController;
 use App\Http\Controllers\Hr\OvertimeRequestController;
 use App\Http\Controllers\Hr\SisterAccountController;
 use App\Http\Controllers\Hr\StudentController;
@@ -102,6 +103,7 @@ use App\Http\Controllers\MeetingMinuteController;
 use App\Http\Controllers\MeetingParticipantController;
 use App\Http\Controllers\MeetingRefreshmentItemController;
 use App\Http\Controllers\MeetingRefreshmentRequestController;
+use App\Http\Controllers\MyAttendanceController;
 use App\Http\Controllers\MyProfileController;
 use App\Http\Controllers\OvertimeApprovalController;
 use App\Http\Controllers\PersonalLeaveRequestController;
@@ -171,6 +173,7 @@ if (config('app.debug')) {
 Route::middleware(['auth', 'verified'])->group(function () {
     Route::get('dashboard', DashboardController::class)->middleware('permission:dashboard.view')->name('dashboard');
     Route::get('my-profile', MyProfileController::class)->middleware('permission:personal.view')->name('my-profile');
+    Route::get('my-attendances', [MyAttendanceController::class, 'index'])->name('my-attendances.index');
 
     Route::resource('users', UserController::class);
     Route::patch('users/{user}/toggle-status', [UserController::class, 'toggleStatus'])
@@ -268,18 +271,18 @@ Route::middleware(['auth', 'verified'])->group(function () {
         Route::post('leave-approvals/{leave_request}/modify', [LeaveApprovalController::class, 'modify'])->name('leave-approvals.modify');
     });
 
-    Route::middleware('permission:overtime.approval')->group(function () {
+    Route::middleware('permission:personal.view|personal.manage|overtime.approval')->group(function () {
         Route::get('overtime-approvals', [OvertimeApprovalController::class, 'index'])->name('overtime-approvals.index');
         Route::get('overtime-approvals/{overtime_request}', [OvertimeApprovalController::class, 'show'])->name('overtime-approvals.show');
         Route::post('overtime-approvals/{overtime_request}/approve', [OvertimeApprovalController::class, 'approve'])->name('overtime-approvals.approve');
         Route::post('overtime-approvals/{overtime_request}/reject', [OvertimeApprovalController::class, 'reject'])->name('overtime-approvals.reject');
     });
 
+    Route::get('overtime-reports', [OvertimeReportController::class, 'index'])->name('overtime-reports.index');
+    Route::get('overtime-reports/export', [OvertimeReportController::class, 'export'])->name('overtime-reports.export');
     Route::resource('overtime-requests', OvertimeRequestController::class)->only(['index', 'store', 'show', 'destroy']);
     Route::resource('trainings', TrainingController::class)->except(['create', 'edit']);
     Route::resource('certifications', CertificationController::class)->except(['create', 'edit']);
-    Route::post('overtime-requests/{overtime_request}/approve', [OvertimeRequestController::class, 'approve'])->name('overtime-requests.approve');
-    Route::post('overtime-requests/{overtime_request}/reject', [OvertimeRequestController::class, 'reject'])->name('overtime-requests.reject');
 
     Route::post('employee-position-histories', [EmployeePositionHistoryController::class, 'store'])->name('employee-position-histories.store');
     Route::patch('employee-position-histories/{history}', [EmployeePositionHistoryController::class, 'update'])->name('employee-position-histories.update');

@@ -1,18 +1,59 @@
 <?php
 
+use App\Actions\AssignOvertimeApprovers;
 use App\Models\Employee;
 use App\Models\OvertimeRequest;
 use App\Models\Permission;
 use App\Models\User;
+use Illuminate\Foundation\Http\Middleware\PreventRequestForgery;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Spatie\Permission\PermissionRegistrar;
 
 uses(RefreshDatabase::class);
 
-beforeEach(function () {
-    $this->user = User::factory()->create();
-    $this->employee = Employee::factory()->create(['id' => $this->user->id]);
+/**
+ * An employee whose own user account holds only the given permissions;
+ * EmployeeFactory makes its throwaway user a super-admin, not this one.
+ *
+ * @param  list<string>  $permissions
+ */
+function overtimeEmployee(array $permissions = ['personal.view'], ?Employee $supervisor = null, string $name = ''): Employee
+{
+    $user = User::factory()->create();
+    $user->givePermissionTo($permissions);
 
-    Permission::findOrCreate('overtime.approval', 'web');
+    return Employee::factory()->create(array_filter([
+        'id' => $user->id,
+        'supervisor_id' => $supervisor?->id,
+        'name' => $name,
+    ]));
+}
+
+/** A pending request by the requester with its approval route assigned. */
+function submittedOvertime(Employee $requester, array $attributes = []): OvertimeRequest
+{
+    $overtimeRequest = OvertimeRequest::factory()->create([
+        'submitted_by' => $requester->id,
+        'status' => 'pending',
+        ...$attributes,
+    ]);
+
+    app(AssignOvertimeApprovers::class)->handle($overtimeRequest, $requester);
+
+    return $overtimeRequest;
+}
+
+beforeEach(function () {
+    $this->withoutMiddleware(PreventRequestForgery::class);
+    app()[PermissionRegistrar::class]->forgetCachedPermissions();
+
+    foreach (['personal.view', 'personal.manage', 'overtime.approval'] as $permission) {
+        Permission::findOrCreate($permission, 'web');
+    }
+
+    $this->dean = overtimeEmployee(['personal.view', 'overtime.approval']);
+    $this->supervisor = overtimeEmployee(['personal.view'], $this->dean);
+    $this->requester = overtimeEmployee(['personal.manage'], $this->supervisor, 'Siti Rahmawati');
 });
 
 test('guest cannot access overtime approvals', function () {
@@ -20,142 +61,182 @@ test('guest cannot access overtime approvals', function () {
         ->assertRedirect(route('login'));
 });
 
-test('user without overtime.approval permission cannot access overtime approvals', function () {
-    $unauthorizedUser = User::factory()->create();
-    Employee::factory()->create(['id' => $unauthorizedUser->id]);
+test('the approvals menu needs personal.view, personal.manage or overtime.approval', function () {
+    $outsider = User::factory()->create();
+    Employee::factory()->create(['id' => $outsider->id]);
 
-    $this->actingAs($unauthorizedUser)
-        ->get(route('overtime-approvals.index'))
-        ->assertForbidden();
+    $this->actingAs($outsider)->get(route('overtime-approvals.index'))->assertForbidden();
+
+    foreach (['personal.view', 'personal.manage', 'overtime.approval'] as $permission) {
+        $this->actingAs(User::find(overtimeEmployee([$permission])->id))
+            ->get(route('overtime-approvals.index'))
+            ->assertSuccessful();
+    }
 });
 
-test('user with overtime.approval permission but no employee profile gets forbidden', function () {
+test('a user without an employee profile gets forbidden', function () {
     $userWithoutEmployee = User::factory()->create();
-    $userWithoutEmployee->givePermissionTo('overtime.approval');
+    $userWithoutEmployee->givePermissionTo('personal.view');
 
     $this->actingAs($userWithoutEmployee)
         ->get(route('overtime-approvals.index'))
         ->assertForbidden();
 });
 
-test('authorized user can view overtime approvals index', function () {
-    $this->user->givePermissionTo('overtime.approval');
+test('the supervisor approves first, then the supervisor above approves it finally', function () {
+    $overtimeRequest = submittedOvertime($this->requester);
 
-    $overtimeRequest = OvertimeRequest::factory()->create([
-        'status' => 'pending',
-    ]);
+    $this->actingAs(User::find($this->dean->id))
+        ->post(route('overtime-approvals.approve', $overtimeRequest))
+        ->assertForbidden();
 
-    $this->actingAs($this->user)
-        ->get(route('overtime-approvals.index'))
-        ->assertSuccessful();
+    $this->actingAs(User::find($this->supervisor->id))
+        ->post(route('overtime-approvals.approve', $overtimeRequest), ['notes' => 'Needed for the migration'])
+        ->assertSessionHasNoErrors();
+
+    expect($overtimeRequest->refresh()->status)->toBe('pending');
+
+    $this->actingAs(User::find($this->dean->id))
+        ->post(route('overtime-approvals.approve', $overtimeRequest))
+        ->assertSessionHasNoErrors();
+
+    $overtimeRequest->refresh();
+
+    expect($overtimeRequest->status)->toBe('approved')
+        ->and($overtimeRequest->approved_by)->toBe($this->dean->id)
+        ->and($overtimeRequest->approvalLogs->map->only(['approver_id', 'level', 'status', 'notes'])->all())->toBe([
+            ['approver_id' => $this->supervisor->id, 'level' => 1, 'status' => 'approved', 'notes' => 'Needed for the migration'],
+            ['approver_id' => $this->dean->id, 'level' => 2, 'status' => 'approved', 'notes' => null],
+        ]);
 });
 
-test('authorized user can view details of an overtime request', function () {
-    $this->user->givePermissionTo('overtime.approval');
+test('rejecting at level 1 needs a reason and ends the request', function () {
+    $overtimeRequest = submittedOvertime($this->requester);
+    $supervisorUser = User::find($this->supervisor->id);
 
-    $overtimeRequest = OvertimeRequest::factory()->create([
-        'status' => 'pending',
-    ]);
+    $this->actingAs($supervisorUser)
+        ->post(route('overtime-approvals.reject', $overtimeRequest), ['notes' => ''])
+        ->assertSessionHasErrors('notes');
 
-    $this->actingAs($this->user)
-        ->get(route('overtime-approvals.show', $overtimeRequest->id))
-        ->assertSuccessful();
+    $this->actingAs($supervisorUser)
+        ->post(route('overtime-approvals.reject', $overtimeRequest), ['notes' => 'No budget'])
+        ->assertSessionHasNoErrors();
+
+    expect($overtimeRequest->refresh()->status)->toBe('rejected');
+
+    $this->actingAs(User::find($this->dean->id))
+        ->post(route('overtime-approvals.approve', $overtimeRequest));
+
+    expect($overtimeRequest->refresh()->status)->toBe('rejected')
+        ->and($overtimeRequest->approvalLogs()->where('level', 2)->value('status'))->toBe('pending');
 });
 
-test('authorized user can approve overtime request', function () {
-    $this->user->givePermissionTo('overtime.approval');
+test('a supervisor who holds overtime approval authority is approved automatically', function () {
+    User::find($this->supervisor->id)->givePermissionTo('overtime.approval');
 
-    $overtimeRequest = OvertimeRequest::factory()->create([
-        'status' => 'pending',
-    ]);
+    $overtimeRequest = submittedOvertime($this->requester);
+    $levelOne = $overtimeRequest->approvalLogs()->where('level', 1)->first();
 
-    $data = [
-        'notes' => 'Looking good',
-    ];
+    expect($levelOne->status)->toBe('approved')
+        ->and($levelOne->is_automatic)->toBeTrue()
+        ->and($levelOne->action_date)->not->toBeNull();
 
-    $this->actingAs($this->user)
-        ->post(route('overtime-approvals.approve', $overtimeRequest->id), $data)
-        ->assertRedirect(route('overtime-approvals.index'));
+    $this->actingAs(User::find($this->dean->id))
+        ->post(route('overtime-approvals.approve', $overtimeRequest))
+        ->assertSessionHasNoErrors();
 
-    $this->assertDatabaseHas('overtime_requests', [
-        'id' => $overtimeRequest->id,
-        'status' => 'approved',
-        'approved_by' => $this->employee->id,
-    ]);
-
-    $this->assertDatabaseHas('overtime_approval_logs', [
-        'overtime_request_id' => $overtimeRequest->id,
-        'approver_id' => $this->employee->id,
-        'status' => 'approved',
-        'notes' => 'Looking good',
-    ]);
+    expect($overtimeRequest->refresh()->status)->toBe('approved');
 });
 
-test('authorized user can reject overtime request', function () {
-    $this->user->givePermissionTo('overtime.approval');
+test('the final approver is the nearest supervisor above who holds overtime approval authority', function () {
+    $rector = overtimeEmployee(['overtime.approval']);
+    $viceDean = overtimeEmployee(['personal.view'], $rector);
+    $headOfUnit = overtimeEmployee(['personal.view'], $viceDean);
+    $staff = overtimeEmployee(['personal.manage'], $headOfUnit);
 
-    $overtimeRequest = OvertimeRequest::factory()->create([
-        'status' => 'pending',
-    ]);
+    $overtimeRequest = submittedOvertime($staff);
 
-    $data = [
-        'notes' => 'Requires more details',
-    ];
-
-    $this->actingAs($this->user)
-        ->post(route('overtime-approvals.reject', $overtimeRequest->id), $data)
-        ->assertRedirect(route('overtime-approvals.index'));
-
-    $this->assertDatabaseHas('overtime_requests', [
-        'id' => $overtimeRequest->id,
-        'status' => 'rejected',
-    ]);
-
-    $this->assertDatabaseHas('overtime_approval_logs', [
-        'overtime_request_id' => $overtimeRequest->id,
-        'approver_id' => $this->employee->id,
-        'status' => 'rejected',
-        'notes' => 'Requires more details',
-    ]);
+    expect($overtimeRequest->approvalLogs()->pluck('approver_id', 'level')->all())
+        ->toBe([1 => $headOfUnit->id, 2 => $rector->id]);
 });
 
-test('index shows pending requests by default and can be switched to another status', function () {
-    $this->user->givePermissionTo('overtime.approval');
+test('a supervisor with authority and no one above is the only approver', function () {
+    $dean = overtimeEmployee(['overtime.approval']);
+    $staff = overtimeEmployee(['personal.manage'], $dean);
 
-    $pending = OvertimeRequest::factory()->create(['status' => 'pending']);
-    $approved = OvertimeRequest::factory()->create(['status' => 'approved']);
+    $overtimeRequest = submittedOvertime($staff);
 
-    $this->actingAs($this->user)
+    expect($overtimeRequest->approvalLogs()->get(['level', 'status', 'is_automatic'])->toArray())
+        ->toBe([['level' => 1, 'status' => 'pending', 'is_automatic' => false]]);
+
+    $this->actingAs(User::find($dean->id))
+        ->post(route('overtime-approvals.approve', $overtimeRequest))
+        ->assertSessionHasNoErrors();
+
+    expect($overtimeRequest->refresh()->status)->toBe('approved');
+});
+
+test('there is no approval route without a supervisor or anyone with authority above', function () {
+    $approvers = app(AssignOvertimeApprovers::class);
+    $headOfUnit = overtimeEmployee(['personal.view']);
+
+    expect($approvers->route(overtimeEmployee())['error'])->not->toBeNull()
+        ->and($approvers->route(overtimeEmployee(['personal.view'], $headOfUnit))['error'])->not->toBeNull();
+});
+
+test('approvers see only the requests assigned to them, by default those waiting on them', function () {
+    $waiting = submittedOvertime($this->requester, ['title' => 'Server migration']);
+    $decided = submittedOvertime($this->requester, ['title' => 'Exam grading']);
+    $decided->approvalLogs()->where('level', 1)->update(['status' => 'approved', 'action_date' => now()]);
+    OvertimeRequest::factory()->create(['status' => 'pending']);
+
+    $this->actingAs(User::find($this->supervisor->id))
         ->get(route('overtime-approvals.index'))
         ->assertInertia(fn ($page) => $page
             ->component('overtime-approvals/index')
             ->has('overtimeRequests.data', 1)
-            ->where('overtimeRequests.data.0.id', $pending->id)
-            ->where('filters.status', 'pending')
+            ->where('overtimeRequests.data.0.id', $waiting->id)
+            ->where('overtimeRequests.data.0.can_decide', true)
             ->where('summary.pending', 1)
-            ->where('summary.approved', 1));
+            ->where('filters.status', 'pending'));
 
-    $this->actingAs($this->user)
-        ->get(route('overtime-approvals.index', ['status' => 'approved']))
-        ->assertInertia(fn ($page) => $page
-            ->has('overtimeRequests.data', 1)
-            ->where('overtimeRequests.data.0.id', $approved->id));
-
-    $this->actingAs($this->user)
+    $this->actingAs(User::find($this->supervisor->id))
         ->get(route('overtime-approvals.index', ['status' => 'all']))
         ->assertInertia(fn ($page) => $page->has('overtimeRequests.data', 2));
+
+    $this->actingAs(User::find($this->dean->id))
+        ->get(route('overtime-approvals.index'))
+        ->assertInertia(fn ($page) => $page
+            ->has('overtimeRequests.data', 1)
+            ->where('overtimeRequests.data.0.id', $decided->id));
 });
 
 test('index can be searched by requester name', function () {
-    $this->user->givePermissionTo('overtime.approval');
+    $match = submittedOvertime($this->requester);
+    submittedOvertime(overtimeEmployee(['personal.manage'], $this->supervisor, 'Budi Santoso'));
 
-    $requester = Employee::factory()->create(['name' => 'Siti Rahmawati']);
-    $match = OvertimeRequest::factory()->create(['status' => 'pending', 'submitted_by' => $requester->id]);
-    OvertimeRequest::factory()->create(['status' => 'pending']);
-
-    $this->actingAs($this->user)
+    $this->actingAs(User::find($this->supervisor->id))
         ->get(route('overtime-approvals.index', ['search' => 'Rahmawati']))
         ->assertInertia(fn ($page) => $page
             ->has('overtimeRequests.data', 1)
             ->where('overtimeRequests.data.0.id', $match->id));
+});
+
+test('only approvers on the route can open a request, and only the current one may decide', function () {
+    $overtimeRequest = submittedOvertime($this->requester);
+
+    $this->actingAs(User::find(overtimeEmployee()->id))
+        ->get(route('overtime-approvals.show', $overtimeRequest))
+        ->assertForbidden();
+
+    $this->actingAs(User::find($this->supervisor->id))
+        ->get(route('overtime-approvals.show', $overtimeRequest))
+        ->assertInertia(fn ($page) => $page
+            ->component('overtime-approvals/show')
+            ->where('canDecide', true)
+            ->has('overtimeRequest.approval_logs', 2));
+
+    $this->actingAs(User::find($this->dean->id))
+        ->get(route('overtime-approvals.show', $overtimeRequest))
+        ->assertInertia(fn ($page) => $page->where('canDecide', false));
 });

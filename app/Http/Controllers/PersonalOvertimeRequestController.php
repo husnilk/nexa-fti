@@ -2,8 +2,12 @@
 
 namespace App\Http\Controllers;
 
+use App\Actions\AssignOvertimeApprovers;
+use App\Actions\CheckOvertimeSchedule;
 use App\Models\Employee;
+use App\Models\OvertimeApprovalLog;
 use App\Models\OvertimeRequest;
+use Carbon\CarbonImmutable;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Http\RedirectResponse;
@@ -14,8 +18,10 @@ use Inertia\Response;
 
 class PersonalOvertimeRequestController extends Controller
 {
-    public function __construct()
-    {
+    public function __construct(
+        private AssignOvertimeApprovers $assignApprovers,
+        private CheckOvertimeSchedule $schedule,
+    ) {
         $this->middleware('permission:personal.manage');
     }
 
@@ -73,6 +79,8 @@ class PersonalOvertimeRequestController extends Controller
         return Inertia::render('personal-overtime-requests/create', [
             'employees' => $this->memberOptions(),
             'currentEmployeeId' => $employee->id,
+            'approvalRoute' => $this->approvalRoute($employee),
+            'scheduleRules' => $this->schedule->rules(today()),
         ]);
     }
 
@@ -84,29 +92,20 @@ class PersonalOvertimeRequestController extends Controller
             abort(403, __('You do not have an employee profile associated with your user account.'));
         }
 
-        $validated = $request->validate([
-            'title' => 'required|string|max:255',
-            'description' => 'nullable|string',
-            'request_date' => 'required|date',
-            'planned_start_time' => 'required|date',
-            'planned_end_time' => 'required|date|after:planned_start_time',
-            'members' => 'required|array|min:1',
-            'members.*.employee_id' => 'required|exists:employees,id',
-            'members.*.role' => 'nullable|string|max:255',
-            'members.*.job_desc' => 'nullable|string',
-            'members.*.planned_hours' => 'required|numeric|min:0.5',
-        ]);
+        $validated = $request->validate($this->rules());
+        [$plannedStart, $plannedEnd] = $this->plannedPeriod($validated);
+        $this->schedule->handle($plannedStart, $plannedEnd, $validated['members']);
 
         $requestNumber = 'OT-'.date('Ymd').'-'.strtoupper(bin2hex(random_bytes(2)));
 
-        DB::transaction(function () use ($validated, $employee, $requestNumber) {
+        DB::transaction(function () use ($validated, $employee, $requestNumber, $plannedStart, $plannedEnd) {
             $overtimeRequest = OvertimeRequest::create([
                 'request_number' => $requestNumber,
                 'title' => $validated['title'],
-                'description' => $validated['description'] ?? null,
+                'description' => $validated['description'],
                 'request_date' => $validated['request_date'],
-                'planned_start_time' => $validated['planned_start_time'],
-                'planned_end_time' => $validated['planned_end_time'],
+                'planned_start_time' => $plannedStart,
+                'planned_end_time' => $plannedEnd,
                 'submitted_by' => $employee->id,
                 'status' => 'pending',
                 'submitted_at' => now(),
@@ -116,10 +115,12 @@ class PersonalOvertimeRequestController extends Controller
                 $overtimeRequest->members()->create([
                     'employee_id' => $memberData['employee_id'],
                     'role' => $memberData['role'] ?? null,
-                    'job_desc' => $memberData['job_desc'] ?? null,
+                    'job_desc' => $memberData['job_desc'],
                     'planned_hours' => $memberData['planned_hours'],
                 ]);
             }
+
+            $this->assignApprovers->handle($overtimeRequest, $employee);
         });
 
         Inertia::flash('toast', ['type' => 'success', 'message' => __('Overtime request submitted successfully.')]);
@@ -147,6 +148,7 @@ class PersonalOvertimeRequestController extends Controller
         return Inertia::render('personal-overtime-requests/show', [
             'overtimeRequest' => $personalOvertimeRequest,
             'currentEmployeeId' => $employee->id,
+            'canModify' => $isSubmitter && $this->isEditable($personalOvertimeRequest),
         ]);
     }
 
@@ -162,8 +164,8 @@ class PersonalOvertimeRequestController extends Controller
             abort(403, __('You are not authorized to edit this overtime request.'));
         }
 
-        if ($personalOvertimeRequest->status !== 'pending') {
-            abort(400, __('Only pending overtime requests can be modified.'));
+        if (! $this->isEditable($personalOvertimeRequest)) {
+            abort(400, __('Only pending overtime requests no approver has decided on yet can be modified.'));
         }
 
         $personalOvertimeRequest->load('members');
@@ -172,6 +174,7 @@ class PersonalOvertimeRequestController extends Controller
             'overtimeRequest' => $personalOvertimeRequest,
             'employees' => $this->memberOptions(),
             'currentEmployeeId' => $employee->id,
+            'scheduleRules' => $this->schedule->rules(min(today(), $personalOvertimeRequest->request_date)),
         ]);
     }
 
@@ -187,30 +190,21 @@ class PersonalOvertimeRequestController extends Controller
             abort(403, __('You are not authorized to update this overtime request.'));
         }
 
-        if ($personalOvertimeRequest->status !== 'pending') {
-            abort(400, __('Only pending overtime requests can be modified.'));
+        if (! $this->isEditable($personalOvertimeRequest)) {
+            abort(400, __('Only pending overtime requests no approver has decided on yet can be modified.'));
         }
 
-        $validated = $request->validate([
-            'title' => 'required|string|max:255',
-            'description' => 'nullable|string',
-            'request_date' => 'required|date',
-            'planned_start_time' => 'required|date',
-            'planned_end_time' => 'required|date|after:planned_start_time',
-            'members' => 'required|array|min:1',
-            'members.*.employee_id' => 'required|exists:employees,id',
-            'members.*.role' => 'nullable|string|max:255',
-            'members.*.job_desc' => 'nullable|string',
-            'members.*.planned_hours' => 'required|numeric|min:0.5',
-        ]);
+        $validated = $request->validate($this->rules());
+        [$plannedStart, $plannedEnd] = $this->plannedPeriod($validated);
+        $this->schedule->handle($plannedStart, $plannedEnd, $validated['members']);
 
-        DB::transaction(function () use ($validated, $personalOvertimeRequest) {
+        DB::transaction(function () use ($validated, $personalOvertimeRequest, $plannedStart, $plannedEnd) {
             $personalOvertimeRequest->update([
                 'title' => $validated['title'],
-                'description' => $validated['description'] ?? null,
+                'description' => $validated['description'],
                 'request_date' => $validated['request_date'],
-                'planned_start_time' => $validated['planned_start_time'],
-                'planned_end_time' => $validated['planned_end_time'],
+                'planned_start_time' => $plannedStart,
+                'planned_end_time' => $plannedEnd,
             ]);
 
             $personalOvertimeRequest->members()->delete();
@@ -219,7 +213,7 @@ class PersonalOvertimeRequestController extends Controller
                 $personalOvertimeRequest->members()->create([
                     'employee_id' => $memberData['employee_id'],
                     'role' => $memberData['role'] ?? null,
-                    'job_desc' => $memberData['job_desc'] ?? null,
+                    'job_desc' => $memberData['job_desc'],
                     'planned_hours' => $memberData['planned_hours'],
                 ]);
             }
@@ -242,8 +236,8 @@ class PersonalOvertimeRequestController extends Controller
             abort(403, __('You are not authorized to delete this overtime request.'));
         }
 
-        if ($personalOvertimeRequest->status !== 'pending') {
-            abort(400, __('Only pending overtime requests can be deleted.'));
+        if (! $this->isEditable($personalOvertimeRequest)) {
+            abort(400, __('Only pending overtime requests no approver has decided on yet can be cancelled.'));
         }
 
         $personalOvertimeRequest->delete();
@@ -318,6 +312,75 @@ class PersonalOvertimeRequestController extends Controller
         Inertia::flash('toast', ['type' => 'success', 'message' => __('Your overtime report submitted successfully.')]);
 
         return redirect()->route('personal-overtime-requests.show', $personalOvertimeRequest->id);
+    }
+
+    /**
+     * Whether the requester may still change or cancel the request: it is
+     * pending and no approver has decided on it yet. A level approved
+     * automatically does not count as a decision.
+     */
+    private function isEditable(OvertimeRequest $overtimeRequest): bool
+    {
+        return $overtimeRequest->status === 'pending'
+            && ! $overtimeRequest->approvalLogs()
+                ->where('status', '!=', OvertimeApprovalLog::STATUS_PENDING)
+                ->where('is_automatic', false)
+                ->exists();
+    }
+
+    /**
+     * Who will approve the employee's overtime, shown on the request form.
+     *
+     * @return array{level1: ?array<string, mixed>, level2: ?array<string, mixed>, level1Automatic: bool, error: ?string}
+     */
+    private function approvalRoute(Employee $employee): array
+    {
+        $route = $this->assignApprovers->route($employee);
+
+        return [
+            'level1' => $route['level1']?->only(['id', 'name', 'emp_number']),
+            'level2' => $route['level2']?->only(['id', 'name', 'emp_number']),
+            'level1Automatic' => $route['level1Automatic'],
+            'error' => $route['error'],
+        ];
+    }
+
+    /**
+     * Validation rules shared by store and update. The planned start and end
+     * are clock times on the overtime date.
+     *
+     * @return array<string, mixed>
+     */
+    private function rules(): array
+    {
+        return [
+            'title' => 'required|string|max:255',
+            'description' => 'required|string',
+            'request_date' => 'required|date',
+            'planned_start_time' => 'required|date_format:H:i',
+            'planned_end_time' => 'required|date_format:H:i|different:planned_start_time',
+            'members' => 'required|array|min:1',
+            'members.*.employee_id' => 'required|distinct|exists:employees,id',
+            'members.*.role' => 'nullable|string|max:255',
+            'members.*.job_desc' => 'required|string',
+            'members.*.planned_hours' => 'required|numeric|min:0.5',
+        ];
+    }
+
+    /**
+     * The planned start and end as datetimes on the overtime date. An end time
+     * earlier than the start time runs past midnight into the next day.
+     *
+     * @param  array{request_date: string, planned_start_time: string, planned_end_time: string}  $validated
+     * @return array{0: CarbonImmutable, 1: CarbonImmutable}
+     */
+    private function plannedPeriod(array $validated): array
+    {
+        $date = CarbonImmutable::parse($validated['request_date'])->toDateString();
+        $start = CarbonImmutable::parse("{$date} {$validated['planned_start_time']}");
+        $end = CarbonImmutable::parse("{$date} {$validated['planned_end_time']}");
+
+        return [$start, $end->lessThan($start) ? $end->addDay() : $end];
     }
 
     /** The signed-in user's employee profile; requests are always made as that employee. */

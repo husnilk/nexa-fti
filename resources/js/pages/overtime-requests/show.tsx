@@ -1,17 +1,7 @@
 import { Head, Link, router, usePage } from '@inertiajs/react';
-import {
-    ArrowLeft,
-    CircleCheck,
-    CircleX,
-    Hash,
-    Timer,
-    Trash2,
-    User,
-} from 'lucide-react';
+import { ArrowLeft, Hash, Timer, Trash2, User } from 'lucide-react';
 import { useState } from 'react';
 import OvertimeRequestController from '@/actions/App/Http/Controllers/Hr/OvertimeRequestController';
-import type { ApprovalDecision } from '@/components/approval-decision-dialog';
-import { ApprovalDecisionDialog } from '@/components/approval-decision-dialog';
 import { RequestStatusBadge } from '@/components/request-status-badge';
 import { Button } from '@/components/ui/button';
 import { __ } from '@/lib/i18n';
@@ -33,17 +23,8 @@ export default function OvertimeRequestShow({ overtimeRequest }: PageProps) {
     const { auth } = usePage<PageProps>().props;
     const canManage = can(auth, 'overtime.manage');
 
-    const [decision, setDecision] = useState<ApprovalDecision | null>(null);
-    const [decisionKey, setDecisionKey] = useState(0);
     const [deleteOpen, setDeleteOpen] = useState(false);
     const [isDeleting, setIsDeleting] = useState(false);
-
-    const canDecide = canManage && overtimeRequest.status === 'pending';
-
-    function decide(next: ApprovalDecision): void {
-        setDecisionKey((key) => key + 1);
-        setDecision(next);
-    }
 
     function destroyRequest(): void {
         router.delete(
@@ -107,25 +88,6 @@ export default function OvertimeRequestShow({ overtimeRequest }: PageProps) {
                     </div>
                     {canManage && (
                         <div className="flex shrink-0 flex-wrap items-center gap-2">
-                            {canDecide && (
-                                <>
-                                    <Button
-                                        variant="outline"
-                                        onClick={() => decide('reject')}
-                                        className="cursor-pointer gap-2 text-destructive hover:text-destructive"
-                                    >
-                                        <CircleX className="size-4" />
-                                        {__('Reject')}
-                                    </Button>
-                                    <Button
-                                        onClick={() => decide('approve')}
-                                        className="cursor-pointer gap-2"
-                                    >
-                                        <CircleCheck className="size-4" />
-                                        {__('Approve')}
-                                    </Button>
-                                </>
-                            )}
                             <Button
                                 variant="outline"
                                 size="icon"
@@ -141,25 +103,6 @@ export default function OvertimeRequestShow({ overtimeRequest }: PageProps) {
 
                 <OvertimeRequestDetails overtimeRequest={overtimeRequest} />
             </div>
-
-            <ApprovalDecisionDialog
-                key={decisionKey}
-                decision={decision}
-                onOpenChange={(open) => !open && setDecision(null)}
-                url={
-                    decision === 'reject'
-                        ? OvertimeRequestController.reject.url(
-                              overtimeRequest.id,
-                          )
-                        : OvertimeRequestController.approve.url(
-                              overtimeRequest.id,
-                          )
-                }
-                description={__(
-                    'The decision is recorded under your name for ":number".',
-                    { number: overtimeRequest.request_number },
-                )}
-            />
 
             <ConfirmDeleteDialog
                 open={deleteOpen}

@@ -11,6 +11,12 @@ class OvertimeApprovalLog extends Model
 {
     use HasFactory, HasUuids;
 
+    public const STATUS_PENDING = 'pending';
+
+    public const STATUS_APPROVED = 'approved';
+
+    public const STATUS_REJECTED = 'rejected';
+
     /**
      * The attributes that are mass assignable.
      *
@@ -19,7 +25,9 @@ class OvertimeApprovalLog extends Model
     protected $fillable = [
         'overtime_request_id',
         'approver_id',
+        'level',
         'status',
+        'is_automatic',
         'notes',
         'action_date',
     ];
@@ -32,7 +40,9 @@ class OvertimeApprovalLog extends Model
     protected function casts(): array
     {
         return [
-            'action_date' => 'timestamp',
+            'level' => 'integer',
+            'is_automatic' => 'boolean',
+            'action_date' => 'datetime',
         ];
     }
 

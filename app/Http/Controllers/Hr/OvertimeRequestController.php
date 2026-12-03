@@ -2,9 +2,12 @@
 
 namespace App\Http\Controllers\Hr;
 
+use App\Actions\AssignOvertimeApprovers;
+use App\Actions\CheckOvertimeSchedule;
 use App\Http\Controllers\Controller;
 use App\Models\Employee;
 use App\Models\OvertimeRequest;
+use Carbon\CarbonImmutable;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -14,10 +17,12 @@ use Inertia\Response;
 
 class OvertimeRequestController extends Controller
 {
-    public function __construct()
-    {
+    public function __construct(
+        private AssignOvertimeApprovers $assignApprovers,
+        private CheckOvertimeSchedule $schedule,
+    ) {
         $this->middleware('permission:overtime.view')->only(['index', 'show']);
-        $this->middleware('permission:overtime.manage')->only(['store', 'approve', 'reject', 'destroy']);
+        $this->middleware('permission:overtime.manage')->only(['store', 'destroy']);
     }
 
     /** The statuses an overtime request can have, in the order the filter lists them. */
@@ -84,11 +89,17 @@ class OvertimeRequestController extends Controller
             'members.*.planned_hours' => 'required|numeric|min:0.5',
         ]);
 
+        $this->schedule->handle(
+            CarbonImmutable::parse($validated['planned_start_time']),
+            CarbonImmutable::parse($validated['planned_end_time']),
+            $validated['members'],
+        );
+
         DB::transaction(function () use ($validated) {
             $overtimeRequest = OvertimeRequest::create([
                 'request_number' => $validated['request_number'],
                 'title' => $validated['title'],
-                'description' => $validated['description'],
+                'description' => $validated['description'] ?? null,
                 'request_date' => $validated['request_date'],
                 'planned_start_time' => $validated['planned_start_time'],
                 'planned_end_time' => $validated['planned_end_time'],
@@ -100,6 +111,8 @@ class OvertimeRequestController extends Controller
             foreach ($validated['members'] as $memberData) {
                 $overtimeRequest->members()->create($memberData);
             }
+
+            $this->assignApprovers->handle($overtimeRequest, Employee::findOrFail($validated['submitted_by']), 'submitted_by');
         });
 
         Inertia::flash('toast', ['type' => 'success', 'message' => __('Overtime request submitted successfully.')]);
@@ -116,68 +129,6 @@ class OvertimeRequestController extends Controller
         ]);
     }
 
-    public function approve(Request $request, OvertimeRequest $overtimeRequest): RedirectResponse
-    {
-        $validated = $request->validate([
-            'notes' => 'nullable|string',
-        ]);
-
-        $approver = $this->actingApprover($request, $overtimeRequest);
-
-        if ($approver instanceof RedirectResponse) {
-            return $approver;
-        }
-
-        DB::transaction(function () use ($overtimeRequest, $approver, $validated) {
-            $overtimeRequest->approvalLogs()->create([
-                'approver_id' => $approver->id,
-                'status' => 'approved',
-                'notes' => $validated['notes'] ?? null,
-                'action_date' => now(),
-            ]);
-
-            $overtimeRequest->update([
-                'status' => 'approved',
-                'approved_by' => $approver->id,
-                'approved_at' => now(),
-            ]);
-        });
-
-        Inertia::flash('toast', ['type' => 'success', 'message' => __('Overtime request approved.')]);
-
-        return back();
-    }
-
-    public function reject(Request $request, OvertimeRequest $overtimeRequest): RedirectResponse
-    {
-        $validated = $request->validate([
-            'notes' => 'required|string',
-        ]);
-
-        $approver = $this->actingApprover($request, $overtimeRequest);
-
-        if ($approver instanceof RedirectResponse) {
-            return $approver;
-        }
-
-        DB::transaction(function () use ($overtimeRequest, $approver, $validated) {
-            $overtimeRequest->approvalLogs()->create([
-                'approver_id' => $approver->id,
-                'status' => 'rejected',
-                'notes' => $validated['notes'] ?? null,
-                'action_date' => now(),
-            ]);
-
-            $overtimeRequest->update([
-                'status' => 'rejected',
-            ]);
-        });
-
-        Inertia::flash('toast', ['type' => 'success', 'message' => __('Overtime request rejected.')]);
-
-        return back();
-    }
-
     public function destroy(OvertimeRequest $overtimeRequest): RedirectResponse
     {
         $overtimeRequest->delete();
@@ -185,29 +136,5 @@ class OvertimeRequestController extends Controller
         Inertia::flash('toast', ['type' => 'success', 'message' => __('Overtime request deleted.')]);
 
         return redirect()->route('overtime-requests.index');
-    }
-
-    /**
-     * The signed-in user's employee profile, who approves or rejects the request,
-     * or a redirect back with an error when they have none or the request is not
-     * pending.
-     */
-    private function actingApprover(Request $request, OvertimeRequest $overtimeRequest): Employee|RedirectResponse
-    {
-        $approver = $request->user()->employee;
-
-        $error = match (true) {
-            $approver === null => __('You do not have an employee profile associated with your user account.'),
-            $overtimeRequest->status !== 'pending' => __('This request is not pending approval.'),
-            default => null,
-        };
-
-        if ($error !== null) {
-            Inertia::flash('toast', ['type' => 'error', 'message' => $error]);
-
-            return back();
-        }
-
-        return $approver;
     }
 }
