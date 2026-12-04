@@ -42,15 +42,26 @@ class LeaveRequestControllerTest extends TestCase
         $response->assertInertia(fn ($page) => $page->component('leave-requests/index'));
     }
 
-    public function test_create_displays_view(): void
+    public function test_index_filters_by_search_and_status_and_provides_the_form_options(): void
     {
-        $this->user->givePermissionTo('leave.manage');
+        $this->user->givePermissionTo('leave.view');
+        $leaveType = LeaveType::factory()->create(['name' => 'Annual Leave']);
+        $budi = Employee::factory()->create(['name' => 'Budi Santoso']);
+        $siti = Employee::factory()->create(['name' => 'Siti Aminah']);
+        LeaveRequest::factory()->create(['employee_id' => $budi->id, 'leave_type_id' => $leaveType->id, 'status' => 'pending']);
+        LeaveRequest::factory()->create(['employee_id' => $budi->id, 'leave_type_id' => $leaveType->id, 'status' => 'approved']);
+        LeaveRequest::factory()->create(['employee_id' => $siti->id, 'leave_type_id' => $leaveType->id, 'status' => 'pending']);
 
-        $response = $this->actingAs($this->user)
-            ->get(route('leave-requests.create'));
-
-        $response->assertOk();
-        $response->assertInertia(fn ($page) => $page->component('leave-requests/create'));
+        $this->actingAs($this->user)
+            ->get(route('leave-requests.index', ['search' => 'Budi', 'status' => 'pending']))
+            ->assertInertia(fn ($page) => $page
+                ->has('leaveRequests.data', 1)
+                ->where('leaveRequests.data.0.employee.name', 'Budi Santoso')
+                ->where('summary.pending', 2)
+                ->where('summary.approved', 1)
+                ->has('leaveTypes', 1)
+                ->has('employees')
+                ->where('filters.status', 'pending'));
     }
 
     public function test_store_saves_and_redirects(): void
@@ -63,6 +74,7 @@ class LeaveRequestControllerTest extends TestCase
         $approver2 = Employee::factory()->create();
 
         $response = $this->actingAs($this->user)
+            ->from(route('leave-requests.index'))
             ->post(route('leave-requests.store'), [
                 'employee_id' => $employee->id,
                 'leave_type_id' => $leave_type->id,
@@ -142,6 +154,26 @@ class LeaveRequestControllerTest extends TestCase
         $this->assertEquals('approved', $approval2->refresh()->status);
         $this->assertEquals('approved', $leaveRequest->refresh()->status);
         $this->assertNotNull($leaveRequest->approved_at);
+    }
+
+    public function test_approve_accepts_no_notes(): void
+    {
+        $this->user->givePermissionTo('leave.manage');
+
+        $leaveRequest = LeaveRequest::factory()->create(['status' => 'pending']);
+        $approval = $leaveRequest->leaveApprovals()->create([
+            'approver_id' => Employee::factory()->create()->id,
+            'level' => 1,
+            'status' => 'pending',
+        ]);
+
+        $this->actingAs($this->user)
+            ->from(route('leave-requests.show', $leaveRequest))
+            ->post(route('leave-requests.approve', $leaveRequest))
+            ->assertRedirect(route('leave-requests.show', $leaveRequest));
+
+        $this->assertEquals('approved', $approval->refresh()->status);
+        $this->assertNull($approval->notes);
     }
 
     public function test_reject_updates_approval_and_request_status(): void

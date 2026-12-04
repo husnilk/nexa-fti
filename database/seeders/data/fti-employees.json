@@ -1,0 +1,2129 @@
+[
+    {
+        "type": "lecturer",
+        "emp_number": "197503232012121001",
+        "id_card_number": "1371032303750004",
+        "name": "Haris Suryamen, ST., M.Sc.",
+        "birth_date": "1975-03-23",
+        "join_date": "2012-12-01",
+        "gender": "male",
+        "birth_place": "Padang",
+        "religion": "Islam",
+        "phone": "089671059225",
+        "email": "haris.suryamen@it.unand.ac.id",
+        "contract": "PNS",
+        "organization": "FTI-SI",
+        "rank": {
+            "code": "III/c",
+            "start_date": "2024-08-01"
+        },
+        "functional": {
+            "code": "L",
+            "start_date": "2023-07-01"
+        },
+        "educations": [
+            {
+                "degree": "S1",
+                "major": "Teknik Elektro",
+                "institution": "Universitas Andalas",
+                "end_year": 2001
+            },
+            {
+                "degree": "S2",
+                "major": "Geomatic Engginering",
+                "institution": "University Teknologi Malaysia",
+                "end_year": 2008
+            }
+        ]
+    },
+    {
+        "type": "lecturer",
+        "emp_number": "198109122014042001",
+        "id_card_number": "1371115209810008",
+        "name": "Lathifah Arief, ST., MT.",
+        "birth_date": "1981-09-12",
+        "join_date": "2014-04-01",
+        "gender": "female",
+        "birth_place": "Payakumbuh",
+        "religion": "Islam",
+        "phone": "081322574766",
+        "email": "lathifah.arief@it.unand.ac.id",
+        "contract": "PNS",
+        "organization": "FTI-TK",
+        "rank": {
+            "code": "III/c",
+            "start_date": "2024-04-01"
+        },
+        "functional": {
+            "code": "L",
+            "start_date": "2023-07-01"
+        },
+        "educations": [
+            {
+                "degree": "S1",
+                "major": "Teknik Elektro",
+                "institution": "Institut Teknologi Bandung",
+                "end_year": 2006
+            },
+            {
+                "degree": "S2",
+                "major": "Teknik Elektro",
+                "institution": "Institut Teknologi Bandung",
+                "end_year": 2010
+            }
+        ]
+    },
+    {
+        "type": "lecturer",
+        "emp_number": "198611072015041001",
+        "id_card_number": "1371090711860003",
+        "name": "Dody Ichwana Putra, ST., MT.Ph.D",
+        "birth_date": "1986-11-07",
+        "join_date": "2015-04-01",
+        "gender": "male",
+        "birth_place": "Padang",
+        "religion": "Islam",
+        "phone": "087083713739",
+        "email": "dody.ichwana@fti.unand.ac.id",
+        "contract": "PNS",
+        "organization": "FTI-TK",
+        "rank": {
+            "code": "III/c",
+            "start_date": "2024-04-01"
+        },
+        "functional": {
+            "code": "L",
+            "start_date": "2023-07-01"
+        },
+        "educations": [
+            {
+                "degree": "S1",
+                "major": "Teknik Elektro",
+                "institution": "Universitas Andalas",
+                "end_year": 2011
+            },
+            {
+                "degree": "S2",
+                "major": "Teknik Elektro",
+                "institution": "Institut Teknologi Bandung",
+                "end_year": 2014
+            },
+            {
+                "degree": "S3",
+                "major": "Teknik Komputer",
+                "institution": "Kyushu Institute Of Technology",
+                "end_year": 2024
+            }
+        ]
+    },
+    {
+        "type": "lecturer",
+        "emp_number": "199111192018032001",
+        "id_card_number": "1371115911910008",
+        "name": "Nefy Puteri Novani, S.Kom., MT",
+        "birth_date": "1991-11-19",
+        "join_date": "2018-03-01",
+        "gender": "female",
+        "birth_place": "Bukittinggi",
+        "religion": "Islam",
+        "phone": "08116682019",
+        "email": "nefyputeri@it.unand.ac.id",
+        "contract": "PNS",
+        "organization": "FTI-TK",
+        "rank": {
+            "code": "III/c",
+            "start_date": "2024-04-01"
+        },
+        "functional": {
+            "code": "L",
+            "start_date": "2023-07-01"
+        },
+        "educations": [
+            {
+                "degree": "S1",
+                "major": "Sistem Komputer",
+                "institution": "S1 Sistem Komputer",
+                "end_year": 2013
+            },
+            {
+                "degree": "S2",
+                "major": "Teknik Elektro",
+                "institution": "Institut Teknologi Bandung",
+                "end_year": 2016
+            }
+        ]
+    },
+    {
+        "type": "lecturer",
+        "emp_number": "198904152019031009",
+        "id_card_number": "1408031504890001",
+        "name": "Jefril Rahmadoni, S.Kom., M.Kom",
+        "birth_date": "1989-04-15",
+        "join_date": "2019-03-01",
+        "gender": "male",
+        "birth_place": "Siak",
+        "religion": "Islam",
+        "phone": "085278911989",
+        "email": "jefrilrahmadoni@it.unand.ac.id",
+        "contract": "PNS",
+        "organization": "FTI-SI",
+        "rank": {
+            "code": "III/b",
+            "start_date": "2019-04-17"
+        },
+        "functional": {
+            "code": "AA",
+            "start_date": "2022-03-01"
+        },
+        "educations": [
+            {
+                "degree": "S1",
+                "major": "Sistem Informasi",
+                "institution": "Universitas Putra Indonesia Yptk Padang",
+                "end_year": 2012
+            },
+            {
+                "degree": "S2",
+                "major": "Sistem Informasi",
+                "institution": "Universitas Putra Indonesia \"YPTK\" Padang",
+                "end_year": 2016
+            }
+        ]
+    },
+    {
+        "type": "lecturer",
+        "emp_number": "199011032019032008",
+        "id_card_number": "1310034311900004",
+        "name": "Ullya Mega Wahyuni, S.Kom., M.Kom",
+        "birth_date": "1990-11-03",
+        "join_date": "2019-03-01",
+        "gender": "female",
+        "birth_place": "Dharmasraya",
+        "religion": "Islam",
+        "phone": "082388776117",
+        "email": "ullyamegawahyuni@it.unand.ac.id",
+        "contract": "PNS",
+        "organization": "FTI-SI",
+        "rank": {
+            "code": "III/b",
+            "start_date": "2019-04-21"
+        },
+        "functional": {
+            "code": "AA",
+            "start_date": "2022-03-01"
+        },
+        "educations": [
+            {
+                "degree": "S1",
+                "major": "Sistem Informasi",
+                "institution": "Universitas Putra Indonesia Yptk Padang",
+                "end_year": 2012
+            },
+            {
+                "degree": "S2",
+                "major": "Sistem Informasi",
+                "institution": "Universitas Putra Indonesia \"YPTK\" Padang",
+                "end_year": 2016
+            }
+        ]
+    },
+    {
+        "type": "lecturer",
+        "emp_number": "199108122019032018",
+        "id_card_number": "1371115208910012",
+        "name": "Dwi Welly Sukma Nirad, S.Kom., MT",
+        "birth_date": "1991-08-12",
+        "join_date": "2019-03-01",
+        "gender": "female",
+        "birth_place": "Padang",
+        "religion": "Islam",
+        "phone": "087792350245",
+        "email": "dwiwellysukmanirad@it.unand.ac.id",
+        "contract": "PNS",
+        "organization": "FTI-SI",
+        "rank": {
+            "code": "III/c",
+            "start_date": "2024-04-01"
+        },
+        "functional": {
+            "code": "L",
+            "start_date": "2023-07-01"
+        },
+        "educations": [
+            {
+                "degree": "S1",
+                "major": "Sistem Informasi",
+                "institution": "STMIK Indonesia Padang",
+                "end_year": 2013
+            },
+            {
+                "degree": "S2",
+                "major": "Sistem Informasi",
+                "institution": "Institut Teknologi Bandung",
+                "end_year": 2016
+            }
+        ]
+    },
+    {
+        "type": "lecturer",
+        "emp_number": "199309292019032022",
+        "id_card_number": "1306036909930003",
+        "name": "Hafizah Hanim, S.Kom., M.Kom",
+        "birth_date": "1993-09-29",
+        "join_date": "2019-03-01",
+        "gender": "female",
+        "birth_place": "Agam",
+        "religion": "Islam",
+        "phone": "082385912662",
+        "email": "hafizahhanim@it.unand.ac.id",
+        "contract": "PNS",
+        "organization": "FTI-SI",
+        "rank": {
+            "code": "III/b",
+            "start_date": "2019-04-20"
+        },
+        "functional": {
+            "code": "AA",
+            "start_date": "2021-07-01"
+        },
+        "educations": [
+            {
+                "degree": "S1",
+                "major": "Sistem Informasi",
+                "institution": "Universitas Putra Indonesia Yptk Padang",
+                "end_year": 2016
+            },
+            {
+                "degree": "S2",
+                "major": "Sistem Informasi",
+                "institution": "Universitas Putra Indonesia \"YPTK\" Padang",
+                "end_year": 2017
+            }
+        ]
+    },
+    {
+        "type": "lecturer",
+        "emp_number": "199104172022031007",
+        "id_card_number": "1302121704910001",
+        "name": "Febby Apri Wenando, S.Pd., M.Eng.",
+        "birth_date": "1991-04-17",
+        "join_date": "2022-03-01",
+        "gender": "male",
+        "birth_place": "Bukittinggi",
+        "religion": "Islam",
+        "phone": "082387660789",
+        "email": "febby.apri@it.unand.ac.id",
+        "contract": "PNS",
+        "organization": "FTI-SI",
+        "rank": {
+            "code": "III/c",
+            "start_date": "2024-04-01"
+        },
+        "functional": {
+            "code": "L",
+            "start_date": "2023-07-01"
+        },
+        "educations": [
+            {
+                "degree": "S1",
+                "major": "Pendidikan Teknik Informatika",
+                "institution": "Universitas Negeri Padang",
+                "end_year": 2013
+            },
+            {
+                "degree": "S2",
+                "major": "Teknik Elektro dan Informatika",
+                "institution": "UNIVERSITAS GADJAH MADA",
+                "end_year": 2017
+            }
+        ]
+    },
+    {
+        "type": "lecturer",
+        "emp_number": "199308152022032017",
+        "id_card_number": "1371085508930003",
+        "name": "Rahmatika Pratama Santi, M.T.",
+        "birth_date": "1993-08-15",
+        "join_date": "2022-03-01",
+        "gender": "female",
+        "birth_place": "Padang",
+        "religion": "Islam",
+        "phone": "085265902117",
+        "email": "rahmatikaps@it.unand.ac.id",
+        "contract": "PNS",
+        "organization": "FTI-SI",
+        "rank": {
+            "code": "III/b",
+            "start_date": "2022-03-01"
+        },
+        "functional": {
+            "code": "L",
+            "start_date": "2023-07-01"
+        },
+        "educations": [
+            {
+                "degree": "S1",
+                "major": "Sistem Informasi",
+                "institution": "Universitas Andalas",
+                "end_year": 2015
+            },
+            {
+                "degree": "S2",
+                "major": "Teknik Informatika",
+                "institution": "INSTUTUT TEKNOLOGI BANDUNG",
+                "end_year": 2018
+            }
+        ]
+    },
+    {
+        "type": "lecturer",
+        "emp_number": "199402062022031004",
+        "id_card_number": "1371110602940002",
+        "name": "Rifki Suwandi, S.T., M.T.",
+        "birth_date": "1994-02-06",
+        "join_date": "2022-03-01",
+        "gender": "male",
+        "birth_place": "Padang",
+        "religion": "Islam",
+        "phone": "085263546500",
+        "email": "rifkisuwandi@it.unand.ac.id",
+        "contract": "PNS",
+        "organization": "FTI-TK",
+        "rank": {
+            "code": "III/b",
+            "start_date": "2022-03-01"
+        },
+        "functional": {
+            "code": "AA",
+            "start_date": "2023-07-01"
+        },
+        "educations": [
+            {
+                "degree": "S1",
+                "major": "Teknik Komputer",
+                "institution": "Universitas Telkom",
+                "end_year": 2016
+            },
+            {
+                "degree": "S2",
+                "major": "Teknik Elektro",
+                "institution": "Institut Teknologi Bandung",
+                "end_year": 2020
+            }
+        ]
+    },
+    {
+        "type": "lecturer",
+        "emp_number": "199404292022032014",
+        "id_card_number": "1371086904940001",
+        "name": "Rizka Hadelina, M.T.",
+        "birth_date": "1994-04-29",
+        "join_date": "2022-03-01",
+        "gender": "female",
+        "birth_place": "Padang",
+        "religion": "Islam",
+        "phone": "085263052900",
+        "email": "rizkahadelina@it.unand.ac.id",
+        "contract": "PNS",
+        "organization": "FTI-TK",
+        "rank": {
+            "code": "III/b",
+            "start_date": "2022-03-01"
+        },
+        "functional": {
+            "code": "AA",
+            "start_date": "2023-07-01"
+        },
+        "educations": [
+            {
+                "degree": "S1",
+                "major": "Teknik Komputer",
+                "institution": "Universitas Andalas",
+                "end_year": 2017
+            },
+            {
+                "degree": "S2",
+                "major": "Teknik Elektro",
+                "institution": "Universitas Andalas",
+                "end_year": 2021
+            }
+        ]
+    },
+    {
+        "type": "lecturer",
+        "emp_number": "199504302022032013",
+        "id_card_number": "1305177004950001",
+        "name": "Aina Hubby Aziira, M.Eng.",
+        "birth_date": "1995-04-30",
+        "join_date": "2022-03-01",
+        "gender": "female",
+        "birth_place": "Padang",
+        "religion": "Islam",
+        "phone": "0811647474",
+        "email": "aina.hubbyaziira@it.unand.ac.id",
+        "contract": "PNS",
+        "organization": "FTI-SI",
+        "rank": {
+            "code": "III/b",
+            "start_date": "2022-03-01"
+        },
+        "functional": {
+            "code": "AA",
+            "start_date": "2024-03-01"
+        },
+        "educations": [
+            {
+                "degree": "S1",
+                "major": "Teknik Informatika",
+                "institution": "Universitas Muhammadiyah Yogyakarta",
+                "end_year": 2017
+            },
+            {
+                "degree": "S2",
+                "major": "Teknologi Informasi",
+                "institution": "UNIVERSITAS GADJAH MADA",
+                "end_year": 2020
+            }
+        ]
+    },
+    {
+        "type": "lecturer",
+        "emp_number": "199506232022031014",
+        "id_card_number": "1372026306950021",
+        "name": "Arrya Anandika, S.Kom., M.T.",
+        "birth_date": "1995-06-23",
+        "join_date": "2022-03-01",
+        "gender": "male",
+        "birth_place": "Solok",
+        "religion": "Islam",
+        "phone": "08126618171",
+        "email": "arrya.anandika@it.unand.ac.id",
+        "contract": "PNS",
+        "organization": "FTI-TK",
+        "rank": {
+            "code": "III/b",
+            "start_date": "2022-03-01"
+        },
+        "functional": {
+            "code": "AA",
+            "start_date": "2023-07-01"
+        },
+        "educations": [
+            {
+                "degree": "S1",
+                "major": "Teknik Komputer",
+                "institution": "Universitas Andalas",
+                "end_year": 2018
+            },
+            {
+                "degree": "S2",
+                "major": "Teknik Elektro",
+                "institution": "Universitas Andalas",
+                "end_year": 2021
+            }
+        ]
+    },
+    {
+        "type": "lecturer",
+        "emp_number": "196404091995121001",
+        "id_card_number": "1371040906620001",
+        "name": "Prof.Ir. Surya Afnarius, M.Sc., Ph.D.",
+        "birth_date": "1964-04-09",
+        "join_date": "1995-12-01",
+        "gender": "male",
+        "birth_place": "Bukittinggi",
+        "religion": "Islam",
+        "phone": "081227201409",
+        "email": "surya@it.unand.ac.id",
+        "contract": "PNS",
+        "organization": "FTI-SI",
+        "rank": {
+            "code": "IV/e",
+            "start_date": "2024-04-01"
+        },
+        "functional": {
+            "code": "GB",
+            "start_date": "2009-12-01"
+        },
+        "educations": [
+            {
+                "degree": "S1",
+                "major": "Teknik Informatika",
+                "institution": "Institut Teknologi Bandung",
+                "end_year": 1988
+            },
+            {
+                "degree": "S2",
+                "major": "Sistem Informasi",
+                "institution": "Universiti Teknologi Malaysia",
+                "end_year": 1999
+            },
+            {
+                "degree": "S3",
+                "major": "Sistem Informasi",
+                "institution": "Universiti Teknologi Malaysia",
+                "end_year": 2003
+            }
+        ]
+    },
+    {
+        "type": "lecturer",
+        "emp_number": "196603091986031001",
+        "id_card_number": "1371070903660001",
+        "name": "Dodon Yendri, S.Kom., M.Kom",
+        "birth_date": "1966-03-09",
+        "join_date": "1986-03-01",
+        "gender": "male",
+        "birth_place": "Sungai Patai Batusangkar",
+        "religion": "Islam",
+        "phone": "081374538790",
+        "email": "dodon@fti.unand.ac.id",
+        "contract": "PNS",
+        "organization": "FTI-TK",
+        "rank": {
+            "code": "III/d",
+            "start_date": "2008-04-01"
+        },
+        "functional": {
+            "code": "L",
+            "start_date": "2016-12-01"
+        },
+        "educations": [
+            {
+                "degree": "S1",
+                "major": "Ilmu Komputer",
+                "institution": "Universitas Putra Indonesia Yptk Padang",
+                "end_year": 1993
+            },
+            {
+                "degree": "S2",
+                "major": "Teknologi Informasi",
+                "institution": "Universitas Putra Indonesia \"YPTK\" Padang",
+                "end_year": 2006
+            }
+        ]
+    },
+    {
+        "type": "lecturer",
+        "emp_number": "197804142002122003",
+        "id_card_number": "1371075404780005",
+        "name": "Dr.Eng. Tati Erlina, S.Kom., M.IT",
+        "birth_date": "1978-04-14",
+        "join_date": "2002-12-01",
+        "gender": "female",
+        "birth_place": "Batusangkar",
+        "religion": "Islam",
+        "phone": "085263907163",
+        "email": "tatierlina@it.unand.ac.id",
+        "contract": "PNS",
+        "organization": "FTI-TK",
+        "rank": {
+            "code": "III/d",
+            "start_date": "2024-06-01"
+        },
+        "functional": {
+            "code": "L",
+            "start_date": "2017-07-01"
+        },
+        "educations": [
+            {
+                "degree": "S1",
+                "major": "Sistem Informasi",
+                "institution": "Universitas Putra Indonesia Yptk Padang",
+                "end_year": 2001
+            },
+            {
+                "degree": "S2",
+                "major": "Teknologi Informasi",
+                "institution": "The Flinders University Of South Australia",
+                "end_year": 2008
+            },
+            {
+                "degree": "S3",
+                "major": "Teknik Komputer",
+                "institution": "Nara Institute Of Science And Technology",
+                "end_year": 2021
+            }
+        ]
+    },
+    {
+        "type": "lecturer",
+        "emp_number": "198001102008121002",
+        "id_card_number": "1371091001800007",
+        "name": "Fajril Akbar, ST., M.Sc.M",
+        "birth_date": "1980-01-10",
+        "join_date": "2008-12-01",
+        "gender": "male",
+        "birth_place": "Padang",
+        "religion": "Islam",
+        "phone": "085220229350",
+        "email": "ijab@fti.unand.ac.id",
+        "contract": "PNS",
+        "organization": "FTI-SI",
+        "rank": {
+            "code": "III/d",
+            "start_date": "2024-04-01"
+        },
+        "functional": {
+            "code": "L",
+            "start_date": "2018-12-01"
+        },
+        "educations": [
+            {
+                "degree": "S1",
+                "major": "Teknik Elektro",
+                "institution": "Universitas Andalas",
+                "end_year": 2005
+            },
+            {
+                "degree": "S2",
+                "major": "Teknik Mekatronika",
+                "institution": "International Islamic University Malaysia",
+                "end_year": 2014
+            }
+        ]
+    },
+    {
+        "type": "lecturer",
+        "emp_number": "198103252008122003",
+        "id_card_number": "1371076503810003",
+        "name": "Meza Silvana, ST., MT",
+        "birth_date": "1981-03-25",
+        "join_date": "2008-12-01",
+        "gender": "female",
+        "birth_place": "Jakarta",
+        "religion": "Islam",
+        "phone": "081363310161",
+        "email": "meza@it.unand.ac.id",
+        "contract": "PNS",
+        "organization": "FTI-IF",
+        "rank": {
+            "code": "III/d",
+            "start_date": "2024-04-01"
+        },
+        "functional": {
+            "code": "L",
+            "start_date": "2018-12-01"
+        },
+        "educations": [
+            {
+                "degree": "S1",
+                "major": "Teknik Elektro",
+                "institution": "Universitas Andalas",
+                "end_year": 2006
+            },
+            {
+                "degree": "S2",
+                "major": "Teknik Elektro",
+                "institution": "Universitas Andalas",
+                "end_year": 2014
+            }
+        ]
+    },
+    {
+        "type": "lecturer",
+        "emp_number": "198112222008121004",
+        "id_card_number": "1371112212810002",
+        "name": "Dr. Eng Budi Rahmadya, S.Kom., M.Eng.",
+        "birth_date": "1981-12-22",
+        "join_date": "2008-12-01",
+        "gender": "male",
+        "birth_place": "Bukittinggi",
+        "religion": "Islam",
+        "phone": "081261015704",
+        "email": "budi-r@it.unand.ac.id",
+        "contract": "PNS",
+        "organization": "FTI-TK",
+        "rank": {
+            "code": "IV/a",
+            "start_date": "2024-04-01"
+        },
+        "functional": {
+            "code": "LK",
+            "start_date": "2023-09-01"
+        },
+        "educations": [
+            {
+                "degree": "S1",
+                "major": "Sistem Informasi",
+                "institution": "Universitas Putra Indonesia Yptk Padang",
+                "end_year": 2004
+            },
+            {
+                "degree": "S2",
+                "major": "Information Science",
+                "institution": "NARA Japan",
+                "end_year": 2013
+            },
+            {
+                "degree": "S3",
+                "major": "Bidang Teknik Elektro dan Informatika Lain Yang Belum Tercantum",
+                "institution": "S3 Ibaraki Jepang",
+                "end_year": 2021
+            }
+        ]
+    },
+    {
+        "type": "lecturer",
+        "emp_number": "198201182008121002",
+        "id_card_number": "1371071801820004",
+        "name": "Husnil Kamil, ST. MT.",
+        "birth_date": "1982-01-18",
+        "join_date": "2008-12-01",
+        "gender": "male",
+        "birth_place": "Payakumbuh",
+        "religion": "Islam",
+        "phone": "081363491004",
+        "email": "husnilk@it.unand.ac.id",
+        "contract": "PNS",
+        "organization": "FTI-SI",
+        "rank": {
+            "code": "III/d",
+            "start_date": "2024-08-01"
+        },
+        "functional": {
+            "code": "L",
+            "start_date": "2018-04-01"
+        },
+        "educations": [
+            {
+                "degree": "S1",
+                "major": "Teknik Elektro",
+                "institution": "Teknik Elektro",
+                "end_year": 2006
+            },
+            {
+                "degree": "S2",
+                "major": "Teknik Informatika",
+                "institution": "Institut Teknologi Bandung",
+                "end_year": 2012
+            }
+        ]
+    },
+    {
+        "type": "lecturer",
+        "emp_number": "198307272008121003",
+        "id_card_number": "1371092707830006",
+        "name": "Hasdi Putra, ST., MT",
+        "birth_date": "1983-07-27",
+        "join_date": "2008-12-01",
+        "gender": "male",
+        "birth_place": "Payakumbuh",
+        "religion": "Islam",
+        "phone": "081363390627",
+        "email": "hasdiputra@it.unand.ac.id",
+        "contract": "PNS",
+        "organization": "FTI-SI",
+        "rank": {
+            "code": "III/d",
+            "start_date": "2024-04-01"
+        },
+        "functional": {
+            "code": "L",
+            "start_date": "2018-02-01"
+        },
+        "educations": [
+            {
+                "degree": "S1",
+                "major": "Teknik Elektro",
+                "institution": "Teknik Elektro",
+                "end_year": 2008
+            },
+            {
+                "degree": "S2",
+                "major": "Teknik Elektro",
+                "institution": "Institut Teknologi Bandung",
+                "end_year": 2013
+            }
+        ]
+    },
+    {
+        "type": "lecturer",
+        "emp_number": "198407232008122001",
+        "id_card_number": "1371096307840005",
+        "name": "Rahmi Eka Putri, S.Kom., MT",
+        "birth_date": "1984-07-23",
+        "join_date": "2008-12-01",
+        "gender": "female",
+        "birth_place": "Payakumbuh",
+        "religion": "Islam",
+        "phone": "081266655700",
+        "email": "rahmi@it.unand.ac.id",
+        "contract": "PNS",
+        "organization": "FTI-IF",
+        "rank": {
+            "code": "III/d",
+            "start_date": "2024-08-01"
+        },
+        "functional": {
+            "code": "L",
+            "start_date": "2020-11-01"
+        },
+        "educations": [
+            {
+                "degree": "S1",
+                "major": "Sistem Informasi",
+                "institution": "Universitas Putra Indonesia Yptk Padang",
+                "end_year": 2006
+            },
+            {
+                "degree": "S2",
+                "major": "Teknik Informatika",
+                "institution": "Institut Teknologi Bandung",
+                "end_year": 2013
+            }
+        ]
+    },
+    {
+        "type": "lecturer",
+        "emp_number": "198410302008122002",
+        "id_card_number": "1371047010840007",
+        "name": "Ratna Aisuwarya, S.Kom., M.Eng",
+        "birth_date": "1984-10-30",
+        "join_date": "2008-12-01",
+        "gender": "female",
+        "birth_place": "Padang",
+        "religion": "Islam",
+        "phone": "08112014117",
+        "email": "aisuwarya@it.unand.ac.id",
+        "contract": "PNS",
+        "organization": "FTI-TK",
+        "rank": {
+            "code": "III/d",
+            "start_date": "2018-04-01"
+        },
+        "functional": {
+            "code": "L",
+            "start_date": "2018-02-01"
+        },
+        "educations": [
+            {
+                "degree": "S1",
+                "major": "Teknik Komputer",
+                "institution": "Universitas Putra Indonesia Yptk Padang",
+                "end_year": 2006
+            },
+            {
+                "degree": "S2",
+                "major": "Teknik Komputer",
+                "institution": "Nara Institute Of Science And Technology",
+                "end_year": 2012
+            }
+        ]
+    },
+    {
+        "type": "lecturer",
+        "emp_number": "198511022008121003",
+        "id_card_number": "1371070211850002",
+        "name": "Mohammad Hafiz Hersyah, S.Kom., MT",
+        "birth_date": "1985-11-02",
+        "join_date": "2008-12-01",
+        "gender": "male",
+        "birth_place": "Padang",
+        "religion": "Islam",
+        "phone": "089694918585",
+        "email": "mohammadhafizhersyah02@it.unand.ac.id",
+        "contract": "PNS",
+        "organization": "FTI-TK",
+        "rank": {
+            "code": "III/d",
+            "start_date": "2024-10-01"
+        },
+        "functional": {
+            "code": "L",
+            "start_date": "2018-12-01"
+        },
+        "educations": [
+            {
+                "degree": "S1",
+                "major": "Sistem Informasi",
+                "institution": "Universitas Putra Indonesia Yptk Padang",
+                "end_year": 2008
+            },
+            {
+                "degree": "S2",
+                "major": "Sistem Informasi",
+                "institution": "Institut Teknologi Bandung",
+                "end_year": 2013
+            }
+        ]
+    },
+    {
+        "type": "lecturer",
+        "emp_number": "198204192010122001",
+        "id_card_number": "1371075904820003",
+        "name": "Derisma, ST., MT.",
+        "birth_date": "1982-04-19",
+        "join_date": "2010-12-01",
+        "gender": "female",
+        "birth_place": "Sitapung",
+        "religion": "Islam",
+        "phone": "085274323236",
+        "email": "derisma@fti.unand.ac.id",
+        "contract": "PNS",
+        "organization": "FTI-IF",
+        "rank": {
+            "code": "III/d",
+            "start_date": "2019-04-01"
+        },
+        "functional": {
+            "code": "L",
+            "start_date": "2017-04-01"
+        },
+        "educations": [
+            {
+                "degree": "S1",
+                "major": "Teknik Industri",
+                "institution": "Universitas Andalas",
+                "end_year": 2005
+            },
+            {
+                "degree": "S2",
+                "major": "Teknik Elektro",
+                "institution": "Institut Teknologi Bandung",
+                "end_year": 2010
+            }
+        ]
+    },
+    {
+        "type": "lecturer",
+        "emp_number": "198410062012121001",
+        "id_card_number": "1371060610840007",
+        "name": "Ricky Akbar, S.Kom., M.Kom",
+        "birth_date": "1984-10-06",
+        "join_date": "2012-12-01",
+        "gender": "male",
+        "birth_place": "Padang",
+        "religion": "Islam",
+        "phone": "085263098489",
+        "email": "rickyakbar@it.unand.ac.id",
+        "contract": "PNS",
+        "organization": "FTI-SI",
+        "rank": {
+            "code": "III/d",
+            "start_date": "2021-04-01"
+        },
+        "functional": {
+            "code": "L",
+            "start_date": "2018-04-01"
+        },
+        "educations": [
+            {
+                "degree": "S1",
+                "major": "Sistem Informasi",
+                "institution": "Universitas Putra Indonesia Yptk Padang",
+                "end_year": 2007
+            },
+            {
+                "degree": "S2",
+                "major": "Teknologi Informasi",
+                "institution": "Universitas Putra Indonesia \"YPTK\" Padang",
+                "end_year": 2010
+            }
+        ]
+    },
+    {
+        "type": "lecturer",
+        "emp_number": "198105052014041001",
+        "id_card_number": "1401010505810008",
+        "name": "Dr. Wahyudi, ST., MT",
+        "birth_date": "1981-05-05",
+        "join_date": "2014-04-01",
+        "gender": "male",
+        "birth_place": "Pekanbaru",
+        "religion": "Islam",
+        "phone": "085271869761",
+        "email": "wahyudi@it.unand.ac.id",
+        "contract": "PNS",
+        "organization": "FTI-IF",
+        "rank": {
+            "code": "III/c",
+            "start_date": "2021-04-01"
+        },
+        "functional": {
+            "code": "L",
+            "start_date": "2020-11-01"
+        },
+        "educations": [
+            {
+                "degree": "S1",
+                "major": "Teknik Informatika",
+                "institution": "Universitas Islam Indonesia",
+                "end_year": 2006
+            },
+            {
+                "degree": "S2",
+                "major": "Teknik Informatika",
+                "institution": "Institut Teknologi Bandung",
+                "end_year": 2011
+            },
+            {
+                "degree": "S3",
+                "major": "TEKNIK ELEKTRO DAN INFORMATIKA",
+                "institution": "Institut Teknologi Bandung",
+                "end_year": 2020
+            }
+        ]
+    },
+    {
+        "type": "lecturer",
+        "emp_number": "198609162014041001",
+        "id_card_number": "1371011609860003",
+        "name": "Dr.Eng. Rian Ferdian, ST., MT",
+        "birth_date": "1986-09-16",
+        "join_date": "2014-04-01",
+        "gender": "male",
+        "birth_place": "Padang",
+        "religion": "Islam",
+        "phone": "087801033219",
+        "email": "rian.ferdian@fti.unand.ac.id",
+        "contract": "PNS",
+        "organization": "FTI-TK",
+        "rank": {
+            "code": "III/d",
+            "start_date": "2024-06-01"
+        },
+        "functional": {
+            "code": "L",
+            "start_date": "2018-02-01"
+        },
+        "educations": [
+            {
+                "degree": "S1",
+                "major": "Teknik Elektro",
+                "institution": "Institut Teknologi Bandung",
+                "end_year": 2008
+            },
+            {
+                "degree": "S2",
+                "major": "Teknik Elektro",
+                "institution": "Institut Teknologi Bandung",
+                "end_year": 2012
+            },
+            {
+                "degree": "S3",
+                "major": "Teknik Komputer",
+                "institution": "Nara Institute Of Science And Technology",
+                "end_year": 2017
+            }
+        ]
+    },
+    {
+        "type": "lecturer",
+        "emp_number": "198904212019032024",
+        "id_card_number": "1308056104890001",
+        "name": "Afriyanti Dwi Kartika, S.Pd., M.T",
+        "birth_date": "1989-04-21",
+        "join_date": "2019-03-01",
+        "gender": "female",
+        "birth_place": "Pasaman",
+        "religion": "Islam",
+        "phone": "081363592144",
+        "email": "afriyantidwikartika@it.unand.ac.id",
+        "contract": "PNS",
+        "organization": "FTI-SI",
+        "rank": {
+            "code": "III/b",
+            "start_date": "2019-04-18"
+        },
+        "functional": {
+            "code": "AA",
+            "start_date": "2022-10-01"
+        },
+        "educations": [
+            {
+                "degree": "S1",
+                "major": "ILMU PENDIDIKAN",
+                "institution": "Universitas Pendidikan Indonesia",
+                "end_year": 2011
+            },
+            {
+                "degree": "S2",
+                "major": "TEKNIK ELEKTRO DAN INFORMATIKA",
+                "institution": "Institut Teknologi Bandung",
+                "end_year": 2016
+            }
+        ]
+    },
+    {
+        "type": "lecturer",
+        "emp_number": "199208202019031005",
+        "id_card_number": "1471092008920001",
+        "name": "Adi Arga Arifnur, S.Kom., M.Kom",
+        "birth_date": "1992-08-20",
+        "join_date": "2019-03-01",
+        "gender": "male",
+        "birth_place": "Pekanbaru",
+        "religion": "Islam",
+        "phone": "083181528126",
+        "email": "adiargaarifnur@it.unand.ac.id",
+        "contract": "PNS",
+        "organization": "FTI-SI",
+        "rank": {
+            "code": "III/b",
+            "start_date": "2019-04-16"
+        },
+        "functional": {
+            "code": "AA",
+            "start_date": "2024-03-01"
+        },
+        "educations": [
+            {
+                "degree": "S1",
+                "major": "Teknologi Informasi",
+                "institution": "Universitas Andalas",
+                "end_year": 2015
+            },
+            {
+                "degree": "S2",
+                "major": "Sistem Informasi",
+                "institution": "STMIK Likmi",
+                "end_year": 2017
+            }
+        ]
+    },
+    {
+        "type": "lecturer",
+        "emp_number": "199112152024062001",
+        "id_card_number": "1506065512910001",
+        "name": "Desta Yolanda, S.Kom., M.T.",
+        "birth_date": "1991-12-15",
+        "join_date": "2024-06-01",
+        "gender": "female",
+        "birth_place": "Bengkalis",
+        "religion": "Islam",
+        "phone": "085271764891",
+        "email": "destayola@it.unand.ac.id",
+        "contract": "CPNS",
+        "organization": "FTI-TK",
+        "rank": {
+            "code": "III/b",
+            "start_date": "2024-06-01"
+        },
+        "functional": {
+            "code": "AA",
+            "start_date": "2024-03-01"
+        },
+        "educations": [
+            {
+                "degree": "S1",
+                "major": "Teknik Komputer",
+                "institution": "Universitas Andalas",
+                "end_year": 2014
+            },
+            {
+                "degree": "S2",
+                "major": "Teknik Elektro",
+                "institution": "Institut Teknologi Bandung",
+                "end_year": 2016
+            }
+        ]
+    },
+    {
+        "type": "lecturer",
+        "emp_number": "199309242024061003",
+        "id_card_number": "1301082409930003",
+        "name": "Anggi Hadi Wijaya, S.Pd, M.Kom",
+        "birth_date": "1993-09-24",
+        "join_date": "2024-06-01",
+        "gender": "male",
+        "birth_place": "Lubuk Batu",
+        "religion": "Islam",
+        "phone": "082389500050",
+        "email": "anggihadi@it.unand.ac.id",
+        "contract": "CPNS",
+        "organization": "FTI-IF",
+        "rank": {
+            "code": "III/b",
+            "start_date": "2024-06-01"
+        },
+        "functional": {
+            "code": "AA",
+            "start_date": "2024-03-01"
+        },
+        "educations": [
+            {
+                "degree": "S1",
+                "major": "Pendidikan Teknik Informatika dan Komputer",
+                "institution": "Universitas Negeri Padang",
+                "end_year": 2014
+            },
+            {
+                "degree": "S2",
+                "major": "Teknologi Informasi",
+                "institution": "Universitas Putra Indonesia \"YPTK\" Padang",
+                "end_year": 2017
+            }
+        ]
+    },
+    {
+        "type": "lecturer",
+        "emp_number": "199206042024062001",
+        "id_card_number": "1371064406920008",
+        "name": "Nisa Dwi Angresti, M.Kom",
+        "birth_date": "1992-06-04",
+        "join_date": "2024-06-01",
+        "gender": "female",
+        "birth_place": "Padang",
+        "religion": "Islam",
+        "phone": "085274283844",
+        "email": "nisadwi@it.unand.ac.id",
+        "contract": "CPNS",
+        "organization": "FTI-SI",
+        "rank": {
+            "code": "III/b",
+            "start_date": "2024-06-01"
+        },
+        "functional": {
+            "code": "AA",
+            "start_date": "2024-03-01"
+        },
+        "educations": [
+            {
+                "degree": "S1",
+                "major": "Sistem Informasi",
+                "institution": "Universitas Andalas",
+                "end_year": 2016
+            },
+            {
+                "degree": "S2",
+                "major": "Sistem Informasi",
+                "institution": "Institut Teknologi Sepuluh Nopember",
+                "end_year": 2019
+            }
+        ]
+    },
+    {
+        "type": "lecturer",
+        "emp_number": "199601222024062002",
+        "id_card_number": "1771046201960001",
+        "name": "Hafzatin Nurlatifa, S.Kom, M.Eng",
+        "birth_date": "1996-01-22",
+        "join_date": "2024-06-01",
+        "gender": "female",
+        "birth_place": "Bengkulu",
+        "religion": "Islam",
+        "phone": "087885293733",
+        "email": "hafzatinnurlatifa@it.unand.ac.id",
+        "contract": "CPNS",
+        "organization": "FTI-SI",
+        "rank": {
+            "code": "III/b",
+            "start_date": "2024-06-01"
+        },
+        "functional": {
+            "code": "AA",
+            "start_date": "2024-03-01"
+        },
+        "educations": [
+            {
+                "degree": "S1",
+                "major": "Informatika",
+                "institution": "Universitas bengkulu",
+                "end_year": 2018
+            },
+            {
+                "degree": "S2",
+                "major": "Teknologi Informasi",
+                "institution": "UNIVERSITAS GADJAH MADA",
+                "end_year": 2021
+            }
+        ]
+    },
+    {
+        "type": "lecturer",
+        "emp_number": "199303272024061002",
+        "id_card_number": "1403012703930026",
+        "name": "Yoan Purbolingga, S.Tr.T, M.T",
+        "birth_date": "1993-03-27",
+        "join_date": "2024-06-01",
+        "gender": "male",
+        "birth_place": "Bengkalis",
+        "religion": "Islam",
+        "phone": "082388669073",
+        "email": "yoanpurbolingga@it.unand.ac.id",
+        "contract": "CPNS",
+        "organization": "FTI-TK",
+        "rank": {
+            "code": "III/b",
+            "start_date": "2024-06-01"
+        },
+        "functional": {
+            "code": "AA",
+            "start_date": "2024-03-01"
+        },
+        "educations": [
+            {
+                "degree": "S1",
+                "major": "Teknik Elektronika",
+                "institution": "Politeknik Elektronika Negeri Surabaya",
+                "end_year": 2015
+            },
+            {
+                "degree": "S2",
+                "major": "Teknik Elektro-Teknik Sistem Pengatuiran",
+                "institution": "Institut Teknologi Sepuluh Nopember",
+                "end_year": 2019
+            }
+        ]
+    },
+    {
+        "type": "lecturer",
+        "emp_number": "199506032024062001",
+        "id_card_number": "1371014306950004",
+        "name": "Ajeng Dwi Asti, S.Kom, M.Kom",
+        "birth_date": "1995-06-03",
+        "join_date": "2024-06-01",
+        "gender": "female",
+        "birth_place": "Padang",
+        "religion": "Islam",
+        "phone": "082111978684",
+        "email": "ajengdwi@it.unand.ac.id",
+        "contract": "CPNS",
+        "organization": "FTI-IF",
+        "rank": {
+            "code": "III/b",
+            "start_date": "2024-06-01"
+        },
+        "functional": {
+            "code": "AA",
+            "start_date": "2024-03-01"
+        },
+        "educations": [
+            {
+                "degree": "S1",
+                "major": "Statistika Terapan-Ilmu Komputer",
+                "institution": "Institut Pertanian Bogor",
+                "end_year": 2017
+            },
+            {
+                "degree": "S2",
+                "major": "Ilmu Komputer",
+                "institution": "Universitas Indonesia",
+                "end_year": 2022
+            }
+        ]
+    },
+    {
+        "type": "lecturer",
+        "emp_number": "199006232024061001",
+        "id_card_number": "1304092306900002",
+        "name": "Afdhal Dinilhak, M.Kom",
+        "birth_date": "1990-06-23",
+        "join_date": "2024-06-01",
+        "gender": "male",
+        "birth_place": "Padang Panjang",
+        "religion": "Islam",
+        "phone": "085717233319",
+        "email": "afdhal.dinilhak@it.unand.ac.id",
+        "contract": "CPNS",
+        "organization": "FTI-IF",
+        "rank": {
+            "code": "III/b",
+            "start_date": "2024-06-01"
+        },
+        "functional": {
+            "code": "AA",
+            "start_date": "2024-03-01"
+        },
+        "educations": [
+            {
+                "degree": "S1",
+                "major": "Ilmu Komputer",
+                "institution": "Institut Pertanian Bogor",
+                "end_year": 2015
+            },
+            {
+                "degree": "S2",
+                "major": "Ilmu Komputer",
+                "institution": "Institut Pertanian Bogor",
+                "end_year": 2020
+            }
+        ]
+    },
+    {
+        "type": "lecturer",
+        "emp_number": "199408282024061001",
+        "id_card_number": "1374012808940041",
+        "name": "Arifan Rahman, S.Kom, M.Kom",
+        "birth_date": "1994-08-28",
+        "join_date": "2024-06-01",
+        "gender": "male",
+        "birth_place": "Padang Panjang",
+        "religion": "Islam",
+        "phone": "085216146296",
+        "email": "arifanrahman@it.unand.ac.id",
+        "contract": "CPNS",
+        "organization": "FTI-IF",
+        "rank": {
+            "code": "III/b",
+            "start_date": "2024-06-01"
+        },
+        "functional": {
+            "code": "AA",
+            "start_date": "2024-03-01"
+        },
+        "educations": [
+            {
+                "degree": "S1",
+                "major": "Sistem Informasi",
+                "institution": "Universitas Indonesia",
+                "end_year": 2016
+            },
+            {
+                "degree": "S2",
+                "major": "Ilmu Komputer",
+                "institution": "Universitas Indonesia",
+                "end_year": 2021
+            }
+        ]
+    },
+    {
+        "type": "lecturer",
+        "emp_number": "110199204202405101",
+        "id_card_number": "1403092104920005",
+        "name": "Budy Satria, M.Kom",
+        "birth_date": "1992-04-21",
+        "join_date": "2024-05-01",
+        "gender": "male",
+        "birth_place": "Duri",
+        "religion": "Islam",
+        "phone": "085201951692",
+        "email": "budy.satria@it.unand.ac.id",
+        "contract": "PT",
+        "organization": "FTI-IF",
+        "rank": {
+            "code": "III/b",
+            "start_date": "2024-05-01"
+        },
+        "functional": null,
+        "educations": [
+            {
+                "degree": "S1",
+                "major": "Sistem Informasi",
+                "institution": "AMIKOM Yogyakarta",
+                "end_year": 2014
+            },
+            {
+                "degree": "S2",
+                "major": "Teknik Informatika",
+                "institution": "Universitas Putra Indonesia \"YPTK\" Padang",
+                "end_year": 2018
+            }
+        ]
+    },
+    {
+        "type": "lecturer",
+        "emp_number": "110199406202405102",
+        "id_card_number": "1371091506940007",
+        "name": "Luthfil Khairi, S.Kom, M.Cs",
+        "birth_date": "1994-06-15",
+        "join_date": "2024-05-01",
+        "gender": "male",
+        "birth_place": "Padang",
+        "religion": "Islam",
+        "phone": "081275589810",
+        "email": "luthfil.khairi@it.unand.ac.id",
+        "contract": "PT",
+        "organization": "FTI-IF",
+        "rank": {
+            "code": "III/b",
+            "start_date": "2024-05-01"
+        },
+        "functional": null,
+        "educations": [
+            {
+                "degree": "S2",
+                "major": "Ilmu Komputer",
+                "institution": "UNIVERSITAS GADJAH MADA",
+                "end_year": 2021
+            }
+        ]
+    },
+    {
+        "type": "lecturer",
+        "emp_number": "110199108202405101",
+        "id_card_number": "1301104508910001",
+        "name": "Nurfiah, S.ST, M.Kom",
+        "birth_date": "1991-08-05",
+        "join_date": "2024-05-01",
+        "gender": "male",
+        "birth_place": "Tj. Makmur",
+        "religion": "Islam",
+        "phone": "085356971937",
+        "email": "nurfiah@it.unand.ac.id",
+        "contract": "PT",
+        "organization": "FTI-IF",
+        "rank": {
+            "code": "III/b",
+            "start_date": "2024-05-01"
+        },
+        "functional": null,
+        "educations": [
+            {
+                "degree": "S1",
+                "major": "Teknik Elektro-Bidang Teknik Komputer Jaringan dan Media Digital",
+                "institution": "Institut Teknologi Bandung",
+                "end_year": 2015
+            },
+            {
+                "degree": "S2",
+                "major": "Teknik Informatika",
+                "institution": "Universitas Putra Indonesia \"YPTK\" Padang",
+                "end_year": 2022
+            }
+        ]
+    },
+    {
+        "type": "staff",
+        "emp_number": "197202142000121001",
+        "id_card_number": "1371111402720005",
+        "name": "Khairisman Fedra, S.Pt",
+        "birth_date": "1972-02-14",
+        "join_date": "2000-12-01",
+        "gender": "male",
+        "birth_place": "Payakumbuh",
+        "religion": "Islam",
+        "phone": "08116617759",
+        "email": "khairismanfedra@adm.unand.ac.id",
+        "contract": "PNS",
+        "organization": "FTI",
+        "rank": {
+            "code": "IV/a",
+            "start_date": "2022-04-01"
+        },
+        "functional": null,
+        "educations": [
+            {
+                "degree": "S1",
+                "major": "Ilmu Peternakan",
+                "institution": "Universitas Padjadjaran",
+                "end_year": 1999
+            }
+        ]
+    },
+    {
+        "type": "staff",
+        "emp_number": "197606222007011001",
+        "id_card_number": "1371092206760005",
+        "name": "Yuhendra, SE, MM",
+        "birth_date": "1976-06-22",
+        "join_date": "2007-01-01",
+        "gender": "male",
+        "birth_place": "Padang",
+        "religion": "Islam",
+        "phone": "081363084245",
+        "email": "yuhendra@adm.unand.ac.id",
+        "contract": "PNS",
+        "organization": "FTI",
+        "rank": {
+            "code": "III/c",
+            "start_date": "2007-01-01"
+        },
+        "functional": null,
+        "educations": [
+            {
+                "degree": "S2",
+                "major": "Managemen",
+                "institution": "Universitas Negeri Padang",
+                "end_year": 2000
+            }
+        ]
+    },
+    {
+        "type": "staff",
+        "emp_number": "197605142001121003",
+        "id_card_number": "1371021405760006",
+        "name": "Riki Basra, A.Md",
+        "birth_date": "1976-05-14",
+        "join_date": "2001-12-01",
+        "gender": "male",
+        "birth_place": "Padang",
+        "religion": "Islam",
+        "phone": "082170411638",
+        "email": "rikibasra@adm.unand.ac.id",
+        "contract": "PNS",
+        "organization": "FTI",
+        "rank": {
+            "code": "III/c",
+            "start_date": "2001-12-01"
+        },
+        "functional": null,
+        "educations": [
+            {
+                "degree": "D3",
+                "major": "Manajemen Informatika",
+                "institution": "Akademi Informatika dan Komputer Indonesia",
+                "end_year": 2016
+            }
+        ]
+    },
+    {
+        "type": "staff",
+        "emp_number": "197803222001122002",
+        "id_card_number": "1371026203780001",
+        "name": "Dewi Herlina, A.Md",
+        "birth_date": "1978-03-22",
+        "join_date": "2001-12-01",
+        "gender": "female",
+        "birth_place": "Jakarta",
+        "religion": "Islam",
+        "phone": "085375377776",
+        "email": "dewiherlina@adm.unand.ac.id",
+        "contract": "PNS",
+        "organization": "FTI",
+        "rank": {
+            "code": "III/c",
+            "start_date": "2001-12-01"
+        },
+        "functional": null,
+        "educations": [
+            {
+                "degree": "D3",
+                "major": "Manajemen Informatika",
+                "institution": "Akademi Informatika dan Komputer Indonesia",
+                "end_year": 1999
+            }
+        ]
+    },
+    {
+        "type": "staff",
+        "emp_number": "196810142007011002",
+        "id_card_number": "1371081410680001",
+        "name": "Zaharman",
+        "birth_date": "1968-10-14",
+        "join_date": "2007-01-01",
+        "gender": "male",
+        "birth_place": "Padang",
+        "religion": "Islam",
+        "phone": "085274448570",
+        "email": "zaharman@adm.unand.ac.id",
+        "contract": "PNS",
+        "organization": "FTI",
+        "rank": {
+            "code": "II/d",
+            "start_date": "2020-10-01"
+        },
+        "functional": null,
+        "educations": [
+            {
+                "degree": "SLTA",
+                "major": "IPA",
+                "institution": "SMA N 5 Padang",
+                "end_year": 1988
+            }
+        ]
+    },
+    {
+        "type": "staff",
+        "emp_number": "196811012014091002",
+        "id_card_number": "1371080111680001",
+        "name": "Erizal",
+        "birth_date": "1968-11-01",
+        "join_date": "2014-09-01",
+        "gender": "male",
+        "birth_place": "Padang",
+        "religion": "Islam",
+        "phone": "085263051567",
+        "email": "erizal@adm.unand.ac.id",
+        "contract": "PNS",
+        "organization": "FTI",
+        "rank": {
+            "code": "II/c",
+            "start_date": "2022-10-01"
+        },
+        "functional": null,
+        "educations": [
+            {
+                "degree": "SLTA",
+                "major": "IPS",
+                "institution": "SMA N 5 Padang",
+                "end_year": 1988
+            }
+        ]
+    },
+    {
+        "type": "staff",
+        "emp_number": "196901072014091001",
+        "id_card_number": "1371070101690014",
+        "name": "Afdal",
+        "birth_date": "1969-01-07",
+        "join_date": "2014-09-01",
+        "gender": "male",
+        "birth_place": "Padang",
+        "religion": "Islam",
+        "phone": "082392192989",
+        "email": "afdal@adm.unand.ac.id",
+        "contract": "PNS",
+        "organization": "FTI",
+        "rank": {
+            "code": "II/a",
+            "start_date": "2021-10-01"
+        },
+        "functional": null,
+        "educations": [
+            {
+                "degree": "SLTA",
+                "major": "IPS",
+                "institution": "Paket C",
+                "end_year": 2007
+            }
+        ]
+    },
+    {
+        "type": "staff",
+        "emp_number": "210199212202405101",
+        "id_card_number": "1371080812920005",
+        "name": "Khalifatul Amin, A.Md",
+        "birth_date": "1992-12-08",
+        "join_date": "2024-05-01",
+        "gender": "male",
+        "birth_place": "Dumai",
+        "religion": "Islam",
+        "phone": "082285148290",
+        "email": "khalifatul@adm.unand.ac.id",
+        "contract": "PT",
+        "organization": "FTI",
+        "rank": {
+            "code": "II/c",
+            "start_date": "2024-05-01"
+        },
+        "functional": null,
+        "educations": [
+            {
+                "degree": "D3",
+                "major": "Teknik Komputer",
+                "institution": "Politeknik Negeri Padang",
+                "end_year": 2014
+            }
+        ]
+    },
+    {
+        "type": "staff",
+        "emp_number": "210200108202405201",
+        "id_card_number": "1371085608010003",
+        "name": "Diva Jannatul Makwa, A.Md,T",
+        "birth_date": "2001-08-16",
+        "join_date": "2024-05-01",
+        "gender": "female",
+        "birth_place": "Padang",
+        "religion": "Islam",
+        "phone": "081364572213",
+        "email": "divajannatulmakwa@adm.unand.ac.id",
+        "contract": "PT",
+        "organization": "FTI-IF",
+        "rank": {
+            "code": "II/c",
+            "start_date": "2024-05-01"
+        },
+        "functional": null,
+        "educations": [
+            {
+                "degree": "D3",
+                "major": "Teknik Elektro",
+                "institution": "Politeknik Negeri Padang",
+                "end_year": 2022
+            }
+        ]
+    },
+    {
+        "type": "staff",
+        "emp_number": "220198507201006201",
+        "id_card_number": "1371015007850006",
+        "name": "Sri Madona, S.Kom",
+        "birth_date": "1985-07-10",
+        "join_date": "2010-06-01",
+        "gender": "female",
+        "birth_place": "Sumanik",
+        "religion": "Islam",
+        "phone": "085263301140",
+        "email": "srimadona@adm.unand.ac.id",
+        "contract": "PTT",
+        "organization": "FTI",
+        "rank": null,
+        "functional": null,
+        "educations": [
+            {
+                "degree": "S1",
+                "major": "Sistem Informasi",
+                "institution": "Iniversitas Putra Indonesia YPTK Padang",
+                "end_year": 2010
+            }
+        ]
+    },
+    {
+        "type": "staff",
+        "emp_number": "220199101201302201",
+        "id_card_number": "1371085901910002",
+        "name": "Sri Wahyu Hasni, A.Md",
+        "birth_date": "1991-01-19",
+        "join_date": "2013-02-01",
+        "gender": "female",
+        "birth_place": "Padang",
+        "religion": "Islam",
+        "phone": "085356105388",
+        "email": "sriwahyuhasni@adm.unand.ac.id",
+        "contract": "PTT",
+        "organization": "FTI",
+        "rank": null,
+        "functional": null,
+        "educations": [
+            {
+                "degree": "D3",
+                "major": "Bahasa Inggris",
+                "institution": "Politeknik Negeri Padang",
+                "end_year": 2012
+            }
+        ]
+    },
+    {
+        "type": "staff",
+        "emp_number": "220199201201801201",
+        "id_card_number": "1371087101920005",
+        "name": "Miranda Syafitri, S.E",
+        "birth_date": "1992-01-31",
+        "join_date": "2015-01-02",
+        "gender": "female",
+        "birth_place": "Padang",
+        "religion": "Islam",
+        "phone": "081273464593",
+        "email": "mirandasyafitri@adm.unand.ac.id",
+        "contract": "PTT",
+        "organization": "FTI",
+        "rank": null,
+        "functional": null,
+        "educations": [
+            {
+                "degree": "S1",
+                "major": "Ekonomi",
+                "institution": "Universitas Andalas",
+                "end_year": 2017
+            }
+        ]
+    },
+    {
+        "type": "staff",
+        "emp_number": "220199206201501201",
+        "id_card_number": "1371026006920005",
+        "name": "Nindy Malisha, SE",
+        "birth_date": "1992-06-20",
+        "join_date": "2015-01-02",
+        "gender": "female",
+        "birth_place": "Padang",
+        "religion": "Islam",
+        "phone": "082388211115",
+        "email": "nindymalisha@adm.unand.ac.id",
+        "contract": "PTT",
+        "organization": "FTI-SI",
+        "rank": null,
+        "functional": null,
+        "educations": [
+            {
+                "degree": "S1",
+                "major": "Ekonomi",
+                "institution": "Iniversitas Putra Indonesia YPTK Padang",
+                "end_year": 2014
+            }
+        ]
+    },
+    {
+        "type": "staff",
+        "emp_number": "220198907201601201",
+        "id_card_number": "1371015607890005",
+        "name": "Nur Kumala Sari, S.Kom",
+        "birth_date": "1989-06-16",
+        "join_date": "2016-01-02",
+        "gender": "female",
+        "birth_place": "Tembilahan",
+        "religion": "Islam",
+        "phone": "081267605224",
+        "email": "nurmalasari@adm.unand.ac.id",
+        "contract": "PTT",
+        "organization": "FTI-TK",
+        "rank": null,
+        "functional": null,
+        "educations": [
+            {
+                "degree": "S1",
+                "major": "Sistem Informasi",
+                "institution": "STMIK Indonesia",
+                "end_year": 2013
+            }
+        ]
+    },
+    {
+        "type": "staff",
+        "emp_number": "220198805201601201",
+        "id_card_number": "1371035105880006",
+        "name": "Qadriasih Wina Putri, SE",
+        "birth_date": "1988-05-11",
+        "join_date": "2016-02-01",
+        "gender": "female",
+        "birth_place": "Padang",
+        "religion": "Islam",
+        "phone": "081934241606",
+        "email": "qadriasihwinaputri@adm.unand.ac.id",
+        "contract": "PTT",
+        "organization": "FTI",
+        "rank": null,
+        "functional": null,
+        "educations": [
+            {
+                "degree": "S2",
+                "major": "Ekonomi",
+                "institution": "Universitas Andalas",
+                "end_year": 2014
+            }
+        ]
+    },
+    {
+        "type": "staff",
+        "emp_number": "220199307201601201",
+        "id_card_number": "1371024907930006",
+        "name": "Resnia Vilda, A.Md",
+        "birth_date": "1993-07-09",
+        "join_date": "2016-01-02",
+        "gender": "female",
+        "birth_place": "Padang",
+        "religion": "Islam",
+        "phone": "082287854342",
+        "email": "resniavilda@adm.unand.ac.id",
+        "contract": "PTT",
+        "organization": "FTI",
+        "rank": null,
+        "functional": null,
+        "educations": [
+            {
+                "degree": "D3",
+                "major": "perpustakaan",
+                "institution": "UIN Imam Bonjol",
+                "end_year": 2014
+            }
+        ]
+    },
+    {
+        "type": "staff",
+        "emp_number": "220199408201602101",
+        "id_card_number": "1371022408940005",
+        "name": "Khalid Abdul Rauf, A.Md",
+        "birth_date": "1994-08-24",
+        "join_date": "2016-02-01",
+        "gender": "male",
+        "birth_place": "Padang",
+        "religion": "Islam",
+        "phone": "081267906987",
+        "email": "khalidabdulrauf@adm.unand.ac.id",
+        "contract": "PTT",
+        "organization": "FTI",
+        "rank": null,
+        "functional": null,
+        "educations": [
+            {
+                "degree": "D3",
+                "major": "Teknologi Informasi",
+                "institution": "Politeknik Negeri Padang",
+                "end_year": 2015
+            }
+        ]
+    },
+    {
+        "type": "staff",
+        "emp_number": "220198508201501101",
+        "id_card_number": "137108080850001",
+        "name": "Derison",
+        "birth_date": "1985-08-08",
+        "join_date": "2015-01-02",
+        "gender": "male",
+        "birth_place": "Padang",
+        "religion": "Islam",
+        "phone": "085363352085",
+        "email": "derison0835@gmail.com",
+        "contract": "PTT",
+        "organization": "FTI",
+        "rank": null,
+        "functional": null,
+        "educations": [
+            {
+                "degree": "SLTA",
+                "major": "IPS",
+                "institution": "Paket C",
+                "end_year": 2010
+            }
+        ]
+    },
+    {
+        "type": "staff",
+        "emp_number": "220198211201302101",
+        "id_card_number": "1371082511820005",
+        "name": "Zufrial",
+        "birth_date": "1982-11-25",
+        "join_date": "2013-02-04",
+        "gender": "male",
+        "birth_place": "Padang",
+        "religion": "Islam",
+        "phone": "081266581919",
+        "email": null,
+        "contract": "PTT",
+        "organization": "FTI",
+        "rank": null,
+        "functional": null,
+        "educations": [
+            {
+                "degree": "SLTA",
+                "major": "IPS",
+                "institution": "SMK M 3 padang",
+                "end_year": 2002
+            }
+        ]
+    },
+    {
+        "type": "staff",
+        "emp_number": "220199804201912101",
+        "id_card_number": "1371083004980003",
+        "name": "Yogi Pratama Fikri",
+        "birth_date": "1998-04-30",
+        "join_date": "2019-09-02",
+        "gender": "male",
+        "birth_place": "Padang",
+        "religion": "Islam",
+        "phone": "081372431132",
+        "email": "yogipratama@adm.unand.ac.id",
+        "contract": "PTT",
+        "organization": "FTI",
+        "rank": null,
+        "functional": null,
+        "educations": [
+            {
+                "degree": "SLTA",
+                "major": "IPS",
+                "institution": "SMA N 9 Padang",
+                "end_year": 2016
+            }
+        ]
+    },
+    {
+        "type": "staff",
+        "emp_number": null,
+        "id_card_number": "1371080510860004",
+        "name": "Dedi Oktavianus",
+        "birth_date": "1986-10-05",
+        "join_date": "2024-03-05",
+        "gender": "male",
+        "birth_place": "Padang",
+        "religion": "Islam",
+        "phone": "081374471148",
+        "email": "deddedi145@gmail.com",
+        "contract": "PHL",
+        "organization": "FTI",
+        "rank": null,
+        "functional": null,
+        "educations": [
+            {
+                "degree": "SLTA",
+                "major": "IPS",
+                "institution": "SMA N 9 Padang",
+                "end_year": 2004
+            }
+        ]
+    }
+]

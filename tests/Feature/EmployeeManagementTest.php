@@ -1,6 +1,8 @@
 <?php
 
+use App\Exports\EmployeeExport;
 use App\Models\Employee;
+use App\Models\EmployeePositionHistory;
 use App\Models\EmployeeType;
 use App\Models\EmploymentContract;
 use App\Models\EmploymentType;
@@ -13,6 +15,9 @@ use App\Models\Role;
 use App\Models\Staff;
 use App\Models\User;
 use Illuminate\Foundation\Http\Middleware\PreventRequestForgery;
+use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\Storage;
+use Maatwebsite\Excel\Facades\Excel;
 use Spatie\Permission\PermissionRegistrar;
 
 use function Pest\Laravel\actingAs;
@@ -361,15 +366,15 @@ test('authorized user can manage functional position history', function () {
         'employment_type_id' => $this->empType->id,
     ]);
 
-    $lecturer = Lecturer::create([
+    Lecturer::create([
         'id' => $emp->id,
         'academic_rank' => 'Asisten Ahli',
         'functional_position_id' => $this->funcPos->id,
     ]);
 
     actingAs($this->admin)
-        ->postJson(route('position-functional-histories.store'), [
-            'lecturer_id' => $lecturer->id,
+        ->postJson(route('employee-functional-histories.store'), [
+            'employee_id' => $emp->id,
             'functional_position_id' => $this->funcPos->id,
             'start_date' => '2021-01-01',
             'decree_number' => 'FUNC-01',
@@ -378,10 +383,37 @@ test('authorized user can manage functional position history', function () {
         ])
         ->assertRedirect();
 
-    $this->assertDatabaseHas('position_functional_histories', [
-        'lecturer_id' => $lecturer->id,
+    $this->assertDatabaseHas('employee_functional_histories', [
+        'employee_id' => $emp->id,
         'decree_number' => 'FUNC-01',
     ]);
+
+    actingAs($this->admin)
+        ->get(route('employees.show', $emp))
+        ->assertInertia(fn ($page) => $page
+            ->has('employee.functional_histories', 1)
+            ->where('employee.functional_histories.0.functional_position.name', 'Expert'));
+});
+
+test('employees can be downloaded as an Excel sheet filtered by the search', function () {
+    Excel::fake();
+    Employee::factory()->create(['name' => 'Ani Lestari']);
+    Employee::factory()->create(['name' => 'Budi Santoso']);
+
+    actingAs($this->admin)
+        ->get(route('employees.export', ['search' => 'Ani']))
+        ->assertOk();
+
+    Excel::assertDownloaded(
+        str('Employees '.now()->format('Y-m-d'))->slug()->append('.xlsx')->toString(),
+        fn (EmployeeExport $export) => $export->query()->pluck('name')->all() === ['Ani Lestari'],
+    );
+});
+
+test('users without hr.view cannot download the employees', function () {
+    actingAs(User::factory()->create())
+        ->get(route('employees.export'))
+        ->assertForbidden();
 });
 
 test('authorized user can manage nomenclature classification history', function () {
@@ -427,4 +459,52 @@ test('authorized user can manage nomenclature classification history', function 
         'staff_id' => $staff->id,
         'decree_number' => 'CLASS-01',
     ]);
+});
+
+test('authorized user can view employee profile', function () {
+    $employee = Employee::factory()->create(['employment_type_id' => $this->empType->id]);
+
+    actingAs($this->admin)
+        ->get(route('employees.show', $employee))
+        ->assertOk()
+        ->assertInertia(fn ($page) => $page
+            ->component('employees/show')
+            ->where('employee.id', $employee->id)
+            ->has('positions')
+            ->has('functionalPositions')
+            ->has('nomenclatureClassifications')
+            ->has('ranks')
+        );
+});
+
+test('position history can be updated with a new document via a spoofed multipart request', function () {
+    Storage::fake('public');
+
+    $employee = Employee::factory()->create(['employment_type_id' => $this->empType->id]);
+    $history = EmployeePositionHistory::create([
+        'employee_id' => $employee->id,
+        'position_id' => $this->pos->id,
+        'start_date' => '2021-01-01',
+        'decree_number' => 'DEC-01',
+        'decree_date' => '2021-01-01',
+    ]);
+
+    actingAs($this->admin)
+        ->post(route('employee-position-histories.update', $history), [
+            '_method' => 'patch',
+            'employee_id' => $employee->id,
+            'position_id' => $this->pos->id,
+            'start_date' => '2021-01-01',
+            'end_date' => '2022-12-31',
+            'decree_number' => 'DEC-02',
+            'decree_date' => '2021-01-01',
+            'document' => UploadedFile::fake()->create('decree.pdf', 100, 'application/pdf'),
+        ])
+        ->assertRedirect()
+        ->assertSessionHasNoErrors();
+
+    $history->refresh();
+
+    expect($history->decree_number)->toBe('DEC-02');
+    Storage::disk('public')->assertExists($history->document);
 });

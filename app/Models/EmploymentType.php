@@ -8,8 +8,9 @@ use Illuminate\Database\Eloquent\Concerns\HasUuids;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\HasMany;
 
-#[Fillable(['employee_type_id', 'employment_contract_id', 'remun_status'])]
+#[Fillable(['employee_type_id', 'employment_contract_id'])]
 class EmploymentType extends Model
 {
     /** @use HasFactory<EmploymentTypeFactory> */
@@ -23,5 +24,10 @@ class EmploymentType extends Model
     public function employmentContract(): BelongsTo
     {
         return $this->belongsTo(EmploymentContract::class);
+    }
+
+    public function employees(): HasMany
+    {
+        return $this->hasMany(Employee::class);
     }
 }

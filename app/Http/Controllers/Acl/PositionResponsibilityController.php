@@ -7,12 +7,13 @@ use App\Http\Requests\StorePositionResponsibilityRequest;
 use App\Http\Requests\UpdatePositionResponsibilityRequest;
 use App\Models\PositionResponsibility;
 use Illuminate\Http\RedirectResponse;
+use Inertia\Inertia;
 
 class PositionResponsibilityController extends Controller
 {
     public function __construct()
     {
-        $this->middleware('permission:organizations.manage')->only(['store', 'update', 'destroy']);
+        $this->middleware('permission:organization.manage')->only(['store', 'update', 'destroy']);
     }
 
     /**
@@ -22,7 +23,9 @@ class PositionResponsibilityController extends Controller
     {
         PositionResponsibility::create($request->validated());
 
-        return redirect()->back();
+        Inertia::flash('toast', ['type' => 'success', 'message' => __('Responsibility added.')]);
+
+        return back();
     }
 
     /**
@@ -32,7 +35,9 @@ class PositionResponsibilityController extends Controller
     {
         $responsibility->update($request->validated());
 
-        return redirect()->back();
+        Inertia::flash('toast', ['type' => 'success', 'message' => __('Responsibility updated.')]);
+
+        return back();
     }
 
     /**
@@ -42,6 +47,8 @@ class PositionResponsibilityController extends Controller
     {
         $responsibility->delete();
 
-        return redirect()->back();
+        Inertia::flash('toast', ['type' => 'success', 'message' => __('Responsibility deleted.')]);
+
+        return back();
     }
 }

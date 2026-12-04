@@ -82,3 +82,23 @@ test('authorized user can delete organization type', function () {
         'id' => $organizationType->id,
     ]);
 });
+
+test('organization types can be level 0 but not negative', function () {
+    actingAs($this->manager)
+        ->post(route('organization-types.store'), ['name' => 'Universitas', 'level' => 0])
+        ->assertSessionHasNoErrors();
+
+    $this->assertDatabaseHas('organization_types', ['name' => 'Universitas', 'level' => 0]);
+
+    $organizationType = OrganizationType::factory()->create(['level' => 2]);
+
+    actingAs($this->manager)
+        ->patch(route('organization-types.update', $organizationType), ['name' => $organizationType->name, 'level' => 0])
+        ->assertSessionHasNoErrors();
+
+    expect($organizationType->fresh()->level)->toBe(0);
+
+    actingAs($this->manager)
+        ->post(route('organization-types.store'), ['name' => 'Minus', 'level' => -1])
+        ->assertSessionHasErrors('level');
+});

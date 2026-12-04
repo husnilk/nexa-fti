@@ -8,6 +8,7 @@ use App\Http\Controllers\AssignmentController;
 use App\Http\Requests\AssignmentStoreRequest;
 use App\Http\Requests\AssignmentUpdateRequest;
 use App\Models\Assignment;
+use App\Models\AssignmentProgress;
 use App\Models\Employee;
 use App\Models\Permission;
 use App\Models\User;
@@ -45,16 +46,11 @@ final class AssignmentControllerTest extends TestCase
         $response = $this->actingAs($this->user)->get(route('assignments.index'));
 
         $response->assertOk();
-        $response->assertInertia(fn (Assert $page) => $page->component('assignments/index'));
-    }
-
-    #[Test]
-    public function create_displays_view(): void
-    {
-        $response = $this->actingAs($this->user)->get(route('assignments.create'));
-
-        $response->assertOk();
-        $response->assertInertia(fn (Assert $page) => $page->component('assignments/create'));
+        $response->assertInertia(fn (Assert $page) => $page
+            ->component('assignments/index')
+            ->has('employees')
+            ->has('parentAssignments')
+            ->has('summary'));
     }
 
     #[Test]
@@ -76,7 +72,7 @@ final class AssignmentControllerTest extends TestCase
         $status = fake()->randomElement(['assigned', 'in_progress', 'completed', 'delegated', 'cancelled']);
         $priority = fake()->randomElement(['low', 'medium', 'high']);
 
-        $response = $this->actingAs($this->user)->post(route('assignments.store'), [
+        $response = $this->actingAs($this->user)->from(route('assignments.index'))->post(route('assignments.store'), [
             'title' => $title,
             'assigned_by' => $assignedBy->id,
             'assigned_to' => $assignedTo->id,
@@ -107,17 +103,6 @@ final class AssignmentControllerTest extends TestCase
     }
 
     #[Test]
-    public function edit_displays_view(): void
-    {
-        $assignment = Assignment::factory()->create();
-
-        $response = $this->actingAs($this->user)->get(route('assignments.edit', $assignment));
-
-        $response->assertOk();
-        $response->assertInertia(fn (Assert $page) => $page->component('assignments/edit'));
-    }
-
-    #[Test]
     public function update_uses_form_request_validation(): void
     {
         $this->assertActionUsesFormRequest(
@@ -137,7 +122,7 @@ final class AssignmentControllerTest extends TestCase
         $status = fake()->randomElement(['assigned', 'in_progress', 'completed', 'delegated', 'cancelled']);
         $priority = fake()->randomElement(['low', 'medium', 'high']);
 
-        $response = $this->actingAs($this->user)->put(route('assignments.update', $assignment), [
+        $response = $this->actingAs($this->user)->from(route('assignments.show', $assignment))->put(route('assignments.update', $assignment), [
             'title' => $title,
             'assigned_by' => $assignedBy->id,
             'assigned_to' => $assignedTo->id,
@@ -147,7 +132,7 @@ final class AssignmentControllerTest extends TestCase
 
         $assignment->refresh();
 
-        $response->assertRedirect(route('assignments.index'));
+        $response->assertRedirect(route('assignments.show', $assignment));
 
         $this->assertEquals($title, $assignment->title);
         $this->assertEquals($assignedBy->id, $assignment->assigned_by);
@@ -166,5 +151,49 @@ final class AssignmentControllerTest extends TestCase
         $response->assertRedirect(route('assignments.index'));
 
         $this->assertModelMissing($assignment);
+    }
+
+    #[Test]
+    public function index_applies_the_status_filter_to_search_matches_in_the_description(): void
+    {
+        Assignment::factory()->create(['title' => 'Draft syllabus', 'status' => 'assigned']);
+        Assignment::factory()->create(['title' => 'Grade exams', 'description' => 'Includes the syllabus review', 'status' => 'completed']);
+
+        $this->actingAs($this->user)
+            ->get(route('assignments.index', ['search' => 'syllabus', 'status' => 'assigned']))
+            ->assertInertia(fn (Assert $page) => $page
+                ->has('assignments', 1)
+                ->where('assignments.0.title', 'Draft syllabus'));
+    }
+
+    #[Test]
+    public function show_provides_the_edit_form_options_without_the_assignment_itself(): void
+    {
+        $assignment = Assignment::factory()->create();
+        $other = Assignment::factory()->create();
+
+        $this->actingAs($this->user)
+            ->get(route('assignments.show', $assignment))
+            ->assertInertia(fn (Assert $page) => $page
+                ->has('employees')
+                ->has('parentAssignments', 1)
+                ->where('parentAssignments.0.id', $other->id));
+    }
+
+    #[Test]
+    public function destroy_removes_sub_assignments_and_all_their_progress(): void
+    {
+        $assignment = Assignment::factory()->create();
+        $child = Assignment::factory()->create(['parent_id' => $assignment->id]);
+        AssignmentProgress::factory()->create(['assignment_id' => $assignment->id]);
+        AssignmentProgress::factory()->create(['assignment_id' => $child->id]);
+
+        $this->actingAs($this->user)
+            ->delete(route('assignments.destroy', $assignment))
+            ->assertRedirect(route('assignments.index'));
+
+        $this->assertModelMissing($assignment);
+        $this->assertModelMissing($child);
+        $this->assertSame(0, AssignmentProgress::query()->count());
     }
 }

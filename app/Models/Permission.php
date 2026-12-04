@@ -4,6 +4,7 @@ namespace App\Models;
 
 use Illuminate\Database\Eloquent\Concerns\HasUuids;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
+use Illuminate\Support\Str;
 use Spatie\Permission\Models\Permission as SpatiePermission;
 
 class Permission extends SpatiePermission
@@ -21,4 +22,21 @@ class Permission extends SpatiePermission
         'category',
         'description',
     ];
+
+    /**
+     * Permissions are named "<object>.<ability>"; the object is the category.
+     */
+    public static function categoryFor(string $name): string
+    {
+        return Str::before($name, '.');
+    }
+
+    protected static function booted(): void
+    {
+        static::saving(function (Permission $permission): void {
+            if (blank($permission->category)) {
+                $permission->category = static::categoryFor($permission->name);
+            }
+        });
+    }
 }

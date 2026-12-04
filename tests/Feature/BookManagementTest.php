@@ -5,6 +5,7 @@ use App\Models\Permission;
 use App\Models\Role;
 use App\Models\User;
 use Illuminate\Foundation\Http\Middleware\PreventRequestForgery;
+use Inertia\Testing\AssertableInertia as Assert;
 use Spatie\Permission\PermissionRegistrar;
 
 use function Pest\Laravel\actingAs;
@@ -50,6 +51,7 @@ test('authorized user can create a book', function () {
     $this->authorizedUser->givePermissionTo('book.manage');
 
     actingAs($this->authorizedUser)
+        ->from(route('books.index'))
         ->postJson(route('books.store'), [
             'title' => 'Building Awesome Apps',
             'type' => 'Textbook',
@@ -93,6 +95,7 @@ test('authorized user can update a book and sync authors', function () {
     $this->authorizedUser->givePermissionTo('book.manage');
 
     actingAs($this->authorizedUser)
+        ->from(route('books.index'))
         ->putJson(route('books.update', $book), [
             'title' => 'Updated Title',
             'type' => 'Monograph',
@@ -146,4 +149,24 @@ test('unauthorized user cannot delete a book', function () {
     actingAs($this->unauthorizedUser)
         ->delete(route('books.destroy', $book))
         ->assertForbidden();
+});
+
+test('books list can be searched by author name and filtered by type', function () {
+    $author = User::factory()->create(['name' => 'Ratna Sari']);
+    $textbook = Book::factory()->create(['title' => 'Basis Data', 'type' => 'Textbook']);
+    $textbook->authors()->attach($author);
+    $monograph = Book::factory()->create(['title' => 'Jaringan Komputer', 'type' => 'Monograph']);
+    $monograph->authors()->attach($author);
+    Book::factory()->create(['title' => 'Unrelated', 'type' => 'Textbook']);
+
+    $this->authorizedUser->givePermissionTo('book.view');
+
+    actingAs($this->authorizedUser)
+        ->get(route('books.index', ['search' => 'ratna', 'type' => 'Textbook']))
+        ->assertInertia(fn (Assert $page) => $page
+            ->component('books/index')
+            ->has('books.data', 1)
+            ->where('books.data.0.title', 'Basis Data')
+            ->where('summary.total', 3)
+            ->where('summary.authors', 1));
 });

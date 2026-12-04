@@ -1,428 +1,528 @@
 import { Head, Link, router, usePage } from '@inertiajs/react';
-import { Eye, Pencil, Plus, Search, Trash2, X, Building2 } from 'lucide-react';
-import { useState } from 'react';
+import {
+    Building2,
+    CircleCheck,
+    DoorOpen,
+    Eye,
+    Globe,
+    Lock,
+    MoreHorizontal,
+    Pencil,
+    Plus,
+    Trash2,
+    Users,
+    Wrench,
+} from 'lucide-react';
+import { useEffect, useState } from 'react';
 import RoomController from '@/actions/App/Http/Controllers/RoomController';
+import type { Paginated } from '@/components/management-ui';
+import {
+    EmptyState,
+    PageHeader,
+    PaginationFooter,
+    SearchInput,
+    Stat,
+    StatGroup,
+    TableCard,
+    tableHeadRowClass,
+    tableRowClass,
+} from '@/components/management-ui';
 import { Button } from '@/components/ui/button';
 import {
-    Dialog,
-    DialogContent,
-    DialogFooter,
-    DialogHeader,
-    DialogTitle,
-} from '@/components/ui/dialog';
-import { Input } from '@/components/ui/input';
-import { __ } from '@/lib/i18n';
-import { index as buildingsIndex } from '@/routes/buildings';
+    DropdownMenu,
+    DropdownMenuContent,
+    DropdownMenuItem,
+    DropdownMenuSeparator,
+    DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu';
 import {
-    index as roomsIndex,
-    create as roomCreate,
-    edit as roomEdit,
-    show as roomShow,
-} from '@/routes/rooms';
-import type { Auth } from '@/types';
+    Select,
+    SelectContent,
+    SelectItem,
+    SelectTrigger,
+    SelectValue,
+} from '@/components/ui/select';
+import { useDebounce } from '@/hooks/use-debounce';
+import { __ } from '@/lib/i18n';
+import { can } from '@/pages/employees/components/employee-utils';
+import { ConfirmDeleteDialog } from '@/pages/employees/components/record-ui';
+import { index as buildingsIndex } from '@/routes/buildings';
+import { index as roomsIndex, show as roomShow } from '@/routes/rooms';
+import type { Auth, ManagedRoom, RoomFormOptions, RoomStatus } from '@/types';
+import { RoomFormModal } from './components/room-form-modal';
+import {
+    roomDeleteBlockedReason,
+    RoomStatusBadge,
+    roomStatusLabels,
+} from './components/room-utils';
 
-type Room = {
-    id: string;
-    name: string;
-    code: string;
-    floor: string;
-    capacity: number;
-    is_public: boolean;
-    building: { name: string };
-    responsible_employee: { name: string };
-    asset: { status: string };
-};
-
-type PageProps = {
+type PageProps = RoomFormOptions & {
     auth: Auth;
-    rooms: Room[];
-    filters: {
-        search?: string;
+    rooms: Paginated<ManagedRoom>;
+    summary: {
+        total: number;
+        available: number;
+        maintenance: number;
+        capacity: number;
     };
-    [key: string]: any;
+    perPageOptions: number[];
+    filters: {
+        search: string;
+        status: string;
+        building: string;
+        per_page: number;
+    };
 };
 
-const statusLabels: Record<string, string> = {
-    available: __('Available'),
-    in_use: __('In Use'),
-    maintenance: __('Maintenance'),
-    retired: __('Retired'),
-};
+const statusOptions = Object.keys(roomStatusLabels) as RoomStatus[];
 
-function can(auth: Auth, ability: string): boolean {
-    return (
-        auth.roles.includes('super-admin') || auth.permissions.includes(ability)
-    );
-}
-
-export default function RoomsIndex({ rooms = [], filters }: PageProps) {
+export default function RoomsIndex({
+    rooms,
+    summary,
+    buildings,
+    employees,
+    perPageOptions,
+    filters,
+}: PageProps) {
     const { auth } = usePage<PageProps>().props;
-    const [deletingRoom, setDeletingRoom] = useState<Room | null>(null);
-    const [search, setSearch] = useState('');
-    const [buildingFilter, setBuildingFilter] = useState('all');
-    const [floorFilter, setFloorFilter] = useState('all');
-    const [availabilityFilter, setAvailabilityFilter] = useState('all');
-    const [statusFilter, setStatusFilter] = useState('all');
+    const mayManage = can(auth, 'room.manage');
 
-    // Extract unique values for filtering dropdowns
-    const uniqueBuildings = Array.from(
-        new Set(rooms.map((r) => r.building?.name).filter(Boolean)),
-    );
-    const uniqueFloors = Array.from(
-        new Set(rooms.map((r) => r.floor).filter(Boolean)),
-    ).sort();
+    const [search, setSearch] = useState(filters.search || '');
+    const debouncedSearch = useDebounce(search, 400);
+    const currentSearch = filters.search || '';
+    const status = filters.status || 'all';
+    const building = filters.building || 'all';
 
-    const filteredRooms = rooms.filter((room) => {
-        const matchesSearch =
-            room.name.toLowerCase().includes(search.toLowerCase()) ||
-            room.code.toLowerCase().includes(search.toLowerCase()) ||
-            (room.building?.name &&
-                room.building.name
-                    .toLowerCase()
-                    .includes(search.toLowerCase())) ||
-            (room.responsible_employee?.name &&
-                room.responsible_employee.name
-                    .toLowerCase()
-                    .includes(search.toLowerCase()));
+    const [formOpen, setFormOpen] = useState(false);
+    const [formKey, setFormKey] = useState(0);
+    const [editing, setEditing] = useState<ManagedRoom | null>(null);
+    const [deleting, setDeleting] = useState<ManagedRoom | null>(null);
+    const [isDeleting, setIsDeleting] = useState(false);
 
-        const matchesBuilding =
-            buildingFilter === 'all' || room.building?.name === buildingFilter;
-        const matchesFloor =
-            floorFilter === 'all' || room.floor === floorFilter;
-        const matchesAvailability =
-            availabilityFilter === 'all' ||
-            (availabilityFilter === 'public' && room.is_public) ||
-            (availabilityFilter === 'private' && !room.is_public);
+    /** Reload the list with changed filters, back on the first page. */
+    function applyFilters(changes: Partial<PageProps['filters']>): void {
+        const next = { ...filters, search: currentSearch, ...changes };
 
-        const matchesStatus =
-            statusFilter === 'all' || room.asset?.status === statusFilter;
-
-        return (
-            matchesSearch &&
-            matchesBuilding &&
-            matchesFloor &&
-            matchesAvailability &&
-            matchesStatus
+        router.get(
+            roomsIndex(),
+            {
+                search: next.search || undefined,
+                status:
+                    next.status && next.status !== 'all'
+                        ? next.status
+                        : undefined,
+                building:
+                    next.building && next.building !== 'all'
+                        ? next.building
+                        : undefined,
+                per_page: next.per_page,
+            },
+            { preserveState: true, preserveScroll: true, replace: true },
         );
-    });
+    }
 
-    const mayCreate = can(auth, 'room.manage');
-    const mayUpdate = can(auth, 'room.manage');
-    const mayDelete = can(auth, 'room.manage');
+    useEffect(() => {
+        if (debouncedSearch !== currentSearch) {
+            applyFilters({ search: debouncedSearch });
+        }
+        // applyFilters reads the current props; only the search drives this.
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [currentSearch, debouncedSearch]);
 
-    function destroyRoom(): void {
-        if (!deletingRoom) {
+    function openForm(room: ManagedRoom | null): void {
+        setEditing(room);
+        setFormKey((key) => key + 1);
+        setFormOpen(true);
+    }
+
+    function confirmDelete(): void {
+        if (!deleting) {
             return;
         }
 
-        router.delete(RoomController.destroy.url(deletingRoom.id), {
+        router.delete(RoomController.destroy.url(deleting.id), {
             preserveScroll: true,
-            onSuccess: () => setDeletingRoom(null),
+            onStart: () => setIsDeleting(true),
+            onFinish: () => {
+                setIsDeleting(false);
+                setDeleting(null);
+            },
         });
     }
 
+    const isFiltered =
+        currentSearch !== '' || status !== 'all' || building !== 'all';
+
     return (
-        <div className="container mx-auto space-y-6 px-4 py-8">
+        <>
             <Head title={__('Rooms')} />
 
-            <div className="flex flex-col gap-4 border-b pb-5 sm:flex-row sm:items-center sm:justify-between dark:border-zinc-800">
-                <div>
-                    <h1 className="text-3xl font-bold tracking-tight text-zinc-900 dark:text-zinc-50">
-                        {__('Rooms')}
-                    </h1>
-                    <p className="mt-1 text-muted-foreground">
-                        {__(
-                            'Manage all university rooms, venues, classrooms, laboratories, and physical spaces.',
-                        )}
-                    </p>
-                </div>
-                <div className="flex items-center gap-3">
-                    <Link href={buildingsIndex()}>
-                        <Button
-                            variant="outline"
-                            className="cursor-pointer gap-2 font-medium"
-                        >
-                            <Building2 className="h-4 w-4" /> {__('Buildings')}
-                        </Button>
-                    </Link>
-                    {mayCreate && (
-                        <Link href={roomCreate()}>
-                            <Button className="cursor-pointer gap-2 bg-primary font-medium text-primary-foreground shadow-md hover:bg-primary/90">
-                                <Plus className="h-4 w-4" /> {__('Add Room')}
+            <div className="container mx-auto max-w-7xl space-y-6 px-4 py-8">
+                <PageHeader
+                    title={__('Rooms')}
+                    description={__(
+                        'Rooms in each building, who looks after them and whether they can be booked.',
+                    )}
+                    icon={<DoorOpen />}
+                    actions={
+                        <>
+                            <Button
+                                variant="outline"
+                                asChild
+                                className="cursor-pointer gap-2"
+                            >
+                                <Link href={buildingsIndex()}>
+                                    <Building2 className="size-4" />
+                                    {__('Buildings')}
+                                </Link>
                             </Button>
-                        </Link>
-                    )}
-                </div>
-            </div>
+                            {mayManage && (
+                                <Button
+                                    onClick={() => openForm(null)}
+                                    className="cursor-pointer gap-2"
+                                >
+                                    <Plus className="size-4" />
+                                    {__('Add Room')}
+                                </Button>
+                            )}
+                        </>
+                    }
+                />
 
-            <div className="flex flex-col items-center justify-between gap-4 rounded-xl border bg-zinc-50 p-4 md:flex-row dark:border-zinc-800 dark:bg-zinc-900/50">
-                <div className="relative w-full md:max-w-xs">
-                    <Search className="absolute top-3 left-3 h-4 w-4 text-muted-foreground" />
-                    <Input
-                        type="search"
-                        placeholder={__('Search rooms...')}
-                        className="bg-white pr-9 pl-9 dark:bg-zinc-900"
-                        value={search}
-                        onChange={(e) => setSearch(e.target.value)}
+                <StatGroup columns={4}>
+                    <Stat
+                        label={__('Rooms')}
+                        icon={<DoorOpen className="size-5" />}
+                        value={summary.total}
                     />
-                    {search && (
-                        <button
-                            type="button"
-                            onClick={() => setSearch('')}
-                            className="absolute top-3 right-3 text-muted-foreground hover:text-foreground"
-                        >
-                            <X className="h-4 w-4" />
-                        </button>
-                    )}
-                </div>
+                    <Stat
+                        label={__('Available')}
+                        icon={<CircleCheck className="size-5" />}
+                        value={summary.available}
+                    />
+                    <Stat
+                        label={__('Under Maintenance')}
+                        icon={<Wrench className="size-5" />}
+                        value={summary.maintenance}
+                    />
+                    <Stat
+                        label={__('Total Capacity')}
+                        icon={<Users className="size-5" />}
+                        value={summary.capacity.toLocaleString()}
+                        hint={__('Seats across all rooms')}
+                    />
+                </StatGroup>
 
-                <div className="flex w-full flex-wrap gap-3 md:w-auto">
-                    <select
-                        value={buildingFilter}
-                        onChange={(e) => setBuildingFilter(e.target.value)}
-                        className="h-10 rounded-md border border-input bg-white px-3 py-2 text-sm focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-hidden dark:border-zinc-800 dark:bg-zinc-900"
-                    >
-                        <option value="all">{__('All Buildings')}</option>
-                        {uniqueBuildings.map((buildingName) => (
-                            <option key={buildingName} value={buildingName}>
-                                {buildingName}
-                            </option>
-                        ))}
-                    </select>
-
-                    <select
-                        value={floorFilter}
-                        onChange={(e) => setFloorFilter(e.target.value)}
-                        className="h-10 rounded-md border border-input bg-white px-3 py-2 text-sm focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-hidden dark:border-zinc-800 dark:bg-zinc-900"
-                    >
-                        <option value="all">{__('All Floors')}</option>
-                        {uniqueFloors.map((floor) => (
-                            <option key={floor} value={floor}>
-                                {__('Floor :floor', { floor })}
-                            </option>
-                        ))}
-                    </select>
-
-                    <select
-                        value={availabilityFilter}
-                        onChange={(e) => setAvailabilityFilter(e.target.value)}
-                        className="h-10 rounded-md border border-input bg-white px-3 py-2 text-sm focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-hidden dark:border-zinc-800 dark:bg-zinc-900"
-                    >
-                        <option value="all">{__('All Availability')}</option>
-                        <option value="public">{__('Public')}</option>
-                        <option value="private">{__('Private')}</option>
-                    </select>
-
-                    <select
-                        value={statusFilter}
-                        onChange={(e) => setStatusFilter(e.target.value)}
-                        className="h-10 rounded-md border border-input bg-white px-3 py-2 text-sm focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-hidden dark:border-zinc-800 dark:bg-zinc-900"
-                    >
-                        <option value="all">{__('All Statuses')}</option>
-                        <option value="available">{__('Available')}</option>
-                        <option value="in_use">{__('In Use')}</option>
-                        <option value="maintenance">{__('Maintenance')}</option>
-                        <option value="retired">{__('Retired')}</option>
-                    </select>
-                </div>
-            </div>
-
-            <div className="overflow-hidden rounded-2xl border bg-white shadow-xs dark:border-zinc-800 dark:bg-zinc-900">
-                <div className="overflow-x-auto">
-                    <table className="w-full border-collapse text-left">
+                <TableCard
+                    toolbar={
+                        <>
+                            <SearchInput
+                                value={search}
+                                onChange={setSearch}
+                                placeholder={__(
+                                    'Search room, code or building...',
+                                )}
+                            />
+                            <Select
+                                value={building}
+                                onValueChange={(value) =>
+                                    applyFilters({ building: value })
+                                }
+                            >
+                                <SelectTrigger
+                                    className="w-48 bg-background"
+                                    aria-label={__('Building')}
+                                >
+                                    <SelectValue />
+                                </SelectTrigger>
+                                <SelectContent>
+                                    <SelectItem value="all">
+                                        {__('All Buildings')}
+                                    </SelectItem>
+                                    {buildings.map((option) => (
+                                        <SelectItem
+                                            key={option.id}
+                                            value={option.id}
+                                        >
+                                            {option.name}
+                                        </SelectItem>
+                                    ))}
+                                </SelectContent>
+                            </Select>
+                            <Select
+                                value={status}
+                                onValueChange={(value) =>
+                                    applyFilters({ status: value })
+                                }
+                            >
+                                <SelectTrigger
+                                    className="w-40 bg-background"
+                                    aria-label={__('Status')}
+                                >
+                                    <SelectValue />
+                                </SelectTrigger>
+                                <SelectContent>
+                                    <SelectItem value="all">
+                                        {__('All Statuses')}
+                                    </SelectItem>
+                                    {statusOptions.map((option) => (
+                                        <SelectItem key={option} value={option}>
+                                            {__(roomStatusLabels[option])}
+                                        </SelectItem>
+                                    ))}
+                                </SelectContent>
+                            </Select>
+                        </>
+                    }
+                    footer={
+                        <PaginationFooter
+                            page={rooms}
+                            perPage={filters.per_page}
+                            perPageOptions={perPageOptions}
+                            onPerPageChange={(per_page) =>
+                                applyFilters({ per_page })
+                            }
+                        />
+                    }
+                >
+                    <table className="w-full min-w-[960px] border-collapse text-left">
                         <thead>
-                            <tr className="border-b bg-zinc-50 text-xs font-semibold tracking-wider text-muted-foreground uppercase dark:border-zinc-800 dark:bg-zinc-900">
-                                <th className="w-[120px] px-6 py-4">
-                                    {__('Code')}
+                            <tr className={tableHeadRowClass}>
+                                <th className="px-6 py-3">{__('Room')}</th>
+                                <th className="px-6 py-3">{__('Building')}</th>
+                                <th className="w-24 px-6 py-3">
+                                    {__('Floor')}
                                 </th>
-                                <th className="px-6 py-4">{__('Room Name')}</th>
-                                <th className="px-6 py-4">
-                                    {__('Building & Floor')}
-                                </th>
-                                <th className="w-[120px] px-6 py-4">
+                                <th className="w-28 px-6 py-3 text-right">
                                     {__('Capacity')}
                                 </th>
-                                <th className="px-6 py-4">
-                                    {__('Responsible Person')}
+                                <th className="px-6 py-3">
+                                    {__('Responsible Employee')}
                                 </th>
-                                <th className="w-[160px] px-6 py-4 text-center">
-                                    {__('Status')}
+                                <th className="w-28 px-6 py-3">
+                                    {__('Access')}
                                 </th>
-                                <th className="w-[150px] px-6 py-4 text-right">
-                                    {__('Actions')}
+                                <th className="px-6 py-3">{__('Status')}</th>
+                                <th className="w-16 px-6 py-3">
+                                    <span className="sr-only">
+                                        {__('Actions')}
+                                    </span>
                                 </th>
                             </tr>
                         </thead>
-                        <tbody className="divide-y divide-zinc-200 text-sm dark:divide-zinc-800">
-                            {filteredRooms.length > 0 ? (
-                                filteredRooms.map((room) => (
-                                    <tr
-                                        key={room.id}
-                                        className="transition-colors hover:bg-zinc-50/50 dark:hover:bg-zinc-900/50"
-                                    >
-                                        <td className="px-6 py-4">
-                                            <code className="rounded bg-zinc-100 px-1.5 py-0.5 font-mono text-xs text-zinc-800 dark:bg-zinc-800 dark:text-zinc-300">
-                                                {room.code}
-                                            </code>
-                                        </td>
-                                        <td className="px-6 py-4 font-semibold text-zinc-900 dark:text-zinc-50">
-                                            {room.name}
-                                        </td>
-                                        <td className="px-6 py-4">
-                                            <div className="flex flex-col gap-0.5">
-                                                <span className="font-medium text-zinc-800 dark:text-zinc-200">
-                                                    {room.building?.name || '-'}
-                                                </span>
-                                                {room.floor && (
-                                                    <span className="text-xs text-muted-foreground">
-                                                        {__('Floor :floor', {
-                                                            floor: room.floor,
-                                                        })}
+                        <tbody className="divide-y text-sm">
+                            {rooms.data.length === 0 ? (
+                                <tr>
+                                    <td colSpan={8}>
+                                        <EmptyState
+                                            icon={
+                                                <DoorOpen className="size-6" />
+                                            }
+                                            title={
+                                                isFiltered
+                                                    ? __(
+                                                          'No rooms match the filters',
+                                                      )
+                                                    : __('No rooms yet')
+                                            }
+                                            action={
+                                                mayManage &&
+                                                !isFiltered && (
+                                                    <Button
+                                                        variant="outline"
+                                                        onClick={() =>
+                                                            openForm(null)
+                                                        }
+                                                        className="cursor-pointer gap-2"
+                                                    >
+                                                        <Plus className="size-4" />
+                                                        {__('Add Room')}
+                                                    </Button>
+                                                )
+                                            }
+                                        />
+                                    </td>
+                                </tr>
+                            ) : (
+                                rooms.data.map((room) => {
+                                    const blockedReason =
+                                        roomDeleteBlockedReason(room);
+
+                                    return (
+                                        <tr
+                                            key={room.id}
+                                            onClick={() =>
+                                                router.visit(
+                                                    roomShow.url(room.id),
+                                                )
+                                            }
+                                            className={tableRowClass}
+                                        >
+                                            <td className="px-6 py-4">
+                                                <div className="flex items-center gap-3">
+                                                    <span className="flex size-9 shrink-0 items-center justify-center rounded-md bg-primary/10 text-primary">
+                                                        <DoorOpen className="size-4" />
                                                     </span>
-                                                )}
-                                            </div>
-                                        </td>
-                                        <td className="px-6 py-4 text-zinc-700 dark:text-zinc-300">
-                                            {__(':count people', {
-                                                count: room.capacity,
-                                            })}
-                                        </td>
-                                        <td className="px-6 py-4 text-zinc-600 dark:text-zinc-400">
-                                            {room.responsible_employee?.name ||
-                                                '-'}
-                                        </td>
-                                        <td className="px-6 py-4 text-center">
-                                            <div className="flex flex-col items-center gap-1">
-                                                <span
-                                                    className={`inline-flex items-center rounded-full px-2 py-0.5 text-xs font-semibold capitalize ${room.asset?.status === 'available' ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/35 dark:text-emerald-400' : ''} ${room.asset?.status === 'in_use' ? 'bg-indigo-50 text-indigo-700 dark:bg-indigo-950/35 dark:text-indigo-400' : ''} ${room.asset?.status === 'maintenance' ? 'bg-amber-50 text-amber-700 dark:bg-amber-950/35 dark:text-amber-400' : ''} ${room.asset?.status === 'retired' ? 'bg-rose-50 text-rose-700 dark:bg-rose-950/35 dark:text-rose-400' : ''} `}
-                                                >
-                                                    {statusLabels[
-                                                        room.asset?.status
-                                                    ] ??
-                                                        (
-                                                            room.asset
-                                                                ?.status || ''
-                                                        ).replace('_', ' ')}
-                                                </span>
-                                                <span
-                                                    className={`inline-flex items-center rounded-sm px-1.5 py-0.5 text-[10px] font-medium tracking-wide uppercase ${room.is_public ? 'bg-blue-50 text-blue-700 dark:bg-blue-950/35 dark:text-blue-400' : 'bg-zinc-100 text-zinc-700 dark:bg-zinc-800 dark:text-zinc-400'} `}
-                                                >
+                                                    <div className="min-w-0">
+                                                        <p className="truncate font-medium text-foreground">
+                                                            {room.name}
+                                                        </p>
+                                                        <p className="truncate font-mono text-xs text-muted-foreground">
+                                                            {room.code}
+                                                        </p>
+                                                    </div>
+                                                </div>
+                                            </td>
+                                            <td className="px-6 py-4 text-foreground">
+                                                {room.building?.name ?? '—'}
+                                            </td>
+                                            <td className="px-6 py-4 text-muted-foreground">
+                                                {room.floor || '—'}
+                                            </td>
+                                            <td className="px-6 py-4 text-right font-mono text-foreground tabular-nums">
+                                                {room.capacity}
+                                            </td>
+                                            <td className="px-6 py-4 text-muted-foreground">
+                                                {room.responsible_employee
+                                                    ?.name ?? '—'}
+                                            </td>
+                                            <td className="px-6 py-4">
+                                                <span className="inline-flex items-center gap-1.5 text-muted-foreground">
+                                                    {room.is_public ? (
+                                                        <Globe className="size-3.5" />
+                                                    ) : (
+                                                        <Lock className="size-3.5" />
+                                                    )}
                                                     {room.is_public
                                                         ? __('Public')
                                                         : __('Private')}
                                                 </span>
-                                            </div>
-                                        </td>
-                                        <td className="px-6 py-4 text-right">
-                                            <div className="flex items-center justify-end gap-2">
-                                                <Link
-                                                    href={roomShow.url(room.id)}
-                                                >
-                                                    <Button
-                                                        variant="ghost"
-                                                        size="icon"
-                                                        title={__(
-                                                            'View Detail',
-                                                        )}
-                                                        className="h-8 w-8 cursor-pointer text-zinc-600 hover:text-zinc-900 dark:text-zinc-400 dark:hover:text-zinc-100"
-                                                    >
-                                                        <Eye className="h-4 w-4" />
-                                                    </Button>
-                                                </Link>
-                                                {mayUpdate && (
-                                                    <Link
-                                                        href={roomEdit.url(
-                                                            room.id,
-                                                        )}
-                                                    >
-                                                        <Button
-                                                            variant="ghost"
-                                                            size="icon"
-                                                            title={__('Edit')}
-                                                            className="h-8 w-8 cursor-pointer text-indigo-600 hover:text-indigo-900 dark:text-indigo-400 dark:hover:text-indigo-300"
+                                            </td>
+                                            <td className="px-6 py-4">
+                                                <RoomStatusBadge
+                                                    status={room.asset?.status}
+                                                />
+                                            </td>
+                                            <td
+                                                className="px-6 py-4"
+                                                onClick={(e) =>
+                                                    e.stopPropagation()
+                                                }
+                                            >
+                                                <div className="flex items-center justify-end gap-1">
+                                                    <DropdownMenu>
+                                                        <DropdownMenuTrigger
+                                                            asChild
                                                         >
-                                                            <Pencil className="h-4 w-4" />
-                                                        </Button>
-                                                    </Link>
-                                                )}
-                                                {mayDelete && (
-                                                    <Button
-                                                        type="button"
-                                                        variant="ghost"
-                                                        size="icon"
-                                                        title={__('Delete')}
-                                                        onClick={() =>
-                                                            setDeletingRoom(
-                                                                room,
-                                                            )
-                                                        }
-                                                        className="h-8 w-8 cursor-pointer text-rose-600 hover:text-rose-900 dark:text-rose-400 dark:hover:text-rose-300"
-                                                    >
-                                                        <Trash2 className="h-4 w-4" />
-                                                    </Button>
-                                                )}
-                                            </div>
-                                        </td>
-                                    </tr>
-                                ))
-                            ) : (
-                                <tr>
-                                    <td
-                                        colSpan={7}
-                                        className="py-8 text-center text-muted-foreground"
-                                    >
-                                        {__(
-                                            'No rooms found matching the filters.',
-                                        )}
-                                    </td>
-                                </tr>
+                                                            <Button
+                                                                variant="ghost"
+                                                                size="icon"
+                                                                aria-label={__(
+                                                                    'Actions',
+                                                                )}
+                                                                className="size-8 cursor-pointer text-muted-foreground"
+                                                            >
+                                                                <MoreHorizontal className="size-4" />
+                                                            </Button>
+                                                        </DropdownMenuTrigger>
+                                                        <DropdownMenuContent
+                                                            align="end"
+                                                            className="w-56"
+                                                        >
+                                                            <DropdownMenuItem
+                                                                onSelect={() =>
+                                                                    router.visit(
+                                                                        roomShow.url(
+                                                                            room.id,
+                                                                        ),
+                                                                    )
+                                                                }
+                                                                className="cursor-pointer"
+                                                            >
+                                                                <Eye className="size-4" />
+                                                                {__('View')}
+                                                            </DropdownMenuItem>
+                                                            {mayManage && (
+                                                                <>
+                                                                    <DropdownMenuItem
+                                                                        onSelect={() =>
+                                                                            openForm(
+                                                                                room,
+                                                                            )
+                                                                        }
+                                                                        className="cursor-pointer"
+                                                                    >
+                                                                        <Pencil className="size-4" />
+                                                                        {__(
+                                                                            'Edit',
+                                                                        )}
+                                                                    </DropdownMenuItem>
+                                                                    <DropdownMenuSeparator />
+                                                                    <DropdownMenuItem
+                                                                        onSelect={() =>
+                                                                            setDeleting(
+                                                                                room,
+                                                                            )
+                                                                        }
+                                                                        disabled={
+                                                                            blockedReason !==
+                                                                            null
+                                                                        }
+                                                                        className="cursor-pointer text-destructive focus:text-destructive"
+                                                                    >
+                                                                        <Trash2 className="size-4" />
+                                                                        <span className="flex flex-col">
+                                                                            {__(
+                                                                                'Delete',
+                                                                            )}
+                                                                            {blockedReason && (
+                                                                                <span className="text-xs text-muted-foreground">
+                                                                                    {
+                                                                                        blockedReason
+                                                                                    }
+                                                                                </span>
+                                                                            )}
+                                                                        </span>
+                                                                    </DropdownMenuItem>
+                                                                </>
+                                                            )}
+                                                        </DropdownMenuContent>
+                                                    </DropdownMenu>
+                                                </div>
+                                            </td>
+                                        </tr>
+                                    );
+                                })
                             )}
                         </tbody>
                     </table>
-                </div>
+                </TableCard>
             </div>
 
-            <Dialog
-                open={deletingRoom !== null}
-                onOpenChange={(open) => !open && setDeletingRoom(null)}
-            >
-                <DialogContent>
-                    <DialogHeader>
-                        <DialogTitle>{__('Delete Room')}</DialogTitle>
-                    </DialogHeader>
-                    <div className="text-sm italic">
-                        {__(
-                            'Are you sure you want to delete room :name? This will also delete the associated asset records.',
-                            { name: deletingRoom?.name ?? '' },
-                        )}
-                    </div>
-                    <DialogFooter className="gap-2">
-                        <Button
-                            type="button"
-                            variant="outline"
-                            onClick={() => setDeletingRoom(null)}
-                            className="cursor-pointer"
-                        >
-                            {__('Cancel')}
-                        </Button>
-                        <Button
-                            type="button"
-                            variant="destructive"
-                            onClick={destroyRoom}
-                            className="cursor-pointer"
-                        >
-                            {__('Delete')}
-                        </Button>
-                    </DialogFooter>
-                </DialogContent>
-            </Dialog>
-        </div>
+            <RoomFormModal
+                key={formKey}
+                open={formOpen}
+                onOpenChange={setFormOpen}
+                room={editing}
+                buildings={buildings}
+                employees={employees}
+            />
+
+            <ConfirmDeleteDialog
+                open={deleting !== null}
+                title={__('Delete Room')}
+                description={__(
+                    'Delete the room ":name" and its asset record? This cannot be undone.',
+                    { name: deleting?.name ?? '' },
+                )}
+                processing={isDeleting}
+                onCancel={() => setDeleting(null)}
+                onConfirm={confirmDelete}
+            />
+        </>
     );
 }
 
 RoomsIndex.layout = {
-    breadcrumbs: [
-        { title: __('Assets'), href: '#' },
-        { title: __('Rooms'), href: roomsIndex() },
-    ],
+    breadcrumbs: [{ title: __('Rooms'), href: roomsIndex() }],
 };

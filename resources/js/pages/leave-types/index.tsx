@@ -1,225 +1,334 @@
-import { Head, Link, usePage, router } from '@inertiajs/react';
-import { Pencil, Plus, Search, Trash2 } from 'lucide-react';
-import { useState } from 'react';
+import { Head, Link, router, usePage } from '@inertiajs/react';
 import {
-    index as leaveTypeIndex,
-    create as leaveTypeCreate,
-    destroy as leaveTypeDestroy,
-} from '@/actions/App/Http/Controllers/Hr/LeaveTypeController';
-import Heading from '@/components/heading';
+    ArrowLeft,
+    ClipboardList,
+    FileText,
+    Paperclip,
+    Plus,
+} from 'lucide-react';
+import { useState } from 'react';
+import LeaveTypeController from '@/actions/App/Http/Controllers/Hr/LeaveTypeController';
+import {
+    EmptyState,
+    PageHeader,
+    SearchInput,
+    Stat,
+    StatGroup,
+    TableCard,
+    tableHeadRowClass,
+    tableRowClass,
+} from '@/components/management-ui';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import {
-    Dialog,
-    DialogContent,
-    DialogDescription,
-    DialogFooter,
-    DialogHeader,
-    DialogTitle,
-} from '@/components/ui/dialog';
-import { Input } from '@/components/ui/input';
 import { __ } from '@/lib/i18n';
+import { can } from '@/pages/employees/components/employee-utils';
+import { MasterDataRowActions } from '@/pages/employees/components/master-data-row-actions';
+import { ConfirmDeleteDialog } from '@/pages/employees/components/record-ui';
+import { index as leaveRequestsIndex } from '@/routes/leave-requests';
+import { index as leaveTypesIndex } from '@/routes/leave-types';
 import type { Auth, LeaveType } from '@/types';
+import { LeaveTypeFormModal } from './components/leave-type-form-modal';
 
-interface PageProps {
+type PageProps = {
     auth: Auth;
     leaveTypes: LeaveType[];
-}
+};
 
-function can(auth: Auth, ability: string): boolean {
-    return (
-        auth.roles.includes('super-admin') || auth.permissions.includes(ability)
-    );
+/** How many leave requests and balances use a leave type. */
+function usageOf(type: LeaveType): number {
+    return (type.leave_requests_count ?? 0) + (type.leave_balances_count ?? 0);
 }
 
 export default function LeaveTypeIndex({ leaveTypes }: PageProps) {
     const { auth } = usePage<PageProps>().props;
-    const [searchTerm, setSearchTerm] = useState('');
-    const [deletingType, setDeletingType] = useState<LeaveType | null>(null);
+    const mayManage = can(auth, 'leave.manage');
 
-    const mayCreate = can(auth, 'leave.manage');
-    const mayUpdate = can(auth, 'leave.manage');
-    const mayDelete = can(auth, 'leave.manage');
+    const [search, setSearch] = useState('');
+    const [formOpen, setFormOpen] = useState(false);
+    const [formKey, setFormKey] = useState(0);
+    const [editing, setEditing] = useState<LeaveType | null>(null);
+    const [deleting, setDeleting] = useState<LeaveType | null>(null);
+    const [deleteProcessing, setDeleteProcessing] = useState(false);
 
-    const filteredTypes = leaveTypes.filter(
+    const term = search.trim().toLowerCase();
+    const visible = leaveTypes.filter(
         (type) =>
-            type.name.toLowerCase().includes(searchTerm.toLowerCase()) ||
-            type.code.toLowerCase().includes(searchTerm.toLowerCase()),
+            type.code.toLowerCase().includes(term) ||
+            type.name.toLowerCase().includes(term),
     );
+    const requestCount = leaveTypes.reduce(
+        (sum, type) => sum + (type.leave_requests_count ?? 0),
+        0,
+    );
+    const attachmentCount = leaveTypes.filter(
+        (type) => type.requires_attachment,
+    ).length;
+    const columnCount = mayManage ? 6 : 5;
 
-    const handleDelete = () => {
-        if (!deletingType) {
+    function openForm(type: LeaveType | null): void {
+        setEditing(type);
+        setFormKey((key) => key + 1);
+        setFormOpen(true);
+    }
+
+    function destroyType(): void {
+        if (!deleting) {
             return;
         }
 
-        router.delete(leaveTypeDestroy.url(deletingType.id), {
-            onSuccess: () => setDeletingType(null),
+        router.delete(LeaveTypeController.destroy.url(deleting.id), {
+            preserveScroll: true,
+            onStart: () => setDeleteProcessing(true),
+            onFinish: () => {
+                setDeleteProcessing(false);
+                setDeleting(null);
+            },
         });
-    };
+    }
 
     return (
         <>
             <Head title={__('Leave Types')} />
 
-            <div className="flex flex-col gap-4 p-4">
-                <div className="flex items-center justify-between">
-                    <Heading
-                        title={__('Leave Types')}
-                        description={__(
-                            'Manage different types of leave and their default quotas.',
-                        )}
-                    />
-                    {mayCreate && (
-                        <Button asChild>
-                            <Link href={leaveTypeCreate().url}>
-                                <Plus className="mr-2 h-4 w-4" />
-                                {__('Add Leave Type')}
-                            </Link>
-                        </Button>
+            <div className="container mx-auto max-w-7xl space-y-6 px-4 py-8">
+                <PageHeader
+                    title={__('Leave Types')}
+                    description={__(
+                        'Manage different types of leave and their default quotas.',
                     )}
-                </div>
+                    actions={
+                        mayManage && (
+                            <Button
+                                onClick={() => openForm(null)}
+                                className="cursor-pointer gap-2"
+                            >
+                                <Plus className="size-4" />
+                                {__('Add Leave Type')}
+                            </Button>
+                        )
+                    }
+                >
+                    <Link
+                        href={leaveRequestsIndex()}
+                        className="mb-3 inline-flex items-center gap-2 text-sm text-muted-foreground transition-colors hover:text-foreground"
+                    >
+                        <ArrowLeft className="size-4" />
+                        {__('Back to Leave Requests')}
+                    </Link>
+                </PageHeader>
 
-                <div className="flex items-center gap-2">
-                    <div className="relative max-w-sm flex-1">
-                        <Search className="absolute top-2.5 left-2.5 h-4 w-4 text-muted-foreground" />
-                        <Input
-                            placeholder={__('Search leave types...')}
-                            className="pl-8"
-                            value={searchTerm}
-                            onChange={(e) => setSearchTerm(e.target.value)}
+                <StatGroup>
+                    <Stat
+                        label={__('Leave Types')}
+                        icon={<ClipboardList className="size-5" />}
+                        value={leaveTypes.length}
+                    />
+                    <Stat
+                        label={__('Leave Requests')}
+                        icon={<FileText className="size-5" />}
+                        value={requestCount}
+                        hint={__('Across all leave types')}
+                    />
+                    <Stat
+                        label={__('Need Attachment')}
+                        icon={<Paperclip className="size-5" />}
+                        value={attachmentCount}
+                    />
+                </StatGroup>
+
+                <TableCard
+                    toolbar={
+                        <SearchInput
+                            value={search}
+                            onChange={setSearch}
+                            placeholder={__('Search code or name...')}
                         />
-                    </div>
-                </div>
-
-                <div className="rounded-md border bg-card">
-                    <table className="w-full text-sm">
+                    }
+                    footer={
+                        visible.length > 0 &&
+                        __('Showing :count of :total leave types', {
+                            count: visible.length,
+                            total: leaveTypes.length,
+                        })
+                    }
+                >
+                    <table className="w-full min-w-[760px] border-collapse text-left">
                         <thead>
-                            <tr className="border-b bg-muted/50 transition-colors">
-                                <th className="h-12 px-4 text-left align-middle font-medium text-muted-foreground">
-                                    {__('Code')}
-                                </th>
-                                <th className="h-12 px-4 text-left align-middle font-medium text-muted-foreground">
-                                    {__('Name')}
-                                </th>
-                                <th className="h-12 px-4 text-left align-middle font-medium text-muted-foreground">
+                            <tr className={tableHeadRowClass}>
+                                <th className="w-28 px-6 py-3">{__('Code')}</th>
+                                <th className="px-6 py-3">{__('Name')}</th>
+                                <th className="w-36 px-6 py-3 text-right">
                                     {__('Default Quota')}
                                 </th>
-                                <th className="h-12 px-4 text-left align-middle font-medium text-muted-foreground">
+                                <th className="w-40 px-6 py-3">
                                     {__('Attachment')}
                                 </th>
-                                <th className="h-12 px-4 text-left text-right align-middle font-medium text-muted-foreground">
-                                    {__('Actions')}
+                                <th className="w-28 px-6 py-3 text-right">
+                                    {__('Requests')}
                                 </th>
+                                {mayManage && (
+                                    <th className="w-16 px-6 py-3">
+                                        <span className="sr-only">
+                                            {__('Actions')}
+                                        </span>
+                                    </th>
+                                )}
                             </tr>
                         </thead>
-                        <tbody>
-                            {filteredTypes.map((type) => (
-                                <tr
-                                    key={type.id}
-                                    className="border-b transition-colors hover:bg-muted/50"
-                                >
-                                    <td className="p-4 align-middle font-medium">
-                                        {type.code}
-                                    </td>
-                                    <td className="p-4 align-middle">
-                                        {type.name}
-                                    </td>
-                                    <td className="p-4 align-middle">
-                                        {__(':count days', {
-                                            count: type.default_quota,
-                                        })}
-                                    </td>
-                                    <td className="p-4 align-middle">
-                                        <Badge variant="secondary">
-                                            {type.requires_attachment
-                                                ? __('Required')
-                                                : __('Not Required')}
-                                        </Badge>
-                                    </td>
-                                    <td className="p-4 text-right align-middle">
-                                        <div className="flex justify-end gap-2">
-                                            {mayUpdate && (
-                                                <Button
-                                                    variant="ghost"
-                                                    size="icon"
-                                                    asChild
-                                                    title={__('Edit')}
-                                                >
-                                                    <Link
-                                                        href={`/leave-types/${type.id}/edit`}
-                                                    >
-                                                        <Pencil className="h-4 w-4" />
-                                                    </Link>
-                                                </Button>
-                                            )}
-                                            {mayDelete && (
-                                                <Button
-                                                    variant="ghost"
-                                                    size="icon"
-                                                    onClick={() =>
-                                                        setDeletingType(type)
-                                                    }
-                                                    title={__('Delete')}
-                                                >
-                                                    <Trash2 className="h-4 w-4 text-destructive" />
-                                                </Button>
-                                            )}
-                                        </div>
-                                    </td>
-                                </tr>
-                            ))}
-                            {filteredTypes.length === 0 && (
+                        <tbody className="divide-y text-sm">
+                            {visible.length === 0 ? (
                                 <tr>
-                                    <td
-                                        colSpan={5}
-                                        className="p-8 text-center text-muted-foreground"
-                                    >
-                                        {__('No leave types found.')}
+                                    <td colSpan={columnCount}>
+                                        {leaveTypes.length === 0 ? (
+                                            <EmptyState
+                                                icon={
+                                                    <ClipboardList className="size-6" />
+                                                }
+                                                title={__('No leave types yet')}
+                                                description={__(
+                                                    'Add the kinds of leave employees can request.',
+                                                )}
+                                                action={
+                                                    mayManage && (
+                                                        <Button
+                                                            variant="outline"
+                                                            onClick={() =>
+                                                                openForm(null)
+                                                            }
+                                                            className="cursor-pointer gap-2"
+                                                        >
+                                                            <Plus className="size-4" />
+                                                            {__(
+                                                                'Add Leave Type',
+                                                            )}
+                                                        </Button>
+                                                    )
+                                                }
+                                            />
+                                        ) : (
+                                            <EmptyState
+                                                icon={
+                                                    <ClipboardList className="size-6" />
+                                                }
+                                                title={__(
+                                                    'No leave types match your search',
+                                                )}
+                                            />
+                                        )}
                                     </td>
                                 </tr>
+                            ) : (
+                                visible.map((type) => (
+                                    <tr
+                                        key={type.id}
+                                        onClick={
+                                            mayManage
+                                                ? () => openForm(type)
+                                                : undefined
+                                        }
+                                        className={
+                                            mayManage ? tableRowClass : ''
+                                        }
+                                    >
+                                        <td className="px-6 py-4">
+                                            <Badge
+                                                variant="outline"
+                                                className="font-mono"
+                                            >
+                                                {type.code}
+                                            </Badge>
+                                        </td>
+                                        <td className="px-6 py-4">
+                                            <p className="font-medium text-foreground">
+                                                {type.name}
+                                            </p>
+                                            {type.description && (
+                                                <p className="line-clamp-1 text-xs text-muted-foreground">
+                                                    {type.description}
+                                                </p>
+                                            )}
+                                        </td>
+                                        <td className="px-6 py-4 text-right text-foreground tabular-nums">
+                                            {__(':count days', {
+                                                count: type.default_quota,
+                                            })}
+                                        </td>
+                                        <td className="px-6 py-4">
+                                            {type.requires_attachment ? (
+                                                <Badge
+                                                    variant="outline"
+                                                    className="gap-1.5 font-medium"
+                                                >
+                                                    <Paperclip className="size-3" />
+                                                    {__('Required')}
+                                                </Badge>
+                                            ) : (
+                                                <span className="text-muted-foreground">
+                                                    {__('Not Required')}
+                                                </span>
+                                            )}
+                                        </td>
+                                        <td className="px-6 py-4 text-right font-mono text-foreground tabular-nums">
+                                            {type.leave_requests_count ?? 0}
+                                        </td>
+                                        {mayManage && (
+                                            <td
+                                                className="px-6 py-4"
+                                                onClick={(e) =>
+                                                    e.stopPropagation()
+                                                }
+                                            >
+                                                <MasterDataRowActions
+                                                    onEdit={() =>
+                                                        openForm(type)
+                                                    }
+                                                    onDelete={() =>
+                                                        setDeleting(type)
+                                                    }
+                                                    deleteBlockedReason={
+                                                        usageOf(type) > 0
+                                                            ? __(
+                                                                  'Used by leave requests or balances',
+                                                              )
+                                                            : null
+                                                    }
+                                                />
+                                            </td>
+                                        )}
+                                    </tr>
+                                ))
                             )}
                         </tbody>
                     </table>
-                </div>
+                </TableCard>
             </div>
 
-            {/* Delete Confirmation Dialog */}
-            <Dialog
-                open={!!deletingType}
-                onOpenChange={() => setDeletingType(null)}
-            >
-                <DialogContent>
-                    <DialogHeader>
-                        <DialogTitle>{__('Delete Leave Type')}</DialogTitle>
-                        <DialogDescription>
-                            {__(
-                                'Are you sure you want to delete ":name"? This action cannot be undone.',
-                                { name: deletingType?.name },
-                            )}
-                        </DialogDescription>
-                    </DialogHeader>
-                    <DialogFooter>
-                        <Button
-                            variant="outline"
-                            onClick={() => setDeletingType(null)}
-                        >
-                            {__('Cancel')}
-                        </Button>
-                        <Button variant="destructive" onClick={handleDelete}>
-                            {__('Delete')}
-                        </Button>
-                    </DialogFooter>
-                </DialogContent>
-            </Dialog>
+            <LeaveTypeFormModal
+                key={formKey}
+                open={formOpen}
+                onOpenChange={setFormOpen}
+                leaveType={editing}
+            />
+
+            <ConfirmDeleteDialog
+                open={deleting !== null}
+                title={__('Delete Leave Type')}
+                description={__(
+                    'Are you sure you want to delete ":name"? This action cannot be undone.',
+                    { name: deleting?.name ?? '' },
+                )}
+                processing={deleteProcessing}
+                onCancel={() => setDeleting(null)}
+                onConfirm={destroyType}
+            />
         </>
     );
 }
 
 LeaveTypeIndex.layout = {
     breadcrumbs: [
-        {
-            title: __('Leave Types'),
-            href: leaveTypeIndex(),
-        },
+        { title: __('HR'), href: '#' },
+        { title: __('Leave Requests'), href: leaveRequestsIndex() },
+        { title: __('Leave Types'), href: leaveTypesIndex() },
     ],
 };

@@ -34,11 +34,7 @@ class InventoryIssue extends Model
     protected function casts(): array
     {
         return [
-            'inventory_request_id' => 'integer',
-            'warehouse_id' => 'integer',
             'issue_date' => 'date',
-            'issued_by' => 'integer',
-            'issued_by_id' => 'integer',
         ];
     }
 

@@ -6,82 +6,73 @@ use App\Http\Requests\MeetingDocumentStoreRequest;
 use App\Http\Requests\MeetingDocumentUpdateRequest;
 use App\Models\MeetingDocument;
 use Illuminate\Http\RedirectResponse;
-use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Storage;
 use Inertia\Inertia;
-use Inertia\Response;
 
 class MeetingDocumentController extends Controller
 {
     public function __construct()
     {
-        $this->middleware('permission:meeting.view|meeting.manage')->only(['index', 'show', 'create', 'edit']);
-        $this->middleware('permission:meeting.manage')->only(['store', 'update', 'destroy']);
+        $this->middleware('permission:meeting.manage');
     }
 
-    public function index(Request $request): Response
-    {
-        $meetingDocuments = MeetingDocument::with(['meeting', 'uploadedBy'])->get();
-
-        return Inertia::render('meetings/documents/index', [
-            'meetingDocuments' => $meetingDocuments,
-        ]);
-    }
-
-    public function create(Request $request): Response
-    {
-        return Inertia::render('meetings/documents/create');
-    }
-
+    /**
+     * Upload a document to the meeting's files.
+     */
     public function store(MeetingDocumentStoreRequest $request): RedirectResponse
     {
-        $meetingDocument = MeetingDocument::create($request->validated());
+        $data = $request->safe()->except('file');
 
-        $request->session()->flash('meetingDocument.id', $meetingDocument->id);
-
-        if ($request->header('X-Inertia')) {
-            return redirect()->back()->with('success', __('Document uploaded successfully.'));
-        }
-
-        return redirect()->route('meeting-documents.index')->with('success', __('Document uploaded successfully.'));
-    }
-
-    public function show(Request $request, MeetingDocument $meetingDocument): Response
-    {
-        $meetingDocument->load(['meeting', 'uploadedBy']);
-
-        return Inertia::render('meetings/documents/show', [
-            'meetingDocument' => $meetingDocument,
+        MeetingDocument::create([
+            ...$data,
+            'file_path' => $request->file('file')->store('meeting-documents', 'public'),
+            'uploaded_at' => now(),
+            'uploaded_by_id' => $data['uploaded_by'],
         ]);
+
+        Inertia::flash('toast', ['type' => 'success', 'message' => __('Document uploaded successfully.')]);
+
+        return back();
     }
 
-    public function edit(Request $request, MeetingDocument $meetingDocument): Response
-    {
-        return Inertia::render('meetings/documents/edit', [
-            'meetingDocument' => $meetingDocument,
-        ]);
-    }
-
+    /**
+     * Rename or reclassify a document, replacing its file when a new one is sent.
+     */
     public function update(MeetingDocumentUpdateRequest $request, MeetingDocument $meetingDocument): RedirectResponse
     {
-        $meetingDocument->update($request->validated());
+        $data = [
+            ...$request->safe()->except('file'),
+            'uploaded_by_id' => $request->validated('uploaded_by'),
+        ];
+        $previousPath = null;
 
-        $request->session()->flash('meetingDocument.id', $meetingDocument->id);
-
-        if ($request->header('X-Inertia')) {
-            return redirect()->back()->with('success', __('Document updated successfully.'));
+        if ($request->hasFile('file')) {
+            $previousPath = $meetingDocument->file_path;
+            $data['file_path'] = $request->file('file')->store('meeting-documents', 'public');
+            $data['uploaded_at'] = now();
         }
 
-        return redirect()->route('meeting-documents.index')->with('success', __('Document updated successfully.'));
+        $meetingDocument->update($data);
+
+        if ($previousPath) {
+            Storage::disk('public')->delete($previousPath);
+        }
+
+        Inertia::flash('toast', ['type' => 'success', 'message' => __('Document updated successfully.')]);
+
+        return back();
     }
 
-    public function destroy(Request $request, MeetingDocument $meetingDocument): RedirectResponse
+    public function destroy(MeetingDocument $meetingDocument): RedirectResponse
     {
         $meetingDocument->delete();
 
-        if ($request->header('X-Inertia')) {
-            return redirect()->back()->with('success', __('Document deleted successfully.'));
+        if ($meetingDocument->file_path) {
+            Storage::disk('public')->delete($meetingDocument->file_path);
         }
 
-        return redirect()->route('meeting-documents.index')->with('success', __('Document deleted successfully.'));
+        Inertia::flash('toast', ['type' => 'success', 'message' => __('Document deleted successfully.')]);
+
+        return back();
     }
 }

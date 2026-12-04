@@ -21,12 +21,10 @@ use App\Http\Controllers\Acl\PositionNomenclatureResponsibilityController;
 use App\Http\Controllers\Acl\PositionResponsibilityController;
 use App\Http\Controllers\Acl\RoleController;
 use App\Http\Controllers\Acl\UserController;
-use App\Http\Controllers\ActivityController;
 use App\Http\Controllers\AssetController;
 use App\Http\Controllers\AssetGrantController;
 use App\Http\Controllers\AssignmentController;
 use App\Http\Controllers\AssignmentProgressController;
-use App\Http\Controllers\AttendanceController;
 use App\Http\Controllers\BookController;
 use App\Http\Controllers\BuildingController;
 use App\Http\Controllers\CertificationController;
@@ -40,10 +38,10 @@ use App\Http\Controllers\CommitteeMemberController;
 use App\Http\Controllers\CommitteeProgressController;
 use App\Http\Controllers\CommitteeTaskController;
 use App\Http\Controllers\CommitteeTaskProgressController;
+use App\Http\Controllers\DashboardController;
 use App\Http\Controllers\DocumentController;
 use App\Http\Controllers\DocumentRevisionController;
 use App\Http\Controllers\DocumentTypeController;
-use App\Http\Controllers\EptController;
 use App\Http\Controllers\EquipmentAuditController;
 use App\Http\Controllers\EquipmentCategoryController;
 use App\Http\Controllers\EquipmentController;
@@ -64,21 +62,26 @@ use App\Http\Controllers\EventController;
 use App\Http\Controllers\EventDocumentController;
 use App\Http\Controllers\EventRegistrationController;
 use App\Http\Controllers\EventReminderController;
+use App\Http\Controllers\Hr\AccountController;
+use App\Http\Controllers\Hr\EmployeeAccountController;
 use App\Http\Controllers\Hr\EmployeeAttendanceController;
 use App\Http\Controllers\Hr\EmployeeAttendanceReportController;
 use App\Http\Controllers\Hr\EmployeeCertificationController;
 use App\Http\Controllers\Hr\EmployeeController;
 use App\Http\Controllers\Hr\EmployeeEducationHistoryController;
 use App\Http\Controllers\Hr\EmployeeFamilyMemberController;
+use App\Http\Controllers\Hr\EmployeeFunctionalHistoryController;
 use App\Http\Controllers\Hr\EmployeePositionHistoryController;
 use App\Http\Controllers\Hr\EmployeeRankController;
 use App\Http\Controllers\Hr\EmployeeRankHistoryController;
+use App\Http\Controllers\Hr\EmployeeSyncController;
+use App\Http\Controllers\Hr\EmployeeTransferController;
 use App\Http\Controllers\Hr\HolidayController;
 use App\Http\Controllers\Hr\LeaveRequestController;
 use App\Http\Controllers\Hr\LeaveTypeController;
 use App\Http\Controllers\Hr\NomenclatureClassificationHistoryController;
 use App\Http\Controllers\Hr\OvertimeRequestController;
-use App\Http\Controllers\Hr\PositionFunctionalHistoryController;
+use App\Http\Controllers\Hr\SisterAccountController;
 use App\Http\Controllers\Hr\StudentController;
 use App\Http\Controllers\Hr\TrainingController;
 use App\Http\Controllers\Inventory\InventoryController;
@@ -100,11 +103,6 @@ use App\Http\Controllers\MeetingParticipantController;
 use App\Http\Controllers\MeetingRefreshmentItemController;
 use App\Http\Controllers\MeetingRefreshmentRequestController;
 use App\Http\Controllers\OvertimeApprovalController;
-use App\Http\Controllers\PerformanceController;
-use App\Http\Controllers\PerformanceVerificationController;
-use App\Http\Controllers\PeriodController;
-use App\Http\Controllers\PeriodMonthController;
-use App\Http\Controllers\PeriodOrganizationController;
 use App\Http\Controllers\PersonalLeaveRequestController;
 use App\Http\Controllers\PersonalOvertimeRequestController;
 use App\Http\Controllers\RoomController;
@@ -113,17 +111,11 @@ use App\Http\Controllers\RoomMaintenanceRequestFileController;
 use App\Http\Controllers\RoomMaintenanceRequestLogController;
 use App\Http\Controllers\RoomMaintenanceRequestLogFileController;
 use App\Http\Controllers\RoomUsageController;
-use App\Http\Controllers\RubricCategoryController;
-use App\Http\Controllers\RubricController;
-use App\Http\Controllers\RubricRegulationController;
-use App\Http\Controllers\ValidatorController;
-use App\Models\Organization;
 use App\Models\Permission;
 use App\Models\Role;
 use App\Models\User;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Route;
-use Inertia\Inertia;
 
 Route::get('/', fn () => Auth::check()
     ? redirect()->route('dashboard')
@@ -176,7 +168,7 @@ if (config('app.debug')) {
 }
 
 Route::middleware(['auth', 'verified'])->group(function () {
-    Route::inertia('dashboard', 'dashboard')->middleware('permission:dashboard.view')->name('dashboard');
+    Route::get('dashboard', DashboardController::class)->middleware('permission:dashboard.view')->name('dashboard');
 
     Route::resource('users', UserController::class);
     Route::patch('users/{user}/toggle-status', [UserController::class, 'toggleStatus'])
@@ -184,57 +176,79 @@ Route::middleware(['auth', 'verified'])->group(function () {
 
     Route::resource('organizations', OrganizationController::class)
         ->only(['index'])
-        ->middleware('permission:organization.view');
-    Route::get('organizations/structure', function () {
-        return Inertia::render('organizations/structure', [
-            'organizations' => Organization::query()
-                ->with('organizationType:id,name,level')
-                ->orderBy('name')
-                ->get(),
-        ]);
-    })->middleware('permission:organization.view')->name('organizations.structure');
+        ->middleware('permission:organization.view|organization.manage');
+    Route::get('organizations/structure', [OrganizationController::class, 'structure'])
+        ->middleware('permission:organization.view|organization.manage')
+        ->name('organizations.structure');
     Route::resource('organizations', OrganizationController::class)
         ->only(['show'])
-        ->middleware('permission:organization.view');
+        ->middleware('permission:organization.view|organization.manage');
     Route::resource('organizations', OrganizationController::class)
         ->only(['store', 'update', 'destroy'])
         ->middleware('permission:organization.manage');
     Route::resource('organization-positions', OrganizationPositionController::class)
+        ->only(['index', 'show'])
+        ->middleware('permission:organization.view|organization.manage');
+    Route::resource('organization-positions', OrganizationPositionController::class)
         ->only(['store', 'update', 'destroy'])
         ->middleware('permission:organization.manage');
     Route::resource('organization-types', OrganizationTypeController::class)
-        ->only(['index', 'store', 'update', 'destroy'])
+        ->only(['index'])
+        ->middleware('permission:organization.view|organization.manage');
+    Route::resource('organization-types', OrganizationTypeController::class)
+        ->only(['store', 'update', 'destroy'])
         ->middleware('permission:organization.manage');
 
     Route::get('positions/organization-positions', [PositionController::class, 'organizationPositions'])
         ->name('positions.organization-positions');
-    Route::resource('positions', PositionController::class);
+    Route::resource('positions', PositionController::class)->except(['create', 'edit']);
     Route::post('position-responsibilities', [PositionResponsibilityController::class, 'store'])->name('position-responsibilities.store');
     Route::patch('position-responsibilities/{responsibility}', [PositionResponsibilityController::class, 'update'])->name('position-responsibilities.update');
     Route::delete('position-responsibilities/{responsibility}', [PositionResponsibilityController::class, 'destroy'])->name('position-responsibilities.destroy');
 
-    Route::resource('position-nomenclatures', PositionNomenclatureController::class);
-    Route::resource('functional-positions', FunctionalPositionController::class);
+    Route::resource('position-nomenclatures', PositionNomenclatureController::class)->except(['create', 'edit']);
+    Route::resource('functional-positions', FunctionalPositionController::class)->except(['create', 'edit']);
 
     Route::resource('employee-types', EmployeeTypeController::class);
     Route::resource('employment-contracts', EmploymentContractController::class);
     Route::resource('employment-types', EmploymentTypeController::class);
 
+    // Registered before the resource so 'export' is not read as an employee id.
+    Route::get('employees/export', [EmployeeController::class, 'export'])->name('employees.export');
     Route::resource('employees', EmployeeController::class);
+    Route::post('employees/{employee}/sync/{account}', [EmployeeSyncController::class, 'store'])
+        ->middleware('permission:hr.manage')
+        ->name('employees.sync');
+
+    Route::get('employee-transfers', [EmployeeTransferController::class, 'index'])->name('employee-transfers.index');
+    Route::post('employee-transfers', [EmployeeTransferController::class, 'store'])->name('employee-transfers.store');
+    Route::post('employee-transfers/{employeeTransfer}/approve', [EmployeeTransferController::class, 'approve'])->name('employee-transfers.approve');
+    Route::post('employee-transfers/{employeeTransfer}/reject', [EmployeeTransferController::class, 'reject'])->name('employee-transfers.reject');
+    Route::post('employee-transfers/{employeeTransfer}/cancel', [EmployeeTransferController::class, 'cancel'])->name('employee-transfers.cancel');
+
+    Route::middleware('permission:hr.admin')->group(function () {
+        Route::resource('accounts', AccountController::class)->except(['create', 'edit']);
+        Route::resource('accounts.employee-accounts', EmployeeAccountController::class)
+            ->only(['store', 'update', 'destroy'])
+            ->scoped(['employee_account' => 'id']);
+
+        Route::get('sister-accounts', [SisterAccountController::class, 'index'])->name('sister-accounts.index');
+        Route::post('sister-accounts/sync', [SisterAccountController::class, 'sync'])->name('sister-accounts.sync');
+    });
     Route::resource('students', StudentController::class);
     Route::get('employee-attendances/reports', [EmployeeAttendanceReportController::class, 'index'])
         ->name('employee-attendances.reports.index');
     Route::get('employee-attendances/reports/{employee}', [EmployeeAttendanceReportController::class, 'show'])
         ->name('employee-attendances.reports.show');
-    Route::resource('employee-attendances', EmployeeAttendanceController::class);
+    Route::resource('employee-attendances', EmployeeAttendanceController::class)->except(['create', 'edit']);
     Route::resource('holidays', HolidayController::class)->only(['index', 'store', 'show', 'update', 'destroy']);
 
-    Route::resource('leave-types', LeaveTypeController::class);
+    Route::resource('leave-types', LeaveTypeController::class)->only(['index', 'store', 'update', 'destroy']);
     Route::resource('employee-ranks', EmployeeRankController::class);
-    Route::resource('leave-requests', LeaveRequestController::class);
+    Route::resource('leave-requests', LeaveRequestController::class)->only(['index', 'store', 'show', 'destroy']);
     Route::post('leave-requests/{leave_request}/approve', [LeaveRequestController::class, 'approve'])->name('leave-requests.approve');
     Route::post('leave-requests/{leave_request}/reject', [LeaveRequestController::class, 'reject'])->name('leave-requests.reject');
-    Route::resource('personal-leave-requests', PersonalLeaveRequestController::class)->only(['index', 'create', 'store', 'show']);
+    Route::resource('personal-leave-requests', PersonalLeaveRequestController::class)->only(['index', 'store', 'show']);
     Route::resource('personal-overtime-requests', PersonalOvertimeRequestController::class);
     Route::get('personal-overtime-requests/{personal_overtime_request}/report', [PersonalOvertimeRequestController::class, 'report'])->name('personal-overtime-requests.report');
     Route::post('personal-overtime-requests/{personal_overtime_request}/complete', [PersonalOvertimeRequestController::class, 'complete'])->name('personal-overtime-requests.complete');
@@ -255,9 +269,9 @@ Route::middleware(['auth', 'verified'])->group(function () {
         Route::post('overtime-approvals/{overtime_request}/reject', [OvertimeApprovalController::class, 'reject'])->name('overtime-approvals.reject');
     });
 
-    Route::resource('overtime-requests', OvertimeRequestController::class);
-    Route::resource('trainings', TrainingController::class);
-    Route::resource('certifications', CertificationController::class);
+    Route::resource('overtime-requests', OvertimeRequestController::class)->only(['index', 'store', 'show', 'destroy']);
+    Route::resource('trainings', TrainingController::class)->except(['create', 'edit']);
+    Route::resource('certifications', CertificationController::class)->except(['create', 'edit']);
     Route::post('overtime-requests/{overtime_request}/approve', [OvertimeRequestController::class, 'approve'])->name('overtime-requests.approve');
     Route::post('overtime-requests/{overtime_request}/reject', [OvertimeRequestController::class, 'reject'])->name('overtime-requests.reject');
 
@@ -273,9 +287,9 @@ Route::middleware(['auth', 'verified'])->group(function () {
     Route::patch('employee-certifications/{employeeCertification}', [EmployeeCertificationController::class, 'update'])->name('employee-certifications.update');
     Route::delete('employee-certifications/{employeeCertification}', [EmployeeCertificationController::class, 'destroy'])->name('employee-certifications.destroy');
 
-    Route::post('position-functional-histories', [PositionFunctionalHistoryController::class, 'store'])->name('position-functional-histories.store');
-    Route::patch('position-functional-histories/{history}', [PositionFunctionalHistoryController::class, 'update'])->name('position-functional-histories.update');
-    Route::delete('position-functional-histories/{history}', [PositionFunctionalHistoryController::class, 'destroy'])->name('position-functional-histories.destroy');
+    Route::post('employee-functional-histories', [EmployeeFunctionalHistoryController::class, 'store'])->name('employee-functional-histories.store');
+    Route::patch('employee-functional-histories/{history}', [EmployeeFunctionalHistoryController::class, 'update'])->name('employee-functional-histories.update');
+    Route::delete('employee-functional-histories/{history}', [EmployeeFunctionalHistoryController::class, 'destroy'])->name('employee-functional-histories.destroy');
 
     Route::post('nomenclature-classification-histories', [NomenclatureClassificationHistoryController::class, 'store'])->name('nomenclature-classification-histories.store');
     Route::patch('nomenclature-classification-histories/{history}', [NomenclatureClassificationHistoryController::class, 'update'])->name('nomenclature-classification-histories.update');
@@ -298,12 +312,14 @@ Route::middleware(['auth', 'verified'])->group(function () {
     Route::patch('position-nomenclature-classifications/{classification}', [PositionNomenclatureClassificationController::class, 'update'])->name('position-nomenclature-classifications.update');
     Route::delete('position-nomenclature-classifications/{classification}', [PositionNomenclatureClassificationController::class, 'destroy'])->name('position-nomenclature-classifications.destroy');
 
-    Route::resource('roles', RoleController::class)
-        ->except('show');
+    Route::resource('roles', RoleController::class);
 
     Route::get('permissions', [PermissionController::class, 'index'])
-        ->middleware('permission:account.view')
+        ->middleware('permission:account.view|account.manage')
         ->name('permissions.index');
+    Route::get('permissions/{permission}', [PermissionController::class, 'show'])
+        ->middleware('permission:account.view|account.manage')
+        ->name('permissions.show');
     Route::post('permissions', [PermissionController::class, 'store'])
         ->middleware('permission:account.manage')
         ->name('permissions.store');
@@ -314,18 +330,18 @@ Route::middleware(['auth', 'verified'])->group(function () {
         ->middleware('permission:account.manage')
         ->name('permissions.destroy');
 
-    Route::resource('research', ResearchController::class);
-    Route::resource('research-members', ResearchMemberController::class);
-    Route::resource('community-services', CommunityServiceController::class);
-    Route::resource('community-service-members', CommunityServiceMemberController::class);
-    Route::resource('publications', PublicationController::class);
-    Route::resource('publication-authors', PublicationAuthorController::class);
-    Route::resource('books', BookController::class);
+    Route::resource('research', ResearchController::class)->except(['create', 'edit']);
+    Route::resource('research-members', ResearchMemberController::class)->only(['store', 'update', 'destroy']);
+    Route::resource('community-services', CommunityServiceController::class)->except(['create', 'edit']);
+    Route::resource('community-service-members', CommunityServiceMemberController::class)->only(['store', 'update', 'destroy']);
+    Route::resource('publications', PublicationController::class)->except(['create', 'edit']);
+    Route::resource('publication-authors', PublicationAuthorController::class)->only(['store', 'update', 'destroy']);
+    Route::resource('books', BookController::class)->except(['create', 'edit']);
 
     // Asset & Facilities Module
     Route::middleware('permission:room.view')->group(function () {
         Route::resource('buildings', BuildingController::class)->except(['create', 'edit']);
-        Route::resource('rooms', RoomController::class);
+        Route::resource('rooms', RoomController::class)->except(['create', 'edit']);
         Route::resource('assets', AssetController::class);
         Route::resource('asset-grants', AssetGrantController::class);
         Route::resource('room-maintenance-request-files', RoomMaintenanceRequestFileController::class);
@@ -337,20 +353,20 @@ Route::middleware(['auth', 'verified'])->group(function () {
 
     // Document Management Module
     Route::middleware('permission:document.view|document.manage')->group(function () {
-        Route::resource('document-types', DocumentTypeController::class);
+        Route::resource('document-types', DocumentTypeController::class)->only(['index', 'store', 'update', 'destroy']);
         Route::post('documents/{document}/publish', [DocumentController::class, 'publish'])->name('documents.publish');
         Route::post('documents/{document}/archive', [DocumentController::class, 'archive'])->name('documents.archive');
-        Route::resource('documents', DocumentController::class);
-        Route::resource('document-revisions', DocumentRevisionController::class);
+        Route::resource('documents', DocumentController::class)->except(['create', 'edit']);
+        Route::resource('document-revisions', DocumentRevisionController::class)->only(['store', 'update', 'destroy']);
     });
 
-    Route::resource('room-maintenance-requests', RoomMaintenanceRequestController::class);
+    Route::resource('room-maintenance-requests', RoomMaintenanceRequestController::class)->only(['index', 'store', 'show', 'destroy']);
     Route::post('room-maintenance-requests/{room_maintenance_request}/respond', [RoomMaintenanceRequestController::class, 'respond'])->name('room-maintenance-requests.respond');
     Route::post('room-maintenance-requests/{room_maintenance_request}/log', [RoomMaintenanceRequestController::class, 'addLog'])->name('room-maintenance-requests.add-log');
     Route::post('room-maintenance-requests/{room_maintenance_request}/verify', [RoomMaintenanceRequestController::class, 'verify'])->name('room-maintenance-requests.verify');
 
     Route::get('room-usages/report', [RoomUsageController::class, 'report'])->name('room-usages.report');
-    Route::resource('room-usages', RoomUsageController::class)->except(['edit', 'update']);
+    Route::resource('room-usages', RoomUsageController::class)->only(['index', 'store', 'show', 'destroy']);
     Route::post('room-usages/{room_usage}/approve', [RoomUsageController::class, 'approve'])->name('room-usages.approve');
     Route::post('room-usages/{room_usage}/reject', [RoomUsageController::class, 'reject'])->name('room-usages.reject');
 
@@ -359,6 +375,7 @@ Route::middleware(['auth', 'verified'])->group(function () {
         Route::resource('categories', ItemCategoryController::class)
             ->names('inventory-categories');
         Route::resource('items', ItemController::class)
+            ->except(['create', 'edit'])
             ->names('inventory-items');
         Route::resource('warehouses', WarehouseController::class)
             ->names('inventory-warehouses');
@@ -367,7 +384,8 @@ Route::middleware(['auth', 'verified'])->group(function () {
 
         Route::resource('procurements', InventoryProcurementController::class)
             ->names('inventory-procurements')
-            ->parameters(['procurements' => 'inventory_procurement']);
+            ->parameters(['procurements' => 'inventory_procurement'])
+            ->except(['edit']);
         Route::post('procurements/{inventory_procurement}/approve', [InventoryProcurementController::class, 'approve'])
             ->name('inventory-procurements.approve');
         Route::post('procurements/{inventory_procurement}/reject', [InventoryProcurementController::class, 'reject'])
@@ -378,7 +396,8 @@ Route::middleware(['auth', 'verified'])->group(function () {
 
         Route::resource('requests', InventoryRequestController::class)
             ->names('inventory-requests')
-            ->parameters(['requests' => 'inventory_request']);
+            ->parameters(['requests' => 'inventory_request'])
+            ->except(['edit']);
         Route::post('requests/{inventory_request}/approve', [InventoryRequestController::class, 'approve'])
             ->name('inventory-requests.approve');
         Route::post('requests/{inventory_request}/reject', [InventoryRequestController::class, 'reject'])
@@ -419,16 +438,6 @@ Route::middleware(['auth', 'verified'])->group(function () {
                 ->names('equipment-maintenance-activities')
                 ->parameters(['maintenance-activities' => 'equipmentMaintenanceActivity']);
 
-            Route::post('usages/{equipmentUsage}/return', [EquipmentUsageController::class, 'return'])
-                ->name('equipment-usages.return');
-
-            Route::post('distributions/{equipmentDistribution}/accept', [EquipmentDistributionController::class, 'accept'])
-                ->name('equipment-distributions.accept');
-            Route::post('distributions/{equipmentDistribution}/reject', [EquipmentDistributionController::class, 'reject'])
-                ->name('equipment-distributions.reject');
-            Route::post('distributions/{equipmentDistribution}/return', [EquipmentDistributionController::class, 'return'])
-                ->name('equipment-distributions.return');
-
             Route::resource('audits', EquipmentAuditController::class)
                 ->names('equipment-audits')
                 ->parameters(['audits' => 'equipmentAudit'])
@@ -447,11 +456,11 @@ Route::middleware(['auth', 'verified'])->group(function () {
             Route::resource('models', EquipmentModelController::class)
                 ->names('equipment-models')
                 ->parameters(['models' => 'equipmentModel'])
-                ->except(['index', 'show']);
+                ->except(['index', 'show', 'create', 'edit']);
             Route::resource('equipment', EquipmentController::class)
                 ->names('equipment')
                 ->parameters(['equipment' => 'equipment'])
-                ->except(['index', 'show']);
+                ->except(['index', 'show', 'create', 'edit']);
             Route::resource('documents', EquipmentDocumentController::class)
                 ->names('equipment-documents')
                 ->parameters(['documents' => 'equipmentDocument'])
@@ -459,9 +468,13 @@ Route::middleware(['auth', 'verified'])->group(function () {
             Route::resource('procurements', EquipmentProcurementController::class)
                 ->names('equipment-procurements')
                 ->parameters(['procurements' => 'equipmentProcurement'])
-                ->except(['index', 'show']);
+                ->only(['store', 'update', 'destroy']);
             Route::post('procurements/{equipmentProcurement}/cancel', [EquipmentProcurementController::class, 'cancel'])
                 ->name('equipment-procurements.cancel');
+            Route::post('procurements/{equipmentProcurement}/approve', [EquipmentProcurementController::class, 'approve'])
+                ->name('equipment-procurements.approve');
+            Route::post('procurements/{equipmentProcurement}/reject', [EquipmentProcurementController::class, 'reject'])
+                ->name('equipment-procurements.reject');
             Route::resource('receipts', EquipmentReceiptController::class)
                 ->names('equipment-receipts')
                 ->parameters(['receipts' => 'equipmentReceipt'])
@@ -469,18 +482,8 @@ Route::middleware(['auth', 'verified'])->group(function () {
 
             Route::resource('distributions', EquipmentDistributionController::class)
                 ->names('equipment-distributions')
-                ->parameters(['distributions' => 'equipmentDistribution']);
-            Route::middleware('permission:equipment.maintenance-request|equipment.view|equipment.manage')->group(function () {
-                Route::resource('maintenance-requests', EquipmentMaintenanceRequestController::class)
-                    ->names('equipment-maintenance-requests')
-                    ->parameters(['maintenance-requests' => 'equipment_maintenance_request']);
-                Route::post('maintenance-requests/{equipment_maintenance_request}/respond', [EquipmentMaintenanceRequestController::class, 'respond'])
-                    ->name('equipment-maintenance-requests.respond');
-                Route::post('maintenance-requests/{equipment_maintenance_request}/activity', [EquipmentMaintenanceRequestController::class, 'addActivity'])
-                    ->name('equipment-maintenance-requests.add-activity');
-                Route::post('maintenance-requests/{equipment_maintenance_request}/verify', [EquipmentMaintenanceRequestController::class, 'verify'])
-                    ->name('equipment-maintenance-requests.verify');
-            });
+                ->parameters(['distributions' => 'equipmentDistribution'])
+                ->only(['store', 'update', 'destroy']);
 
             Route::post('usages/{equipmentUsage}/approve', [EquipmentUsageApprovalController::class, 'approve'])
                 ->name('equipment-usages.approve');
@@ -488,11 +491,41 @@ Route::middleware(['auth', 'verified'])->group(function () {
                 ->name('equipment-usages.reject');
         });
 
+        // Anyone who uses equipment can report a problem with it; the policy decides who sees and does what.
+        Route::middleware('permission:equipment.maintenance-request|equipment.view|equipment.borrow|equipment.manage|maintenance.view|maintenance.manage')->group(function () {
+            Route::resource('maintenance-requests', EquipmentMaintenanceRequestController::class)
+                ->names('equipment-maintenance-requests')
+                ->parameters(['maintenance-requests' => 'equipment_maintenance_request'])
+                ->except(['create', 'edit']);
+            Route::post('maintenance-requests/{equipment_maintenance_request}/respond', [EquipmentMaintenanceRequestController::class, 'respond'])
+                ->name('equipment-maintenance-requests.respond');
+            Route::post('maintenance-requests/{equipment_maintenance_request}/activity', [EquipmentMaintenanceRequestController::class, 'addActivity'])
+                ->name('equipment-maintenance-requests.add-activity');
+            Route::post('maintenance-requests/{equipment_maintenance_request}/verify', [EquipmentMaintenanceRequestController::class, 'verify'])
+                ->name('equipment-maintenance-requests.verify');
+        });
+
         Route::middleware('permission:equipment.borrow|equipment.manage')->group(function () {
             Route::resource('usages', EquipmentUsageController::class)
                 ->names('equipment-usages')
                 ->parameters(['usages' => 'equipmentUsage'])
-                ->only(['index', 'show', 'create', 'store', 'edit', 'update', 'destroy']);
+                ->only(['index', 'show', 'create', 'store', 'update', 'destroy']);
+            Route::post('usages/{equipmentUsage}/return', [EquipmentUsageController::class, 'return'])
+                ->name('equipment-usages.return');
+        });
+
+        // Recipients see and answer the distributions they receive; managers see them all.
+        Route::middleware('permission:equipment.view|equipment.manage')->group(function () {
+            Route::resource('distributions', EquipmentDistributionController::class)
+                ->names('equipment-distributions')
+                ->parameters(['distributions' => 'equipmentDistribution'])
+                ->only(['index', 'show']);
+            Route::post('distributions/{equipmentDistribution}/accept', [EquipmentDistributionController::class, 'accept'])
+                ->name('equipment-distributions.accept');
+            Route::post('distributions/{equipmentDistribution}/reject', [EquipmentDistributionController::class, 'reject'])
+                ->name('equipment-distributions.reject');
+            Route::post('distributions/{equipmentDistribution}/return', [EquipmentDistributionController::class, 'return'])
+                ->name('equipment-distributions.return');
         });
 
         Route::middleware('permission:equipment.manage')->group(function () {
@@ -520,145 +553,41 @@ Route::middleware(['auth', 'verified'])->group(function () {
     });
 
     Route::middleware('permission:committee.manage')->group(function () {
-        Route::resource('committees', CommitteeController::class)->except(['index', 'show']);
-        Route::resource('committee-members', CommitteeMemberController::class)->except(['index', 'show']);
-        Route::resource('committee-tasks', CommitteeTaskController::class)->except(['index', 'show']);
-        Route::resource('committee-task-progresses', CommitteeTaskProgressController::class)->except(['index', 'show']);
-        Route::resource('committee-progresses', CommitteeProgressController::class)->except(['index', 'show']);
-        Route::resource('committee-budgets', CommitteeBudgetController::class)->except(['index', 'show']);
-        Route::resource('committee-budget-items', CommitteeBudgetItemController::class)->except(['index', 'show']);
-        Route::resource('committee-expenses', CommitteeExpenseController::class)->except(['index', 'show']);
-        Route::resource('committee-expense-items', CommitteeExpenseItemController::class)->except(['index', 'show']);
-        Route::resource('committee-documents', CommitteeDocumentController::class)->except(['index', 'show']);
+        Route::resource('committees', CommitteeController::class)->only(['store', 'update', 'destroy']);
+        Route::resource('committee-members', CommitteeMemberController::class)->only(['store', 'update', 'destroy']);
+        Route::resource('committee-tasks', CommitteeTaskController::class)->only(['store', 'update', 'destroy']);
+        Route::resource('committee-task-progresses', CommitteeTaskProgressController::class)->only(['store', 'update', 'destroy']);
+        Route::resource('committee-progresses', CommitteeProgressController::class)->only(['store', 'update', 'destroy']);
+        Route::resource('committee-budgets', CommitteeBudgetController::class)->only(['store', 'update', 'destroy']);
+        Route::resource('committee-budget-items', CommitteeBudgetItemController::class)->only(['store', 'update', 'destroy']);
+        Route::resource('committee-expenses', CommitteeExpenseController::class)->only(['store', 'update', 'destroy']);
+        Route::resource('committee-expense-items', CommitteeExpenseItemController::class)->only(['store', 'update', 'destroy']);
+        Route::resource('committee-documents', CommitteeDocumentController::class)->only(['store', 'update', 'destroy']);
     });
 
-    Route::middleware('permission:committee.view')->group(function () {
+    Route::middleware('permission:committee.view|committee.manage')->group(function () {
         Route::resource('committees', CommitteeController::class)->only(['index', 'show']);
-        Route::resource('committee-members', CommitteeMemberController::class)->only(['index', 'show']);
-        Route::resource('committee-tasks', CommitteeTaskController::class)->only(['index', 'show']);
-        Route::resource('committee-task-progresses', CommitteeTaskProgressController::class)->only(['index', 'show']);
-        Route::resource('committee-progresses', CommitteeProgressController::class)->only(['index', 'show']);
-        Route::resource('committee-budgets', CommitteeBudgetController::class)->only(['index', 'show']);
-        Route::resource('committee-budget-items', CommitteeBudgetItemController::class)->only(['index', 'show']);
-        Route::resource('committee-expenses', CommitteeExpenseController::class)->only(['index', 'show']);
-        Route::resource('committee-expense-items', CommitteeExpenseItemController::class)->only(['index', 'show']);
-        Route::resource('committee-documents', CommitteeDocumentController::class)->only(['index', 'show']);
     });
 
-    Route::middleware('permission:period.manage')->group(function () {
-        Route::patch('periods/{period}/toggle-status', [PeriodController::class, 'toggleStatus'])->name('periods.toggle-status');
-        Route::resource('periods', PeriodController::class)->except(['create', 'edit']);
-
-        Route::scopeBindings()->group(function () {
-            Route::post('periods/{period}/months', [PeriodMonthController::class, 'store'])->name('period-months.store');
-            Route::patch('periods/{period}/months/{month}', [PeriodMonthController::class, 'update'])->name('period-months.update');
-            Route::delete('periods/{period}/months/{month}', [PeriodMonthController::class, 'destroy'])->name('period-months.destroy');
-
-            Route::get('periods/{period}/organizations', [PeriodOrganizationController::class, 'index'])->name('period-organizations.index');
-            Route::post('periods/{period}/organizations/sync', [PeriodOrganizationController::class, 'sync'])->name('period-organizations.sync');
-            Route::patch('periods/{period}/organizations/{organization}', [PeriodOrganizationController::class, 'update'])->name('period-organizations.update');
-        });
-    });
-
-    // Manage routes are registered first so 'rubrics/create' is not captured by 'rubrics/{rubric}'.
-    Route::middleware('permission:rubric.manage')->group(function () {
-        Route::patch('rubrics/{rubric}/toggle-status', [RubricController::class, 'toggleStatus'])->name('rubrics.toggle-status');
-        Route::resource('rubrics', RubricController::class)->except(['index', 'show']);
-        Route::resource('rubric-categories', RubricCategoryController::class)->only(['store', 'update', 'destroy']);
-        Route::patch('rubric-regulations/{rubric_regulation}/toggle-status', [RubricRegulationController::class, 'toggleStatus'])->name('rubric-regulations.toggle-status');
-        Route::resource('rubric-regulations', RubricRegulationController::class)->only(['store', 'update', 'destroy']);
-    });
-
-    Route::middleware('permission:rubric.view|rubric.manage')->group(function () {
-        Route::resource('rubrics', RubricController::class)->only(['index', 'show']);
-        Route::get('rubric-categories', [RubricCategoryController::class, 'index'])->name('rubric-categories.index');
-        Route::get('rubric-regulations', [RubricRegulationController::class, 'index'])->name('rubric-regulations.index');
-    });
-
-    // Manage routes are registered first so 'attendances/create' is not captured by 'attendances/{attendance}'.
-    Route::middleware('permission:attendance.manage')->group(function () {
-        Route::resource('attendances', AttendanceController::class)->except(['index', 'show']);
-    });
-
-    Route::middleware('permission:attendance.view|attendance.manage')->group(function () {
-        Route::resource('attendances', AttendanceController::class)->only(['index', 'show']);
-    });
-
-    Route::middleware('permission:ept.manage')->group(function () {
-        Route::resource('epts', EptController::class)->only(['store', 'update', 'destroy']);
-    });
-
-    Route::middleware('permission:ept.view|ept.manage')->group(function () {
-        Route::resource('epts', EptController::class)->only(['index', 'show']);
-    });
-
-    // Access comes from being an activity's verifier (or a verifier's supervisor), checked in the controller.
-    Route::get('performance-verifications', [PerformanceVerificationController::class, 'index'])->name('performance-verifications.index');
-    Route::get('performance-verifications/{activity}', [PerformanceVerificationController::class, 'show'])->name('performance-verifications.show');
-    Route::post('performance-verifications/performances/{performance}', [PerformanceVerificationController::class, 'verify'])->name('performance-verifications.verify');
-    Route::get('performance-verifications/{activity}/evidence/{type}', [PerformanceVerificationController::class, 'activityEvidence'])
-        ->whereIn('type', ['document', 'performance'])
-        ->name('performance-verifications.activity-evidence');
-    Route::get('performance-verifications/performances/{performance}/evidence', [PerformanceVerificationController::class, 'performanceEvidence'])
-        ->name('performance-verifications.performance-evidence');
-
-    Route::middleware('permission:validator.manage')->group(function () {
-        Route::resource('validators', ValidatorController::class)->only(['index', 'store', 'update', 'destroy']);
-    });
-
-    // Manage routes are registered first so 'activities/create' is not captured by 'activities/{activity}'.
-    Route::middleware('permission:activity.manage')->group(function () {
-        Route::resource('activities', ActivityController::class)->except(['index', 'show']);
-
-        Route::scopeBindings()->group(function () {
-            Route::post('activities/{activity}/performances', [PerformanceController::class, 'store'])->name('performances.store');
-            Route::put('activities/{activity}/performances/{performance}', [PerformanceController::class, 'update'])->name('performances.update');
-            Route::delete('activities/{activity}/performances/{performance}', [PerformanceController::class, 'destroy'])->name('performances.destroy');
-        });
-    });
-
-    Route::middleware('permission:activity.view|activity.manage')->group(function () {
-        Route::resource('activities', ActivityController::class)->only(['index', 'show']);
-        Route::get('activities/{activity}/evidence/{type}', [ActivityController::class, 'evidence'])
-            ->whereIn('type', ['document', 'performance'])
-            ->name('activities.evidence');
-        Route::get('activities/{activity}/performances/{performance}/evidence', [PerformanceController::class, 'evidence'])
-            ->scopeBindings()
-            ->name('performances.evidence');
-    });
+    // Meetings, assignments and events: signed-in users only; each controller
+    // checks its own permissions.
+    Route::resource('meetings', MeetingController::class)->except(['create', 'edit']);
+    Route::resource('meeting-participants', MeetingParticipantController::class)->only(['store', 'update', 'destroy']);
+    Route::resource('meeting-external-participants', MeetingExternalParticipantController::class)->only(['store', 'update', 'destroy']);
+    Route::resource('meeting-minutes', MeetingMinuteController::class)->only(['store', 'update', 'destroy']);
+    Route::resource('meeting-documents', MeetingDocumentController::class)->only(['store', 'update', 'destroy']);
+    Route::resource('meeting-refreshment-requests', MeetingRefreshmentRequestController::class)->only(['store', 'update', 'destroy']);
+    Route::resource('meeting-refreshment-items', MeetingRefreshmentItemController::class)->only(['store', 'update', 'destroy']);
+    Route::resource('meeting-action-items', MeetingActionItemController::class)->only(['store', 'update', 'destroy']);
+    Route::resource('assignments', AssignmentController::class)->except(['create', 'edit']);
+    Route::resource('assignment-progresses', AssignmentProgressController::class);
+    Route::post('events/{event}/publish', [EventController::class, 'publish'])->name('events.publish');
+    Route::resource('events', EventController::class)->except(['create', 'edit']);
+    Route::resource('event-committee-members', EventCommitteeMemberController::class);
+    Route::resource('event-registrations', EventRegistrationController::class)->only(['store', 'update', 'destroy']);
+    Route::resource('event-reminders', EventReminderController::class);
+    Route::resource('event-attendances', EventAttendanceController::class);
+    Route::resource('event-documents', EventDocumentController::class);
 });
 
 require __DIR__.'/settings.php';
-
-Route::resource('meetings', MeetingController::class);
-
-Route::resource('meeting-participants', MeetingParticipantController::class);
-
-Route::resource('meeting-external-participants', MeetingExternalParticipantController::class);
-
-Route::resource('meeting-minutes', MeetingMinuteController::class);
-
-Route::resource('meeting-documents', MeetingDocumentController::class);
-
-Route::resource('meeting-refreshment-requests', MeetingRefreshmentRequestController::class);
-
-Route::resource('meeting-refreshment-items', MeetingRefreshmentItemController::class);
-
-Route::resource('meeting-action-items', MeetingActionItemController::class);
-
-Route::resource('assignments', AssignmentController::class);
-
-Route::resource('assignment-progresses', AssignmentProgressController::class);
-
-Route::post('events/{event}/publish', [EventController::class, 'publish'])->name('events.publish');
-Route::resource('events', EventController::class);
-
-Route::resource('event-committee-members', EventCommitteeMemberController::class);
-
-Route::resource('event-registrations', EventRegistrationController::class);
-
-Route::resource('event-reminders', EventReminderController::class);
-
-Route::resource('event-attendances', EventAttendanceController::class);
-
-Route::resource('event-documents', EventDocumentController::class);

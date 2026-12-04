@@ -6,82 +6,64 @@ use App\Http\Requests\MeetingMinuteStoreRequest;
 use App\Http\Requests\MeetingMinuteUpdateRequest;
 use App\Models\MeetingMinute;
 use Illuminate\Http\RedirectResponse;
-use Illuminate\Http\Request;
 use Inertia\Inertia;
-use Inertia\Response;
 
 class MeetingMinuteController extends Controller
 {
     public function __construct()
     {
-        $this->middleware('permission:meeting.view|meeting.manage')->only(['index', 'show', 'create', 'edit']);
-        $this->middleware('permission:meeting.manage')->only(['store', 'update', 'destroy']);
-    }
-
-    public function index(Request $request): Response
-    {
-        $meetingMinutes = MeetingMinute::with(['meeting', 'preparedBy', 'approvedBy'])->get();
-
-        return Inertia::render('meetings/minutes/index', [
-            'meetingMinutes' => $meetingMinutes,
-        ]);
-    }
-
-    public function create(Request $request): Response
-    {
-        return Inertia::render('meetings/minutes/create');
+        $this->middleware('permission:meeting.manage');
     }
 
     public function store(MeetingMinuteStoreRequest $request): RedirectResponse
     {
-        $meetingMinute = MeetingMinute::create($request->validated());
+        MeetingMinute::create($this->minuteData($request->validated()));
 
-        $request->session()->flash('meetingMinute.id', $meetingMinute->id);
+        Inertia::flash('toast', ['type' => 'success', 'message' => __('Minutes added successfully.')]);
 
-        if ($request->header('X-Inertia')) {
-            return redirect()->back()->with('success', __('Meeting minutes created successfully.'));
-        }
-
-        return redirect()->route('meeting-minutes.index')->with('success', __('Meeting minutes created successfully.'));
-    }
-
-    public function show(Request $request, MeetingMinute $meetingMinute): Response
-    {
-        $meetingMinute->load(['meeting', 'preparedBy', 'approvedBy']);
-
-        return Inertia::render('meetings/minutes/show', [
-            'meetingMinute' => $meetingMinute,
-        ]);
-    }
-
-    public function edit(Request $request, MeetingMinute $meetingMinute): Response
-    {
-        return Inertia::render('meetings/minutes/edit', [
-            'meetingMinute' => $meetingMinute,
-        ]);
+        return back();
     }
 
     public function update(MeetingMinuteUpdateRequest $request, MeetingMinute $meetingMinute): RedirectResponse
     {
-        $meetingMinute->update($request->validated());
+        $meetingMinute->update($this->minuteData($request->validated(), $meetingMinute));
 
-        $request->session()->flash('meetingMinute.id', $meetingMinute->id);
+        Inertia::flash('toast', ['type' => 'success', 'message' => __('Minutes updated successfully.')]);
 
-        if ($request->header('X-Inertia')) {
-            return redirect()->back()->with('success', __('Meeting minutes updated successfully.'));
-        }
-
-        return redirect()->route('meeting-minutes.index')->with('success', __('Meeting minutes updated successfully.'));
+        return back();
     }
 
-    public function destroy(Request $request, MeetingMinute $meetingMinute): RedirectResponse
+    public function destroy(MeetingMinute $meetingMinute): RedirectResponse
     {
         $meetingMinute->delete();
 
-        if ($request->header('X-Inertia')) {
-            return redirect()->back()->with('success', __('Meeting minutes deleted successfully.'));
-        }
+        Inertia::flash('toast', ['type' => 'success', 'message' => __('Minutes deleted successfully.')]);
 
-        return redirect()->route('meeting-minutes.index')->with('success', __('Meeting minutes deleted successfully.'));
+        return back();
+    }
+
+    /**
+     * Stamp the approval time when an approver is first named, clear it when
+     * the approver is removed, and keep the legacy copy columns in step.
+     *
+     * @param  array<string, mixed>  $data
+     * @return array<string, mixed>
+     */
+    private function minuteData(array $data, ?MeetingMinute $minute = null): array
+    {
+        $approver = $data['approved_by'] ?? null;
+
+        $approvedAt = match (true) {
+            $approver === null => null,
+            $minute !== null && $minute->approved_by === $approver => $minute->approved_at,
+            default => now(),
+        };
+
+        return [
+            ...$data,
+            'approved_at' => $approvedAt,
+            'prepared_by_id' => $data['prepared_by'] ?? '',
+            'approved_by_id' => $approver ?? '',
+        ];
     }
 }

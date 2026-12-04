@@ -20,22 +20,19 @@ class EmploymentContractController extends Controller
 
     public function index(): Response
     {
-        $search = request('search');
-
         return Inertia::render('employment-contracts/index', [
             'employmentContracts' => EmploymentContract::query()
-                ->when($search, function ($query, $search) {
-                    $query->where('name', 'like', "%{$search}%");
-                })
-                ->latest()
+                ->withCount('employmentTypes')
+                ->orderBy('id')
                 ->get(),
-            'filters' => ['search' => $search],
         ]);
     }
 
     public function store(StoreEmploymentContractRequest $request): RedirectResponse
     {
         EmploymentContract::create($request->validated());
+
+        Inertia::flash('toast', ['type' => 'success', 'message' => __('Employment contract created.')]);
 
         return redirect()->route('employment-contracts.index');
     }
@@ -44,12 +41,22 @@ class EmploymentContractController extends Controller
     {
         $employmentContract->update($request->validated());
 
+        Inertia::flash('toast', ['type' => 'success', 'message' => __('Employment contract updated.')]);
+
         return redirect()->route('employment-contracts.index');
     }
 
     public function destroy(EmploymentContract $employmentContract): RedirectResponse
     {
+        if ($employmentContract->employmentTypes()->exists()) {
+            Inertia::flash('toast', ['type' => 'error', 'message' => __('This contract is used by one or more employment types and cannot be deleted.')]);
+
+            return redirect()->route('employment-contracts.index');
+        }
+
         $employmentContract->delete();
+
+        Inertia::flash('toast', ['type' => 'success', 'message' => __('Employment contract deleted.')]);
 
         return redirect()->route('employment-contracts.index');
     }

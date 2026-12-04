@@ -22,28 +22,21 @@ class EmploymentTypeController extends Controller
 
     public function index(): Response
     {
-        $search = request('search');
-
         return Inertia::render('employment-types/index', [
             'employmentTypes' => EmploymentType::with(['employeeType', 'employmentContract'])
-                ->when($search, function ($query, $search) {
-                    $query->whereHas('employeeType', function ($q) use ($search) {
-                        $q->where('name', 'like', "%{$search}%");
-                    })->orWhereHas('employmentContract', function ($q) use ($search) {
-                        $q->where('name', 'like', "%{$search}%");
-                    });
-                })
+                ->withCount('employees')
                 ->latest()
                 ->get(),
-            'employeeTypes' => EmployeeType::all(),
-            'employmentContracts' => EmploymentContract::all(),
-            'filters' => ['search' => $search],
+            'employeeTypes' => EmployeeType::orderBy('name')->get(['id', 'name']),
+            'employmentContracts' => EmploymentContract::orderBy('id')->get(['id', 'name']),
         ]);
     }
 
     public function store(StoreEmploymentTypeRequest $request): RedirectResponse
     {
         EmploymentType::create($request->validated());
+
+        Inertia::flash('toast', ['type' => 'success', 'message' => __('Employment type created.')]);
 
         return redirect()->route('employment-types.index');
     }
@@ -52,12 +45,22 @@ class EmploymentTypeController extends Controller
     {
         $employmentType->update($request->validated());
 
+        Inertia::flash('toast', ['type' => 'success', 'message' => __('Employment type updated.')]);
+
         return redirect()->route('employment-types.index');
     }
 
     public function destroy(EmploymentType $employmentType): RedirectResponse
     {
+        if ($employmentType->employees()->exists()) {
+            Inertia::flash('toast', ['type' => 'error', 'message' => __('This employment type is assigned to employees and cannot be deleted.')]);
+
+            return redirect()->route('employment-types.index');
+        }
+
         $employmentType->delete();
+
+        Inertia::flash('toast', ['type' => 'success', 'message' => __('Employment type deleted.')]);
 
         return redirect()->route('employment-types.index');
     }

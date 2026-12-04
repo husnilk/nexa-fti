@@ -17,23 +17,13 @@ class EmployeeRankController extends Controller
         $this->middleware('permission:hr.manage')->only(['store', 'update', 'destroy']);
     }
 
-    public function index(Request $request): Response
+    public function index(): Response
     {
-        $search = $request->input('search');
-
-        $ranks = EmployeeRank::query()
-            ->when($search, function ($query, $search) {
-                $query->where('name', 'like', "%{$search}%")
-                    ->orWhere('code', 'like', "%{$search}%");
-            })
-            ->orderBy('order', 'asc')
-            ->get();
-
         return Inertia::render('hr/employee-ranks/index', [
-            'ranks' => $ranks,
-            'filters' => [
-                'search' => $search,
-            ],
+            'ranks' => EmployeeRank::query()
+                ->withCount('histories')
+                ->orderBy('order')
+                ->get(),
         ]);
     }
 
@@ -48,8 +38,9 @@ class EmployeeRankController extends Controller
 
         EmployeeRank::create($validated);
 
-        return redirect()->route('employee-ranks.index')
-            ->with('success', __('Employee rank created successfully.'));
+        Inertia::flash('toast', ['type' => 'success', 'message' => __('Employee rank created.')]);
+
+        return redirect()->route('employee-ranks.index');
     }
 
     public function update(Request $request, EmployeeRank $employeeRank): RedirectResponse
@@ -63,19 +54,23 @@ class EmployeeRankController extends Controller
 
         $employeeRank->update($validated);
 
-        return redirect()->route('employee-ranks.index')
-            ->with('success', __('Employee rank updated successfully.'));
+        Inertia::flash('toast', ['type' => 'success', 'message' => __('Employee rank updated.')]);
+
+        return redirect()->route('employee-ranks.index');
     }
 
     public function destroy(EmployeeRank $employeeRank): RedirectResponse
     {
         if ($employeeRank->histories()->exists()) {
-            return redirect()->back()->with('error', __('Cannot delete employee rank because it has rank histories associated.'));
+            Inertia::flash('toast', ['type' => 'error', 'message' => __('This rank is recorded in employee rank histories and cannot be deleted.')]);
+
+            return redirect()->route('employee-ranks.index');
         }
 
         $employeeRank->delete();
 
-        return redirect()->route('employee-ranks.index')
-            ->with('success', __('Employee rank deleted successfully.'));
+        Inertia::flash('toast', ['type' => 'success', 'message' => __('Employee rank deleted.')]);
+
+        return redirect()->route('employee-ranks.index');
     }
 }

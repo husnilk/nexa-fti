@@ -6,75 +6,96 @@ use App\Http\Controllers\Controller;
 use App\Http\Requests\StoreFunctionalPositionRequest;
 use App\Http\Requests\UpdateFunctionalPositionRequest;
 use App\Models\FunctionalPosition;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\RedirectResponse;
+use Illuminate\Http\Request;
 use Inertia\Inertia;
 use Inertia\Response;
 
 class FunctionalPositionController extends Controller
 {
+    /** The status filter values the list accepts. */
+    private const STATUSES = ['active', 'inactive'];
+
     public function __construct()
     {
-        $this->middleware('permission:organizations.view')->only(['index', 'show']);
-        $this->middleware('permission:organizations.manage')->only(['store', 'update', 'destroy']);
+        $this->middleware('permission:organization.view|organization.manage')->only(['index', 'show']);
+        $this->middleware('permission:organization.manage')->only(['store', 'update', 'destroy']);
     }
 
     /**
-     * Display a listing of the resource.
+     * Functional positions ordered by level and name, searchable by name, code,
+     * grade or job value and filterable by status, with how many lecturers and
+     * employee histories use each one (a position in use cannot be deleted).
      */
-    public function index(): Response
+    public function index(Request $request): Response
     {
-        $search = request('search');
+        $search = trim((string) $request->query('search', ''));
+        $status = in_array($request->query('status'), self::STATUSES, true) ? $request->query('status') : '';
 
         return Inertia::render('functional-positions/index', [
             'functionalPositions' => FunctionalPosition::query()
-                ->when($search, function ($query, $search) {
-                    $query->where('name', 'like', "%{$search}%")
-                        ->orWhere('code', 'like', "%{$search}%")
-                        ->orWhere('grade', 'like', "%{$search}%")
-                        ->orWhere('job_value', 'like', "%{$search}%");
-                })
-                ->latest()
+                ->withCount(['histories', 'lecturers'])
+                ->when($search !== '', fn (Builder $query) => $query->where(fn (Builder $query) => $query
+                    ->where('name', 'like', "%{$search}%")
+                    ->orWhere('code', 'like', "%{$search}%")
+                    ->orWhere('grade', 'like', "%{$search}%")
+                    ->orWhere('job_value', 'like', "%{$search}%")))
+                ->when($status !== '', fn (Builder $query) => $query->where('is_active', $status === 'active'))
+                ->orderBy('level')
+                ->orderBy('name')
                 ->get(),
-            'filters' => ['search' => $search],
+            'summary' => [
+                'total' => FunctionalPosition::query()->count(),
+                'active' => FunctionalPosition::query()->where('is_active', true)->count(),
+                'lecturers' => FunctionalPosition::query()->has('lecturers')->count(),
+                'highest_grade' => (int) FunctionalPosition::query()->max('grade'),
+            ],
+            'filters' => ['search' => $search, 'status' => $status],
         ]);
     }
 
-    /**
-     * Store a newly created resource in storage.
-     */
     public function store(StoreFunctionalPositionRequest $request): RedirectResponse
     {
         FunctionalPosition::create($request->validated());
 
-        return redirect()->route('functional-positions.index');
+        Inertia::flash('toast', ['type' => 'success', 'message' => __('Functional position created.')]);
+
+        return back();
     }
 
-    /**
-     * Display the specified resource.
-     */
     public function show(FunctionalPosition $functionalPosition): Response
     {
         return Inertia::render('functional-positions/show', [
-            'functionalPosition' => $functionalPosition,
+            'functionalPosition' => $functionalPosition->loadCount(['histories', 'lecturers']),
         ]);
     }
 
-    /**
-     * Update the specified resource in storage.
-     */
     public function update(UpdateFunctionalPositionRequest $request, FunctionalPosition $functionalPosition): RedirectResponse
     {
         $functionalPosition->update($request->validated());
 
-        return redirect()->route('functional-positions.index');
+        Inertia::flash('toast', ['type' => 'success', 'message' => __('Functional position updated.')]);
+
+        return back();
     }
 
     /**
-     * Remove the specified resource from storage.
+     * Delete a functional position nobody holds. Lecturers and employee
+     * histories that reference it block the delete in the database, so that is
+     * refused with a message instead.
      */
     public function destroy(FunctionalPosition $functionalPosition): RedirectResponse
     {
+        if ($functionalPosition->histories()->exists() || $functionalPosition->lecturers()->exists()) {
+            Inertia::flash('toast', ['type' => 'error', 'message' => __('This functional position is held by lecturers or recorded in employee histories and cannot be deleted.')]);
+
+            return redirect()->route('functional-positions.index');
+        }
+
         $functionalPosition->delete();
+
+        Inertia::flash('toast', ['type' => 'success', 'message' => __('Functional position deleted.')]);
 
         return redirect()->route('functional-positions.index');
     }

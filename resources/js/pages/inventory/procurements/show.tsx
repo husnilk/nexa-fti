@@ -1,347 +1,459 @@
-import { Head, Link, useForm, usePage } from '@inertiajs/react';
+import { Head, Link, router, usePage } from '@inertiajs/react';
 import {
-    CheckCircle,
-    ChevronLeft,
+    ArrowLeft,
+    CalendarDays,
+    CircleCheck,
+    CircleX,
     ClipboardCheck,
-    FileText,
+    Hash,
     History,
     Package,
-    XCircle,
+    Pencil,
+    ShoppingCart,
+    Trash2,
+    UserRound,
 } from 'lucide-react';
-import {
-    index as procurementIndex,
-    approve,
-    reject,
-} from '@/actions/App/Http/Controllers/Inventory/InventoryProcurementController';
-import Heading from '@/components/heading';
-import { Badge } from '@/components/ui/badge';
+import { useState } from 'react';
+import InventoryProcurementController from '@/actions/App/Http/Controllers/Inventory/InventoryProcurementController';
+import type { ApprovalDecision } from '@/components/approval-decision-dialog';
+import { ApprovalDecisionDialog } from '@/components/approval-decision-dialog';
+import { Metric, SectionCard } from '@/components/management-ui';
 import { Button } from '@/components/ui/button';
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
-import { Label } from '@/components/ui/label';
-import { Textarea } from '@/components/ui/textarea';
 import { __ } from '@/lib/i18n';
-import type { Auth, InventoryProcurement, ProcurementStatus } from '@/types';
+import { formatAttendanceDate } from '@/pages/employee-attendances/components/attendance-utils';
+import { can } from '@/pages/employees/components/employee-utils';
+import { ConfirmDeleteDialog } from '@/pages/employees/components/record-ui';
+import { index as procurementsIndex } from '@/routes/inventory-procurements';
+import { create as receiptCreate } from '@/routes/inventory-receipts';
+import type {
+    Auth,
+    InventoryItemOption,
+    InventoryPerson,
+    InventoryProcurement,
+} from '@/types';
+import { DecisionHistory } from './components/decision-history';
+import { ProcurementFormModal } from './components/procurement-form-modal';
+import {
+    formatDateTime,
+    formatQuantity,
+    isProcurementEditable,
+    personOf,
+    WorkflowStatusBadge,
+} from './components/workflow-utils';
 
-interface PageProps {
+type PageProps = {
     auth: Auth;
     procurement: InventoryProcurement;
-}
-
-const statusColors: Record<ProcurementStatus, string> = {
-    draft: 'bg-gray-100 text-gray-800 dark:bg-gray-900 dark:text-gray-300',
-    submitted:
-        'bg-yellow-100 text-yellow-800 dark:bg-yellow-900 dark:text-yellow-300',
-    approved:
-        'bg-green-100 text-green-800 dark:bg-green-900 dark:text-green-300',
-    rejected: 'bg-red-100 text-red-800 dark:bg-red-900 dark:text-red-300',
+    itemOptions: InventoryItemOption[];
+    employeeOptions: InventoryPerson[];
+    actingEmployeeId: string | null;
 };
 
-const statusLabels: Record<ProcurementStatus, string> = {
-    draft: __('Draft'),
-    submitted: __('Submitted'),
-    approved: __('Approved'),
-    rejected: __('Rejected'),
-};
-
-export default function ProcurementShow({ procurement }: PageProps) {
+export default function ProcurementShow({
+    procurement,
+    itemOptions,
+    employeeOptions,
+    actingEmployeeId,
+}: PageProps) {
     const { auth } = usePage<PageProps>().props;
-    const approveForm = useForm({ notes: '' });
-    const rejectForm = useForm({ notes: '' });
+    const mayFile = can(auth, 'inventory.procurement');
+    const mayApprove =
+        can(auth, 'inventory.approval') && procurement.status === 'submitted';
+    const mayReceive =
+        can(auth, 'inventory.receipt') && procurement.status === 'approved';
+    const editable = mayFile && isProcurementEditable(procurement);
 
-    const handleApprove = (e: React.FormEvent) => {
-        e.preventDefault();
-        approveForm.post(approve.url(procurement.id));
-    };
+    const [formOpen, setFormOpen] = useState(false);
+    const [formKey, setFormKey] = useState(0);
+    const [deleteOpen, setDeleteOpen] = useState(false);
+    const [isDeleting, setIsDeleting] = useState(false);
+    const [decision, setDecision] = useState<ApprovalDecision | null>(null);
+    const [decisionKey, setDecisionKey] = useState(0);
 
-    const handleReject = (e: React.FormEvent) => {
-        e.preventDefault();
+    const creator = personOf(procurement.created_by);
+    const lines = procurement.inventory_procurement_items ?? [];
+    const receipts = procurement.inventory_receipts ?? [];
+    const totalQuantity = lines.reduce((sum, line) => sum + line.quantity, 0);
 
-        if (!rejectForm.data.notes) {
-            alert(__('Please provide a reason for rejection.'));
+    function decide(chosen: ApprovalDecision): void {
+        setDecision(chosen);
+        setDecisionKey((key) => key + 1);
+    }
 
-            return;
-        }
-
-        rejectForm.post(reject.url(procurement.id));
-    };
-
-    const canApprove =
-        procurement.status === 'submitted' &&
-        (auth.roles.includes('super-admin') ||
-            auth.permissions.includes('inventory.approval'));
-
-    const canReceive =
-        procurement.status === 'approved' &&
-        (auth.roles.includes('super-admin') ||
-            auth.permissions.includes('inventory.receipt'));
+    function destroyProcurement(): void {
+        router.delete(
+            InventoryProcurementController.destroy.url(procurement.id),
+            {
+                onStart: () => setIsDeleting(true),
+                onFinish: () => {
+                    setIsDeleting(false);
+                    setDeleteOpen(false);
+                },
+            },
+        );
+    }
 
     return (
         <>
             <Head
-                title={__('Procurement - :number', {
+                title={__('Procurement :number', {
                     number: procurement.request_number,
                 })}
             />
 
-            <div className="flex flex-col gap-6 p-4">
-                <div className="flex items-center justify-between">
-                    <div className="flex items-center gap-4">
-                        <Button
-                            variant="ghost"
-                            size="icon"
-                            asChild
-                            title={__('Back to Procurements')}
-                        >
-                            <Link href={procurementIndex().url}>
-                                <ChevronLeft className="h-4 w-4" />
-                            </Link>
-                        </Button>
-                        <Heading
-                            title={__('Procurement: :number', {
-                                number: procurement.request_number,
-                            })}
-                            description={__('Submitted by :name on :date', {
-                                name: procurement.created_by?.name,
-                                date: procurement.created_at,
-                            })}
-                        />
+            <div className="mx-auto flex w-full max-w-6xl flex-1 flex-col gap-6 px-4 py-6">
+                <Link
+                    href={procurementsIndex()}
+                    className="inline-flex w-fit items-center gap-1.5 text-sm text-muted-foreground transition-colors hover:text-foreground"
+                >
+                    <ArrowLeft className="size-4" />
+                    {__('Back to Procurements')}
+                </Link>
+
+                <div className="flex flex-col gap-5 sm:flex-row sm:items-center">
+                    <span className="flex size-16 shrink-0 items-center justify-center rounded-full bg-primary/10 text-primary">
+                        <ShoppingCart className="size-7" />
+                    </span>
+                    <div className="min-w-0 flex-1 space-y-2">
+                        <div className="flex flex-wrap items-center gap-2">
+                            <h1 className="text-2xl font-semibold tracking-tight">
+                                {procurement.title}
+                            </h1>
+                            <WorkflowStatusBadge status={procurement.status} />
+                        </div>
+                        <div className="flex flex-wrap items-center gap-x-5 gap-y-1 text-sm text-muted-foreground">
+                            <span className="inline-flex items-center gap-1.5">
+                                <Hash className="size-3.5" />
+                                <span className="font-mono">
+                                    {procurement.request_number}
+                                </span>
+                            </span>
+                            <span className="inline-flex items-center gap-1.5">
+                                <UserRound className="size-3.5" />
+                                {creator?.name ?? '—'}
+                            </span>
+                            <span className="inline-flex items-center gap-1.5 tabular-nums">
+                                <CalendarDays className="size-3.5" />
+                                {formatAttendanceDate(procurement.created_at)}
+                            </span>
+                        </div>
                     </div>
-                    <div className="flex items-center gap-3">
-                        <Badge
-                            variant="outline"
-                            className={`${statusColors[procurement.status]} px-4 py-1`}
-                        >
-                            {(
-                                statusLabels[procurement.status] ??
-                                procurement.status
-                            ).toUpperCase()}
-                        </Badge>
-                        {canReceive && (
-                            <Button asChild>
-                                <Link
-                                    href={`/inventory/receipts/create?procurement_id=${procurement.id}`}
+                    <div className="flex shrink-0 flex-wrap items-center gap-2">
+                        {mayApprove && (
+                            <>
+                                <Button
+                                    variant="outline"
+                                    onClick={() => decide('reject')}
+                                    className="cursor-pointer gap-2 text-destructive hover:text-destructive"
                                 >
-                                    <ClipboardCheck className="mr-2 h-4 w-4" />
+                                    <CircleX className="size-4" />
+                                    {__('Reject')}
+                                </Button>
+                                <Button
+                                    onClick={() => decide('approve')}
+                                    className="cursor-pointer gap-2"
+                                >
+                                    <CircleCheck className="size-4" />
+                                    {__('Approve')}
+                                </Button>
+                            </>
+                        )}
+                        {mayReceive && (
+                            <Button asChild className="gap-2">
+                                <Link
+                                    href={receiptCreate({
+                                        query: {
+                                            procurement_id: procurement.id,
+                                        },
+                                    })}
+                                >
+                                    <ClipboardCheck className="size-4" />
                                     {__('Receive Items')}
                                 </Link>
                             </Button>
                         )}
+                        {editable && (
+                            <>
+                                <Button
+                                    variant="outline"
+                                    onClick={() => {
+                                        setFormKey((key) => key + 1);
+                                        setFormOpen(true);
+                                    }}
+                                    className="cursor-pointer gap-2"
+                                >
+                                    <Pencil className="size-4" />
+                                    {__('Edit')}
+                                </Button>
+                                <Button
+                                    variant="outline"
+                                    onClick={() => setDeleteOpen(true)}
+                                    className="cursor-pointer gap-2 text-destructive hover:text-destructive"
+                                >
+                                    <Trash2 className="size-4" />
+                                    {__('Delete')}
+                                </Button>
+                            </>
+                        )}
                     </div>
                 </div>
 
-                <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
+                <div className="grid gap-6 lg:grid-cols-3">
                     <div className="space-y-6 lg:col-span-2">
-                        <Card>
-                            <CardHeader>
-                                <CardTitle>{__('Information')}</CardTitle>
-                            </CardHeader>
-                            <CardContent className="grid gap-6">
-                                <div>
-                                    <Label className="text-[10px] font-bold tracking-wider text-muted-foreground uppercase">
-                                        {__('Title')}
-                                    </Label>
-                                    <p className="mt-1 text-lg font-medium">
-                                        {procurement.title}
-                                    </p>
-                                </div>
-                                <div className="grid grid-cols-2 gap-4 border-t pt-4">
-                                    <div>
-                                        <Label className="text-[10px] font-bold tracking-wider text-muted-foreground uppercase">
-                                            {__('Request Number')}
-                                        </Label>
-                                        <p className="mt-1 font-medium">
-                                            {procurement.request_number}
-                                        </p>
-                                    </div>
-                                    <div>
-                                        <Label className="text-[10px] font-bold tracking-wider text-muted-foreground uppercase">
-                                            {__('Approved At')}
-                                        </Label>
-                                        <p className="mt-1 font-medium">
-                                            {procurement.approved_at || '-'}
-                                        </p>
-                                    </div>
-                                </div>
-                            </CardContent>
-                        </Card>
+                        <SectionCard
+                            title={__('Summary')}
+                            icon={<ShoppingCart className="size-4" />}
+                            flush
+                        >
+                            <div className="grid grid-cols-1 gap-px bg-border sm:grid-cols-3">
+                                <Metric
+                                    label={__('Item Lines')}
+                                    value={lines.length}
+                                />
+                                <Metric
+                                    label={__('Total Quantity')}
+                                    value={formatQuantity(totalQuantity)}
+                                />
+                                <Metric
+                                    label={__('Receipts')}
+                                    value={receipts.length}
+                                />
+                            </div>
+                        </SectionCard>
 
-                        <Card>
-                            <CardHeader>
-                                <div className="flex items-center gap-2">
-                                    <Package className="h-5 w-5 text-primary" />
-                                    <CardTitle>
-                                        {__('Items Requested')}
-                                    </CardTitle>
-                                </div>
-                            </CardHeader>
-                            <CardContent>
-                                <table className="w-full text-sm">
+                        <SectionCard
+                            title={__('Items')}
+                            icon={<Package className="size-4" />}
+                            flush
+                        >
+                            {lines.length === 0 ? (
+                                <p className="px-6 py-8 text-center text-sm text-muted-foreground">
+                                    {__('No items on this procurement.')}
+                                </p>
+                            ) : (
+                                <table className="w-full text-left text-sm">
                                     <thead>
-                                        <tr className="border-b text-muted-foreground">
-                                            <th className="h-10 text-left font-medium">
+                                        <tr className="border-b text-xs font-medium tracking-wide text-muted-foreground uppercase">
+                                            <th className="w-12 px-6 py-3">
+                                                #
+                                            </th>
+                                            <th className="px-6 py-3">
                                                 {__('Item')}
                                             </th>
-                                            <th className="h-10 text-right font-medium">
+                                            <th className="px-6 py-3 text-right">
                                                 {__('Quantity')}
                                             </th>
                                         </tr>
                                     </thead>
-                                    <tbody>
-                                        {procurement.inventory_procurement_items?.map(
-                                            (item) => (
-                                                <tr
-                                                    key={item.id}
-                                                    className="border-b last:border-0"
-                                                >
-                                                    <td className="py-4">
-                                                        <div className="font-medium">
-                                                            {item.item?.name}
-                                                        </div>
-                                                        <div className="text-xs text-muted-foreground">
-                                                            {item.item?.code}
-                                                        </div>
-                                                    </td>
-                                                    <td className="py-4 text-right">
-                                                        {item.quantity}{' '}
-                                                        {item.item?.unit}
-                                                    </td>
-                                                </tr>
-                                            ),
-                                        )}
+                                    <tbody className="divide-y">
+                                        {lines.map((line, index) => (
+                                            <tr key={line.id}>
+                                                <td className="px-6 py-3 font-mono text-xs text-muted-foreground">
+                                                    {index + 1}
+                                                </td>
+                                                <td className="px-6 py-3">
+                                                    <p className="font-medium text-foreground">
+                                                        {line.item?.name ??
+                                                            line.item_name ??
+                                                            __('Unknown')}
+                                                    </p>
+                                                    {line.item?.code && (
+                                                        <p className="font-mono text-xs text-muted-foreground">
+                                                            {line.item.code}
+                                                        </p>
+                                                    )}
+                                                </td>
+                                                <td className="px-6 py-3 text-right whitespace-nowrap text-foreground tabular-nums">
+                                                    {formatQuantity(
+                                                        line.quantity,
+                                                    )}{' '}
+                                                    <span className="text-muted-foreground">
+                                                        {line.item?.unit}
+                                                    </span>
+                                                </td>
+                                            </tr>
+                                        ))}
                                     </tbody>
                                 </table>
-                            </CardContent>
-                        </Card>
-
-                        {procurement.inventory_receipts &&
-                            procurement.inventory_receipts.length > 0 && (
-                                <Card>
-                                    <CardHeader>
-                                        <div className="flex items-center gap-2">
-                                            <ClipboardCheck className="h-5 w-5 text-green-600" />
-                                            <CardTitle>
-                                                {__('Receipt History')}
-                                            </CardTitle>
-                                        </div>
-                                    </CardHeader>
-                                    <CardContent>
-                                        <table className="w-full text-sm">
-                                            <thead>
-                                                <tr className="border-b text-muted-foreground">
-                                                    <th className="h-10 text-left font-medium">
-                                                        {__('Receipt #')}
-                                                    </th>
-                                                    <th className="h-10 text-left font-medium">
-                                                        {__('Received By')}
-                                                    </th>
-                                                    <th className="h-10 text-right font-medium">
-                                                        {__('Date')}
-                                                    </th>
-                                                </tr>
-                                            </thead>
-                                            <tbody>
-                                                {procurement.inventory_receipts.map(
-                                                    (receipt) => (
-                                                        <tr
-                                                            key={receipt.id}
-                                                            className="border-b last:border-0"
-                                                        >
-                                                            <td className="py-4 font-medium">
-                                                                {
-                                                                    receipt.receipt_number
-                                                                }
-                                                            </td>
-                                                            <td className="py-4">
-                                                                {
-                                                                    receipt
-                                                                        .received_by
-                                                                        ?.name
-                                                                }
-                                                            </td>
-                                                            <td className="py-4 text-right">
-                                                                {
-                                                                    receipt.receipt_date
-                                                                }
-                                                            </td>
-                                                        </tr>
-                                                    ),
-                                                )}
-                                            </tbody>
-                                        </table>
-                                    </CardContent>
-                                </Card>
                             )}
+                        </SectionCard>
+
+                        <SectionCard
+                            title={__('Receipts (:count)', {
+                                count: receipts.length,
+                            })}
+                            icon={<ClipboardCheck className="size-4" />}
+                            flush
+                        >
+                            {receipts.length === 0 ? (
+                                <p className="px-6 py-8 text-center text-sm text-muted-foreground">
+                                    {procurement.status === 'approved'
+                                        ? __(
+                                              'Nothing has been received for this procurement yet.',
+                                          )
+                                        : __(
+                                              'Items can be received once the procurement is approved.',
+                                          )}
+                                </p>
+                            ) : (
+                                <ul className="divide-y">
+                                    {receipts.map((receipt) => (
+                                        <li
+                                            key={receipt.id}
+                                            className="flex flex-wrap items-center justify-between gap-3 px-6 py-3 text-sm"
+                                        >
+                                            <div className="min-w-0">
+                                                <p className="font-mono font-medium text-foreground">
+                                                    {receipt.receipt_number}
+                                                </p>
+                                                <p className="text-xs text-muted-foreground">
+                                                    {[
+                                                        receipt.warehouse?.name,
+                                                        personOf(
+                                                            receipt.received_by,
+                                                        )?.name,
+                                                    ]
+                                                        .filter(Boolean)
+                                                        .join(' · ')}
+                                                </p>
+                                            </div>
+                                            <span className="text-muted-foreground tabular-nums">
+                                                {formatAttendanceDate(
+                                                    receipt.receipt_date,
+                                                )}
+                                            </span>
+                                        </li>
+                                    ))}
+                                </ul>
+                            )}
+                        </SectionCard>
                     </div>
 
                     <div className="space-y-6">
-                        {canApprove && (
-                            <Card className="border-primary/20 bg-primary/5">
-                                <CardHeader>
-                                    <CardTitle>
-                                        {__('Review Procurement')}
-                                    </CardTitle>
-                                </CardHeader>
-                                <CardContent className="grid gap-4">
-                                    <Textarea
-                                        placeholder={__(
-                                            'Add notes for this action...',
+                        <SectionCard
+                            title={__('Details')}
+                            icon={<Hash className="size-4" />}
+                        >
+                            <dl className="space-y-4 text-sm">
+                                <div className="space-y-1">
+                                    <dt className="text-xs font-medium tracking-wide text-muted-foreground uppercase">
+                                        {__('Request Number')}
+                                    </dt>
+                                    <dd className="font-mono text-foreground">
+                                        {procurement.request_number}
+                                    </dd>
+                                </div>
+                                <div className="space-y-1">
+                                    <dt className="text-xs font-medium tracking-wide text-muted-foreground uppercase">
+                                        {__('Prepared By')}
+                                    </dt>
+                                    <dd className="text-foreground">
+                                        {creator?.name ?? '—'}
+                                        {creator?.emp_number && (
+                                            <span className="block font-mono text-xs text-muted-foreground">
+                                                {creator.emp_number}
+                                            </span>
                                         )}
-                                        value={
-                                            approveForm.data.notes ||
-                                            rejectForm.data.notes
-                                        }
-                                        onChange={(e) => {
-                                            approveForm.setData(
-                                                'notes',
-                                                e.target.value,
-                                            );
-                                            rejectForm.setData(
-                                                'notes',
-                                                e.target.value,
-                                            );
-                                        }}
-                                    />
-                                    <div className="grid grid-cols-2 gap-3">
-                                        <Button
-                                            variant="outline"
-                                            className="border-red-200 text-red-600 hover:bg-red-50"
-                                            onClick={handleReject}
-                                            disabled={rejectForm.processing}
-                                        >
-                                            <XCircle className="mr-2 h-4 w-4" />{' '}
-                                            {__('Reject')}
-                                        </Button>
-                                        <Button
-                                            onClick={handleApprove}
-                                            disabled={approveForm.processing}
-                                        >
-                                            <CheckCircle className="mr-2 h-4 w-4" />{' '}
-                                            {__('Approve')}
-                                        </Button>
-                                    </div>
-                                </CardContent>
-                            </Card>
-                        )}
+                                    </dd>
+                                </div>
+                                <div className="space-y-1">
+                                    <dt className="text-xs font-medium tracking-wide text-muted-foreground uppercase">
+                                        {__('Created')}
+                                    </dt>
+                                    <dd className="text-foreground tabular-nums">
+                                        {formatDateTime(procurement.created_at)}
+                                    </dd>
+                                </div>
+                                <div className="space-y-1">
+                                    <dt className="text-xs font-medium tracking-wide text-muted-foreground uppercase">
+                                        {__('Approved At')}
+                                    </dt>
+                                    <dd className="text-foreground tabular-nums">
+                                        {formatDateTime(
+                                            procurement.approved_at,
+                                        )}
+                                    </dd>
+                                </div>
+                            </dl>
+                        </SectionCard>
+
+                        <SectionCard
+                            title={__('Approval History')}
+                            icon={<History className="size-4" />}
+                            flush
+                        >
+                            <DecisionHistory
+                                decisions={(
+                                    procurement.inventory_procurement_approvals ??
+                                    []
+                                ).map((approval) => ({
+                                    id: approval.id,
+                                    status: approval.status,
+                                    notes: approval.notes,
+                                    at: approval.approved_at,
+                                    approver: approval.approver ?? null,
+                                }))}
+                                emptyText={
+                                    procurement.status === 'draft'
+                                        ? __(
+                                              'This is still a draft and has not been submitted.',
+                                          )
+                                        : __('No decision has been made yet.')
+                                }
+                            />
+                        </SectionCard>
                     </div>
                 </div>
             </div>
+
+            <ProcurementFormModal
+                key={formKey}
+                open={formOpen}
+                onOpenChange={setFormOpen}
+                procurement={procurement}
+                itemOptions={itemOptions}
+                employeeOptions={employeeOptions}
+                actingEmployeeId={actingEmployeeId}
+            />
+
+            <ApprovalDecisionDialog
+                key={decisionKey}
+                decision={decision}
+                onOpenChange={(open) => !open && setDecision(null)}
+                url={
+                    decision === 'reject'
+                        ? InventoryProcurementController.reject.url(
+                              procurement.id,
+                          )
+                        : InventoryProcurementController.approve.url(
+                              procurement.id,
+                          )
+                }
+                description={__('Procurement :number — :title', {
+                    number: procurement.request_number,
+                    title: procurement.title,
+                })}
+            />
+
+            <ConfirmDeleteDialog
+                open={deleteOpen}
+                title={__('Delete Procurement')}
+                description={__(
+                    'Delete the procurement ":title" and its item lines? This cannot be undone.',
+                    { title: procurement.title },
+                )}
+                processing={isDeleting}
+                onCancel={() => setDeleteOpen(false)}
+                onConfirm={destroyProcurement}
+            />
         </>
     );
 }
 
 ProcurementShow.layout = {
     breadcrumbs: [
-        {
-            title: __('Inventory'),
-            href: '#',
-        },
-        {
-            title: __('Procurements'),
-            href: procurementIndex(),
-        },
-        {
-            title: __('Detail'),
-            href: '#',
-        },
+        { title: __('Inventory'), href: '#' },
+        { title: __('Procurements'), href: procurementsIndex() },
+        { title: __('Detail'), href: '' },
     ],
 };

@@ -2,80 +2,86 @@
 
 namespace App\Http\Controllers;
 
+use App\Http\Controllers\Concerns\ActsAsEmployee;
 use App\Http\Requests\CommitteeTaskProgressStoreRequest;
 use App\Http\Requests\CommitteeTaskProgressUpdateRequest;
+use App\Models\CommitteeTask;
 use App\Models\CommitteeTaskProgress;
 use Illuminate\Http\RedirectResponse;
-use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Inertia\Inertia;
-use Inertia\Response;
 
 class CommitteeTaskProgressController extends Controller
 {
-    public function index(Request $request): Response
-    {
-        $committeeTaskProgresses = CommitteeTaskProgress::with(['committeeTask', 'createdBy'])->get();
+    use ActsAsEmployee;
 
-        return Inertia::render('committees/task-progresses/index', [
-            'committeeTaskProgresses' => $committeeTaskProgresses,
-        ]);
-    }
-
-    public function create(Request $request): Response
-    {
-        return Inertia::render('committees/task-progresses/create');
-    }
-
+    /**
+     * Log progress on a task, made by the signed-in employee. The task takes
+     * on the reported percentage, and its status follows.
+     */
     public function store(CommitteeTaskProgressStoreRequest $request): RedirectResponse
     {
-        $committeeTaskProgress = CommitteeTaskProgress::create($request->validated());
+        $employeeId = $this->requireActingEmployeeId($request, 'description');
 
-        $request->session()->flash('committeeTaskProgress.id', $committeeTaskProgress->id);
+        DB::transaction(function () use ($request, $employeeId): void {
+            $progress = CommitteeTaskProgress::create([
+                ...$request->validated(),
+                'created_by' => $employeeId,
+                // Unused column left by the scaffolding that cannot be null.
+                'created_by_id' => 0,
+            ]);
 
-        if ($request->header('X-Inertia')) {
-            return redirect()->back()->with('success', __('Committee task progress created successfully.'));
-        }
+            $this->syncTask($progress->committeeTask, (float) $progress->progress_percentage);
+        });
 
-        return redirect()->route('committee-task-progresses.index')->with('success', __('Committee task progress created successfully.'));
-    }
+        Inertia::flash('toast', ['type' => 'success', 'message' => __('Progress logged successfully.')]);
 
-    public function show(Request $request, CommitteeTaskProgress $committeeTaskProgress): Response
-    {
-        $committeeTaskProgress->load(['committeeTask', 'createdBy']);
-
-        return Inertia::render('committees/task-progresses/show', [
-            'committeeTaskProgress' => $committeeTaskProgress,
-        ]);
-    }
-
-    public function edit(Request $request, CommitteeTaskProgress $committeeTaskProgress): Response
-    {
-        return Inertia::render('committees/task-progresses/edit', [
-            'committeeTaskProgress' => $committeeTaskProgress,
-        ]);
+        return back();
     }
 
     public function update(CommitteeTaskProgressUpdateRequest $request, CommitteeTaskProgress $committeeTaskProgress): RedirectResponse
     {
-        $committeeTaskProgress->update($request->validated());
+        DB::transaction(function () use ($request, $committeeTaskProgress): void {
+            $committeeTaskProgress->update($request->validated());
 
-        $request->session()->flash('committeeTaskProgress.id', $committeeTaskProgress->id);
+            $latest = CommitteeTaskProgress::query()
+                ->where('committee_task_id', $committeeTaskProgress->committee_task_id)
+                ->orderByDesc('progress_date')
+                ->orderByDesc('created_at')
+                ->first();
 
-        if ($request->header('X-Inertia')) {
-            return redirect()->back()->with('success', __('Committee task progress updated successfully.'));
-        }
+            if ($latest?->is($committeeTaskProgress)) {
+                $this->syncTask($committeeTaskProgress->committeeTask, (float) $committeeTaskProgress->progress_percentage);
+            }
+        });
 
-        return redirect()->route('committee-task-progresses.index')->with('success', __('Committee task progress updated successfully.'));
+        Inertia::flash('toast', ['type' => 'success', 'message' => __('Progress updated successfully.')]);
+
+        return back();
     }
 
-    public function destroy(Request $request, CommitteeTaskProgress $committeeTaskProgress): RedirectResponse
+    public function destroy(CommitteeTaskProgress $committeeTaskProgress): RedirectResponse
     {
         $committeeTaskProgress->delete();
 
-        if ($request->header('X-Inertia')) {
-            return redirect()->back()->with('success', __('Committee task progress deleted successfully.'));
-        }
+        Inertia::flash('toast', ['type' => 'success', 'message' => __('Progress removed successfully.')]);
 
-        return redirect()->route('committee-task-progresses.index')->with('success', __('Committee task progress deleted successfully.'));
+        return back();
+    }
+
+    /**
+     * Carry the latest reported percentage onto the task: full progress
+     * completes it, and any progress starts an open task.
+     */
+    private function syncTask(CommitteeTask $task, float $percentage): void
+    {
+        $status = match (true) {
+            $task->status === 'cancelled' => 'cancelled',
+            $percentage >= 100 => 'completed',
+            $percentage > 0 => 'in_progress',
+            default => $task->status === 'completed' ? 'in_progress' : $task->status,
+        };
+
+        $task->update(['completion_percentage' => $percentage, 'status' => $status]);
     }
 }

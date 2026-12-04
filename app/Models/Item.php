@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Concerns\HasUuids;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
@@ -26,6 +27,11 @@ class Item extends Model
         'description',
         'picture',
     ];
+
+    /**
+     * SQL for an item's stock summed across every warehouse.
+     */
+    public const STOCK_TOTAL_SQL = '(select coalesce(sum(quantity), 0) from inventories where inventories.item_id = items.id)';
 
     /**
      * The accessors to append to the model's array form.
@@ -102,6 +108,46 @@ class Item extends Model
     public function inventoryAdjustments(): HasMany
     {
         return $this->hasMany(InventoryAdjustment::class);
+    }
+
+    public function inventoryRequestItems(): HasMany
+    {
+        return $this->hasMany(InventoryRequestItem::class);
+    }
+
+    /**
+     * Items with a minimum set whose stock across all warehouses is below it.
+     *
+     * @param  Builder<Item>  $query
+     */
+    public function scopeBelowMinimum(Builder $query): void
+    {
+        $query->where('items.minimal_quantity', '>', 0)
+            ->whereRaw(self::STOCK_TOTAL_SQL.' < items.minimal_quantity');
+    }
+
+    /**
+     * Items with no stock in any warehouse.
+     *
+     * @param  Builder<Item>  $query
+     */
+    public function scopeOutOfStock(Builder $query): void
+    {
+        $query->whereRaw(self::STOCK_TOTAL_SQL.' = 0');
+    }
+
+    /**
+     * Whether this item's stock reference blocks deleting it: stock rows,
+     * procurement, request, transaction, opname or adjustment lines.
+     */
+    public function isInUse(): bool
+    {
+        return $this->inventories()->exists()
+            || $this->inventoryProcurementItems()->exists()
+            || $this->inventoryRequestItems()->exists()
+            || $this->inventoryTransactions()->exists()
+            || $this->stockOpnameItems()->exists()
+            || $this->inventoryAdjustments()->exists();
     }
 
     public function itemCategory(): BelongsTo

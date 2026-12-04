@@ -1,20 +1,29 @@
-import { Head, Link, router, useForm, usePage } from '@inertiajs/react';
+import { Head, Link, router, usePage } from '@inertiajs/react';
 import {
     ArrowLeft,
+    ChevronRight,
+    FolderTree,
     Key,
+    MoreHorizontal,
     Pencil,
     Plus,
-    Search,
-    Shield,
     ShieldCheck,
+    Tag,
     Trash2,
-    X,
 } from 'lucide-react';
-import type { FormEvent } from 'react';
-import { useMemo, useState } from 'react';
+import { useState } from 'react';
+import { toast } from 'sonner';
 import PermissionController from '@/actions/App/Http/Controllers/Acl/PermissionController';
-import InputError from '@/components/input-error';
-import { Badge } from '@/components/ui/badge';
+import {
+    EmptyState,
+    PageHeader,
+    SearchInput,
+    Stat,
+    StatGroup,
+    TableCard,
+    tableHeadRowClass,
+    tableRowClass,
+} from '@/components/management-ui';
 import { Button } from '@/components/ui/button';
 import {
     Dialog,
@@ -24,666 +33,419 @@ import {
     DialogHeader,
     DialogTitle,
 } from '@/components/ui/dialog';
-import { Input } from '@/components/ui/input';
-import { Label } from '@/components/ui/label';
+import {
+    DropdownMenu,
+    DropdownMenuContent,
+    DropdownMenuItem,
+    DropdownMenuSeparator,
+    DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu';
+import {
+    Select,
+    SelectContent,
+    SelectItem,
+    SelectTrigger,
+    SelectValue,
+} from '@/components/ui/select';
 import { __, intlLocale } from '@/lib/i18n';
-import { index as permissionsIndex } from '@/routes/permissions';
+import { PermissionFormModal } from '@/pages/permissions/components/permission-form-modal';
+import {
+    index as permissionsIndex,
+    show as permissionShow,
+} from '@/routes/permissions';
 import { index as rolesIndex } from '@/routes/roles';
 import { index as usersIndex } from '@/routes/users';
 import type { Auth, Permission } from '@/types';
-
-type PermissionForm = {
-    name: string;
-    guard_name: string;
-    category: string;
-    description: string;
-};
 
 type PageProps = {
     auth: Auth;
     permissions: Permission[];
 };
 
+const ALL_CATEGORIES = 'all';
+const UNCATEGORIZED = 'uncategorized';
+
 const dateFormatter = new Intl.DateTimeFormat(intlLocale(), {
     dateStyle: 'medium',
-    timeStyle: 'short',
 });
 
 function can(auth: Auth, ability: string): boolean {
-    return (
-        auth.roles.includes('super-admin') || auth.permissions.includes(ability)
-    );
+    return auth.permissions.includes(ability);
 }
 
 export default function PermissionsIndex({ permissions }: PageProps) {
     const { auth } = usePage<PageProps>().props;
-    const [isCreating, setIsCreating] = useState<boolean>(false);
-    const [editingPermission, setEditingPermission] = useState<any | null>(
-        null,
-    );
-    const [deletingPermission, setDeletingPermission] =
-        useState<Permission | null>(null);
-    const [search, setSearch] = useState<string>('');
+    const mayManage = can(auth, 'account.manage');
+    const canViewRoles =
+        can(auth, 'account.view') || can(auth, 'account.manage');
 
-    const filteredPermissions = useMemo(() => {
-        if (!search.trim()) {
-            return permissions;
-        }
+    const [formOpen, setFormOpen] = useState(false);
+    const [formKey, setFormKey] = useState(0);
+    const [editing, setEditing] = useState<Permission | null>(null);
+    const [deleting, setDeleting] = useState<Permission | null>(null);
+    const [search, setSearch] = useState('');
+    const [categoryFilter, setCategoryFilter] = useState(ALL_CATEGORIES);
 
-        const query = search.toLowerCase();
+    const categories = [
+        ...new Set(
+            permissions
+                .map((permission) => permission.category)
+                .filter((category): category is string => Boolean(category)),
+        ),
+    ].sort((a, b) => a.localeCompare(b));
+    const uncategorizedCount = permissions.filter(
+        (permission) => !permission.category,
+    ).length;
+    const guardCount = new Set(permissions.map((p) => p.guard_name)).size;
 
-        return permissions.filter((permission) => {
-            return (
-                permission.name.toLowerCase().includes(query) ||
-                permission.guard_name.toLowerCase().includes(query) ||
-                permission.category?.toLowerCase().includes(query) ||
-                permission.description?.toLowerCase().includes(query)
-            );
-        });
-    }, [permissions, search]);
+    const term = search.trim().toLowerCase();
+    const visiblePermissions = permissions.filter((permission) => {
+        const matchesSearch =
+            term === '' ||
+            [
+                permission.name,
+                permission.guard_name,
+                permission.category ?? '',
+                permission.description ?? '',
+            ]
+                .join(' ')
+                .toLowerCase()
+                .includes(term);
+        const matchesCategory =
+            categoryFilter === ALL_CATEGORIES ||
+            (categoryFilter === UNCATEGORIZED
+                ? !permission.category
+                : permission.category === categoryFilter);
 
-    const createForm = useForm<PermissionForm>({
-        name: '',
-        guard_name: 'web',
-        category: '',
-        description: '',
+        return matchesSearch && matchesCategory;
     });
 
-    const editForm = useForm<PermissionForm>({
-        name: '',
-        guard_name: 'web',
-        category: '',
-        description: '',
-    });
-
-    const mayCreate = can(auth, 'account.manage');
-    const mayUpdate = can(auth, 'account.manage');
-    const mayDelete = can(auth, 'account.manage');
-    const canViewRoles = can(auth, 'account.view');
-
-    function submitCreate(event: FormEvent<HTMLFormElement>): void {
-        event.preventDefault();
-
-        createForm.post(PermissionController.store.url(), {
-            preserveScroll: true,
-            onSuccess: () => {
-                setIsCreating(false);
-                createForm.reset();
-            },
-        });
-    }
-
-    function openEditDialog(permission: any): void {
-        setEditingPermission(permission);
-        editForm.setData({
-            name: permission.name,
-            guard_name: permission.guard_name,
-            category: permission.category || '',
-            description: permission.description || '',
-        });
-        editForm.clearErrors();
-    }
-
-    function submitEdit(event: FormEvent<HTMLFormElement>): void {
-        event.preventDefault();
-
-        if (!editingPermission) {
-            return;
-        }
-
-        editForm.patch(
-            PermissionController.update.url(editingPermission.uuid),
-            {
-                preserveScroll: true,
-                onSuccess: () => setEditingPermission(null),
-            },
-        );
+    function openForm(permission: Permission | null): void {
+        setEditing(permission);
+        setFormKey((key) => key + 1);
+        setFormOpen(true);
     }
 
     function destroyPermission(): void {
-        if (!deletingPermission) {
+        if (!deleting) {
             return;
         }
 
-        router.delete(
-            PermissionController.destroy.url(deletingPermission.uuid),
-            {
-                preserveScroll: true,
-                onSuccess: () => setDeletingPermission(null),
+        router.delete(PermissionController.destroy.url(deleting.uuid), {
+            preserveScroll: true,
+            onSuccess: () => {
+                setDeleting(null);
+                toast.success(__('Permission deleted successfully.'));
             },
-        );
+        });
     }
 
     return (
         <>
             <Head title={__('Permissions')} />
 
-            <div className="container mx-auto space-y-6 px-4 py-8">
-                <div className="flex flex-col gap-4 border-b pb-5 sm:flex-row sm:items-center sm:justify-between dark:border-zinc-800">
-                    <div className="flex items-center gap-3">
-                        <Link href={usersIndex()}>
-                            <Button
-                                variant="ghost"
-                                size="icon"
-                                className="cursor-pointer"
-                            >
-                                <ArrowLeft className="h-4 w-4" />
-                            </Button>
-                        </Link>
-                        <div className="min-w-0 flex-1">
-                            <h1 className="text-3xl font-bold tracking-tight text-foreground">
-                                {__('Permissions')}
-                            </h1>
-                            <p className="mt-1 text-sm text-muted-foreground">
-                                {__(
-                                    'Manage application abilities and resource access controls.',
-                                )}
-                            </p>
-                        </div>
-                    </div>
-
-                    <div className="flex flex-wrap items-center gap-3">
-                        {canViewRoles && (
-                            <Button variant="outline" asChild>
-                                <Link href={rolesIndex()} className="gap-2">
-                                    <ShieldCheck className="h-4 w-4" />
-                                    {__('Roles')}
-                                </Link>
-                            </Button>
-                        )}
-                        {mayCreate && (
-                            <Button
-                                type="button"
-                                onClick={() => setIsCreating(true)}
-                                className="cursor-pointer gap-2"
-                            >
-                                <Plus className="h-4 w-4" />
-                                {__('Add Permission')}
-                            </Button>
-                        )}
-                    </div>
-                </div>
-
-                <div className="grid gap-4 lg:grid-cols-3">
-                    <div className="rounded-2xl border bg-white p-5 shadow-xs dark:border-zinc-800 dark:bg-zinc-900">
-                        <div className="flex items-center gap-3">
-                            <div className="rounded-xl bg-violet-50 p-2.5 text-violet-600 dark:bg-violet-950/35 dark:text-violet-400">
-                                <Key className="h-5 w-5" />
-                            </div>
-                            <div>
-                                <p className="text-sm text-muted-foreground">
-                                    {__('Total permissions')}
-                                </p>
-                                <p className="text-2xl font-semibold text-zinc-900 dark:text-zinc-50">
-                                    {permissions.length}
-                                </p>
-                            </div>
-                        </div>
-                    </div>
-
-                    <div className="rounded-2xl border bg-white p-5 shadow-xs dark:border-zinc-800 dark:bg-zinc-900">
-                        <div className="flex items-center gap-3">
-                            <div className="rounded-xl bg-emerald-50 p-2.5 text-emerald-600 dark:bg-emerald-950/35 dark:text-emerald-400">
-                                <ShieldCheck className="h-5 w-5" />
-                            </div>
-                            <div>
-                                <p className="text-sm text-muted-foreground">
-                                    {__('Web guard permissions')}
-                                </p>
-                                <p className="text-2xl font-semibold text-zinc-900 dark:text-zinc-50">
-                                    {
-                                        permissions.filter(
-                                            (p) => p.guard_name === 'web',
-                                        ).length
-                                    }
-                                </p>
-                            </div>
-                        </div>
-                    </div>
-
-                    <div className="rounded-2xl border bg-white p-5 shadow-xs dark:border-zinc-800 dark:bg-zinc-900">
-                        <div className="flex items-center gap-3">
-                            <div className="rounded-xl bg-indigo-50 p-2.5 text-indigo-600 dark:bg-indigo-950/35 dark:text-indigo-400">
-                                <Shield className="h-5 w-5" />
-                            </div>
-                            <div>
-                                <p className="text-sm text-muted-foreground">
-                                    {__('Distinct guards')}
-                                </p>
-                                <p className="text-2xl font-semibold text-zinc-900 dark:text-zinc-50">
-                                    {
-                                        new Set(
-                                            permissions.map(
-                                                (p) => p.guard_name,
-                                            ),
-                                        ).size
-                                    }
-                                </p>
-                            </div>
-                        </div>
-                    </div>
-                </div>
-
-                <div className="flex flex-col items-center justify-between gap-4 rounded-2xl border bg-zinc-50 p-4 md:flex-row dark:border-zinc-800 dark:bg-zinc-900/50">
-                    <div className="relative w-full md:max-w-sm">
-                        <Search className="absolute top-3 left-3 h-4 w-4 text-muted-foreground" />
-                        <Input
-                            type="search"
-                            placeholder={__('Search permissions...')}
-                            className="bg-white pl-9 dark:bg-zinc-900"
-                            value={search}
-                            onChange={(event) => setSearch(event.target.value)}
-                        />
-                        {search && (
-                            <button
-                                type="button"
-                                onClick={() => setSearch('')}
-                                className="absolute top-3 right-3 text-muted-foreground transition-colors hover:text-foreground"
-                            >
-                                <X className="h-4 w-4" />
-                            </button>
-                        )}
-                    </div>
-
-                    <Badge
-                        variant="outline"
-                        className="h-10 rounded-full px-4 text-xs tracking-wide uppercase"
+            <div className="container mx-auto max-w-7xl space-y-6 px-4 py-8">
+                <PageHeader
+                    title={__('Permissions')}
+                    description={__(
+                        'Manage application abilities and resource access controls.',
+                    )}
+                    actions={
+                        <>
+                            {canViewRoles && (
+                                <Button asChild variant="outline">
+                                    <Link href={rolesIndex()} className="gap-2">
+                                        <ShieldCheck className="size-4" />
+                                        {__('Roles')}
+                                    </Link>
+                                </Button>
+                            )}
+                            {mayManage && (
+                                <Button
+                                    type="button"
+                                    onClick={() => openForm(null)}
+                                    className="cursor-pointer gap-2"
+                                >
+                                    <Plus className="size-4" />
+                                    {__('Add Permission')}
+                                </Button>
+                            )}
+                        </>
+                    }
+                >
+                    <Link
+                        href={usersIndex()}
+                        className="mb-3 inline-flex items-center gap-2 text-sm text-muted-foreground transition-colors hover:text-foreground"
                     >
-                        {__(':count records', {
-                            count: filteredPermissions.length,
-                        })}
-                    </Badge>
-                </div>
+                        <ArrowLeft className="size-4" />
+                        {__('Back to Users')}
+                    </Link>
+                </PageHeader>
 
-                <div className="overflow-hidden rounded-2xl border bg-white shadow-xs dark:border-zinc-800 dark:bg-zinc-900">
-                    <div className="overflow-x-auto">
-                        <table className="w-full min-w-[800px] border-collapse text-left">
-                            <thead>
-                                <tr className="border-b bg-zinc-50 text-xs font-semibold tracking-wider text-muted-foreground uppercase dark:border-zinc-800 dark:bg-zinc-900">
-                                    <th className="px-6 py-4 text-nowrap">
-                                        {__('Permission')}
-                                    </th>
-                                    <th className="px-6 py-4">
-                                        {__('Category')}
-                                    </th>
-                                    <th className="px-6 py-4 text-center">
-                                        {__('Guard')}
-                                    </th>
-                                    <th className="px-6 py-4">
-                                        {__('Created')}
-                                    </th>
-                                    <th className="px-6 py-4 text-right text-nowrap">
-                                        {__('Actions')}
-                                    </th>
-                                </tr>
-                            </thead>
-                            <tbody className="divide-y divide-zinc-200 text-sm dark:divide-zinc-800">
-                                {filteredPermissions.length === 0 ? (
-                                    <tr>
-                                        <td
-                                            colSpan={5}
-                                            className="px-6 py-10 text-center text-muted-foreground"
+                <StatGroup>
+                    <Stat
+                        label={__('Total permissions')}
+                        icon={<Key className="size-5" />}
+                        value={permissions.length}
+                        hint={__(':count guards', { count: guardCount })}
+                    />
+                    <Stat
+                        label={__('Categories')}
+                        icon={<FolderTree className="size-5" />}
+                        value={categories.length}
+                        hint={__('Groups of related permissions')}
+                    />
+                    <Stat
+                        label={__('Uncategorized')}
+                        icon={<Tag className="size-5" />}
+                        value={uncategorizedCount}
+                        hint={__('Permissions without a category')}
+                    />
+                </StatGroup>
+
+                <TableCard
+                    toolbar={
+                        <>
+                            <SearchInput
+                                value={search}
+                                onChange={setSearch}
+                                placeholder={__('Search permissions...')}
+                            />
+                            <Select
+                                value={categoryFilter}
+                                onValueChange={setCategoryFilter}
+                            >
+                                <SelectTrigger
+                                    aria-label={__('Category')}
+                                    className="w-full bg-background md:w-56"
+                                >
+                                    <SelectValue />
+                                </SelectTrigger>
+                                <SelectContent>
+                                    <SelectItem value={ALL_CATEGORIES}>
+                                        {__('All categories')}
+                                    </SelectItem>
+                                    {categories.map((category) => (
+                                        <SelectItem
+                                            key={category}
+                                            value={category}
+                                            className="capitalize"
                                         >
-                                            {__('No permissions found.')}
+                                            {category}
+                                        </SelectItem>
+                                    ))}
+                                    {uncategorizedCount > 0 && (
+                                        <SelectItem value={UNCATEGORIZED}>
+                                            {__('Uncategorized')}
+                                        </SelectItem>
+                                    )}
+                                </SelectContent>
+                            </Select>
+                        </>
+                    }
+                    footer={
+                        visiblePermissions.length > 0 &&
+                        __('Showing :count of :total permissions', {
+                            count: visiblePermissions.length,
+                            total: permissions.length,
+                        })
+                    }
+                >
+                    <table className="w-full min-w-[820px] border-collapse text-left">
+                        <thead>
+                            <tr className={tableHeadRowClass}>
+                                <th className="px-6 py-3">
+                                    {__('Permission')}
+                                </th>
+                                <th className="px-6 py-3">{__('Category')}</th>
+                                <th className="px-6 py-3">{__('Guard')}</th>
+                                <th className="px-4 py-3 text-right">
+                                    {__('Roles')}
+                                </th>
+                                <th className="px-6 py-3">{__('Created')}</th>
+                                <th className="w-16 px-6 py-3">
+                                    <span className="sr-only">
+                                        {__('Actions')}
+                                    </span>
+                                </th>
+                            </tr>
+                        </thead>
+                        <tbody className="divide-y text-sm">
+                            {visiblePermissions.length === 0 ? (
+                                <tr>
+                                    <td colSpan={6}>
+                                        <EmptyState
+                                            icon={<Key className="size-6" />}
+                                            title={
+                                                permissions.length === 0
+                                                    ? __(
+                                                          'No permissions found.',
+                                                      )
+                                                    : __(
+                                                          'No permissions match the filters',
+                                                      )
+                                            }
+                                            description={
+                                                permissions.length === 0
+                                                    ? undefined
+                                                    : __(
+                                                          'Try another search or category.',
+                                                      )
+                                            }
+                                        />
+                                    </td>
+                                </tr>
+                            ) : (
+                                visiblePermissions.map((permission) => (
+                                    <tr
+                                        key={permission.uuid}
+                                        onClick={() =>
+                                            router.visit(
+                                                permissionShow.url(
+                                                    permission.uuid,
+                                                ),
+                                            )
+                                        }
+                                        className={tableRowClass}
+                                    >
+                                        <td className="px-6 py-4">
+                                            <div className="flex items-center gap-3">
+                                                <span className="flex size-9 shrink-0 items-center justify-center rounded-md border border-primary/20 bg-primary/10 text-primary">
+                                                    <Key className="size-4" />
+                                                </span>
+                                                <div className="min-w-0">
+                                                    <p className="truncate font-mono text-sm font-medium text-foreground">
+                                                        {permission.name}
+                                                    </p>
+                                                    {permission.description && (
+                                                        <p className="line-clamp-1 max-w-md text-xs text-muted-foreground">
+                                                            {
+                                                                permission.description
+                                                            }
+                                                        </p>
+                                                    )}
+                                                </div>
+                                            </div>
+                                        </td>
+                                        <td className="px-6 py-4">
+                                            {permission.category ? (
+                                                <span className="rounded-sm border bg-muted px-1.5 py-0.5 text-xs font-medium text-foreground capitalize">
+                                                    {permission.category}
+                                                </span>
+                                            ) : (
+                                                <span className="text-xs text-muted-foreground italic">
+                                                    {__('Uncategorized')}
+                                                </span>
+                                            )}
+                                        </td>
+                                        <td className="px-6 py-4">
+                                            <code className="rounded-sm border bg-background px-1.5 py-0.5 text-xs text-muted-foreground">
+                                                {permission.guard_name}
+                                            </code>
+                                        </td>
+                                        <td className="px-4 py-4 text-right font-semibold text-foreground tabular-nums">
+                                            {permission.roles_count ?? 0}
+                                        </td>
+                                        <td className="px-6 py-4 whitespace-nowrap text-muted-foreground tabular-nums">
+                                            {dateFormatter.format(
+                                                new Date(permission.created_at),
+                                            )}
+                                        </td>
+                                        <td
+                                            className="px-6 py-4"
+                                            onClick={(e) => e.stopPropagation()}
+                                        >
+                                            <div className="flex items-center justify-end gap-1">
+                                                {mayManage && (
+                                                    <DropdownMenu>
+                                                        <DropdownMenuTrigger
+                                                            asChild
+                                                        >
+                                                            <Button
+                                                                variant="ghost"
+                                                                size="icon"
+                                                                aria-label={__(
+                                                                    'Actions for :name',
+                                                                    {
+                                                                        name: permission.name,
+                                                                    },
+                                                                )}
+                                                                className="size-8 cursor-pointer text-muted-foreground"
+                                                            >
+                                                                <MoreHorizontal className="size-4" />
+                                                            </Button>
+                                                        </DropdownMenuTrigger>
+                                                        <DropdownMenuContent
+                                                            align="end"
+                                                            className="w-44"
+                                                        >
+                                                            <DropdownMenuItem
+                                                                onSelect={() =>
+                                                                    openForm(
+                                                                        permission,
+                                                                    )
+                                                                }
+                                                                className="cursor-pointer"
+                                                            >
+                                                                <Pencil className="size-4" />
+                                                                {__('Edit')}
+                                                            </DropdownMenuItem>
+                                                            <DropdownMenuSeparator />
+                                                            <DropdownMenuItem
+                                                                onSelect={() =>
+                                                                    setDeleting(
+                                                                        permission,
+                                                                    )
+                                                                }
+                                                                className="cursor-pointer text-destructive focus:text-destructive"
+                                                            >
+                                                                <Trash2 className="size-4" />
+                                                                {__('Delete')}
+                                                            </DropdownMenuItem>
+                                                        </DropdownMenuContent>
+                                                    </DropdownMenu>
+                                                )}
+                                                <ChevronRight className="size-4 text-muted-foreground transition-transform group-hover:translate-x-0.5" />
+                                            </div>
                                         </td>
                                     </tr>
-                                ) : (
-                                    filteredPermissions.map((permission) => (
-                                        <tr
-                                            key={permission.uuid}
-                                            className="transition-colors hover:bg-zinc-50/70 dark:hover:bg-zinc-900/50"
-                                        >
-                                            <td className="px-6 py-4">
-                                                <div className="font-semibold text-zinc-900 dark:text-zinc-50">
-                                                    {permission.name}
-                                                </div>
-                                                {permission.description && (
-                                                    <div className="mt-0.5 line-clamp-1 max-w-xs text-xs text-muted-foreground">
-                                                        {permission.description}
-                                                    </div>
-                                                )}
-                                            </td>
-                                            <td className="px-6 py-4">
-                                                {permission.category ? (
-                                                    <Badge
-                                                        variant="outline"
-                                                        className="font-normal capitalize"
-                                                    >
-                                                        {permission.category}
-                                                    </Badge>
-                                                ) : (
-                                                    <span className="text-xs text-muted-foreground italic">
-                                                        {__('Uncategorized')}
-                                                    </span>
-                                                )}
-                                            </td>
-                                            <td className="px-6 py-4 text-center text-nowrap">
-                                                <Badge
-                                                    variant="secondary"
-                                                    className="bg-zinc-100 text-zinc-800 hover:bg-zinc-100 dark:bg-zinc-800 dark:text-zinc-200 dark:hover:bg-zinc-800"
-                                                >
-                                                    {permission.guard_name}
-                                                </Badge>
-                                            </td>
-                                            <td className="px-6 py-4 text-zinc-700 dark:text-zinc-300">
-                                                {dateFormatter.format(
-                                                    new Date(
-                                                        permission.created_at,
-                                                    ),
-                                                )}
-                                            </td>
-                                            <td className="px-6 py-4">
-                                                <div className="flex items-center justify-end gap-2">
-                                                    {mayUpdate && (
-                                                        <Button
-                                                            type="button"
-                                                            variant="ghost"
-                                                            size="icon"
-                                                            onClick={() =>
-                                                                openEditDialog(
-                                                                    permission,
-                                                                )
-                                                            }
-                                                            aria-label={__(
-                                                                'Edit :name',
-                                                                {
-                                                                    name: permission.name,
-                                                                },
-                                                            )}
-                                                            className="h-8 w-8 cursor-pointer text-indigo-600 hover:text-indigo-900 dark:text-indigo-400 dark:hover:text-indigo-300"
-                                                        >
-                                                            <Pencil className="h-4 w-4" />
-                                                        </Button>
-                                                    )}
-                                                    {mayDelete && (
-                                                        <Button
-                                                            type="button"
-                                                            variant="ghost"
-                                                            size="icon"
-                                                            onClick={() =>
-                                                                setDeletingPermission(
-                                                                    permission,
-                                                                )
-                                                            }
-                                                            aria-label={__(
-                                                                'Delete :name',
-                                                                {
-                                                                    name: permission.name,
-                                                                },
-                                                            )}
-                                                            className="h-8 w-8 cursor-pointer text-rose-600 hover:text-rose-900 dark:text-rose-400 dark:hover:text-rose-300"
-                                                        >
-                                                            <Trash2 className="h-4 w-4" />
-                                                        </Button>
-                                                    )}
-                                                </div>
-                                            </td>
-                                        </tr>
-                                    ))
-                                )}
-                            </tbody>
-                        </table>
-                    </div>
-                </div>
+                                ))
+                            )}
+                        </tbody>
+                    </table>
+                </TableCard>
             </div>
 
-            <Dialog
-                open={isCreating}
-                onOpenChange={(open) => {
-                    if (!open) {
-                        setIsCreating(false);
-                    }
-                }}
-            >
-                <DialogContent className="rounded-2xl border bg-white p-0 shadow-lg sm:max-w-md dark:border-zinc-800 dark:bg-zinc-900">
-                    <DialogHeader>
-                        <div className="rounded-t-2xl border-b px-6 py-5 dark:border-zinc-800">
-                            <DialogTitle className="text-xl font-bold text-zinc-900 dark:text-zinc-50">
-                                {__('Create Permission')}
-                            </DialogTitle>
-                            <DialogDescription className="mt-1">
-                                {__(
-                                    'Add a new permission ability for the application.',
-                                )}
-                            </DialogDescription>
-                        </div>
-                    </DialogHeader>
-
-                    <form onSubmit={submitCreate} className="grid gap-5 p-6">
-                        <div className="grid gap-2">
-                            <Label htmlFor="name">
-                                {__('Permission name')}
-                            </Label>
-                            <Input
-                                id="name"
-                                name="name"
-                                value={createForm.data.name}
-                                onChange={(event) =>
-                                    createForm.setData(
-                                        'name',
-                                        event.target.value,
-                                    )
-                                }
-                                placeholder="posts.create"
-                                autoComplete="off"
-                            />
-                            <InputError message={createForm.errors.name} />
-                        </div>
-
-                        <div className="grid gap-2">
-                            <Label htmlFor="category">{__('Category')}</Label>
-                            <Input
-                                id="category"
-                                name="category"
-                                value={createForm.data.category}
-                                onChange={(event) =>
-                                    createForm.setData(
-                                        'category',
-                                        event.target.value,
-                                    )
-                                }
-                                placeholder={__('Posts')}
-                                autoComplete="off"
-                            />
-                            <InputError message={createForm.errors.category} />
-                        </div>
-
-                        <div className="grid gap-2">
-                            <Label htmlFor="description">
-                                {__('Description')}
-                            </Label>
-                            <Input
-                                id="description"
-                                name="description"
-                                value={createForm.data.description}
-                                onChange={(event) =>
-                                    createForm.setData(
-                                        'description',
-                                        event.target.value,
-                                    )
-                                }
-                                placeholder={__('Allow user to create posts')}
-                                autoComplete="off"
-                            />
-                            <InputError
-                                message={createForm.errors.description}
-                            />
-                        </div>
-
-                        <div className="grid gap-2">
-                            <Label htmlFor="guard_name">{__('Guard')}</Label>
-                            <Input
-                                id="guard_name"
-                                name="guard_name"
-                                value={createForm.data.guard_name}
-                                onChange={(event) =>
-                                    createForm.setData(
-                                        'guard_name',
-                                        event.target.value,
-                                    )
-                                }
-                                autoComplete="off"
-                            />
-                            <InputError
-                                message={createForm.errors.guard_name}
-                            />
-                        </div>
-
-                        <DialogFooter className="border-t pt-4 dark:border-zinc-800">
-                            <Button
-                                type="button"
-                                variant="outline"
-                                onClick={() => setIsCreating(false)}
-                            >
-                                {__('Cancel')}
-                            </Button>
-                            <Button
-                                type="submit"
-                                disabled={createForm.processing}
-                            >
-                                {__('Save')}
-                            </Button>
-                        </DialogFooter>
-                    </form>
-                </DialogContent>
-            </Dialog>
+            {mayManage && (
+                <PermissionFormModal
+                    key={formKey}
+                    open={formOpen}
+                    onOpenChange={setFormOpen}
+                    permission={editing}
+                    categories={categories}
+                />
+            )}
 
             <Dialog
-                open={editingPermission !== null}
-                onOpenChange={(open) => {
-                    if (!open) {
-                        setEditingPermission(null);
-                    }
-                }}
+                open={deleting !== null}
+                onOpenChange={(open) => !open && setDeleting(null)}
             >
-                <DialogContent className="rounded-2xl border bg-white p-0 shadow-lg sm:max-w-md dark:border-zinc-800 dark:bg-zinc-900">
+                <DialogContent className="sm:max-w-md">
                     <DialogHeader>
-                        <div className="rounded-t-2xl border-b px-6 py-5 dark:border-zinc-800">
-                            <DialogTitle className="text-xl font-bold text-zinc-900 dark:text-zinc-50">
-                                {__('Edit Permission')}
-                            </DialogTitle>
-                            <DialogDescription className="mt-1">
-                                {__('Update the permission name or guard.')}
-                            </DialogDescription>
-                        </div>
+                        <DialogTitle>{__('Delete Permission')}</DialogTitle>
+                        <DialogDescription>
+                            {__(
+                                'This removes :name from every assigned role and user.',
+                                { name: deleting?.name ?? '' },
+                            )}
+                        </DialogDescription>
                     </DialogHeader>
-
-                    <form onSubmit={submitEdit} className="grid gap-5 p-6">
-                        <div className="grid gap-2">
-                            <Label htmlFor="edit_name">
-                                {__('Permission name')}
-                            </Label>
-                            <Input
-                                id="edit_name"
-                                value={editForm.data.name}
-                                onChange={(event) =>
-                                    editForm.setData('name', event.target.value)
-                                }
-                                autoComplete="off"
-                            />
-                            <InputError message={editForm.errors.name} />
-                        </div>
-
-                        <div className="grid gap-2">
-                            <Label htmlFor="edit_category">
-                                {__('Category')}
-                            </Label>
-                            <Input
-                                id="edit_category"
-                                value={editForm.data.category}
-                                onChange={(event) =>
-                                    editForm.setData(
-                                        'category',
-                                        event.target.value,
-                                    )
-                                }
-                                autoComplete="off"
-                            />
-                            <InputError message={editForm.errors.category} />
-                        </div>
-
-                        <div className="grid gap-2">
-                            <Label htmlFor="edit_description">
-                                {__('Description')}
-                            </Label>
-                            <Input
-                                id="edit_description"
-                                value={editForm.data.description}
-                                onChange={(event) =>
-                                    editForm.setData(
-                                        'description',
-                                        event.target.value,
-                                    )
-                                }
-                                autoComplete="off"
-                            />
-                            <InputError message={editForm.errors.description} />
-                        </div>
-
-                        <div className="grid gap-2">
-                            <Label htmlFor="edit_guard_name">
-                                {__('Guard')}
-                            </Label>
-                            <Input
-                                id="edit_guard_name"
-                                value={editForm.data.guard_name}
-                                onChange={(event) =>
-                                    editForm.setData(
-                                        'guard_name',
-                                        event.target.value,
-                                    )
-                                }
-                                autoComplete="off"
-                            />
-                            <InputError message={editForm.errors.guard_name} />
-                        </div>
-
-                        <DialogFooter className="border-t pt-4 dark:border-zinc-800">
-                            <Button
-                                type="button"
-                                variant="outline"
-                                onClick={() => setEditingPermission(null)}
-                            >
-                                {__('Cancel')}
-                            </Button>
-                            <Button
-                                type="submit"
-                                disabled={editForm.processing}
-                            >
-                                {__('Save')}
-                            </Button>
-                        </DialogFooter>
-                    </form>
-                </DialogContent>
-            </Dialog>
-
-            <Dialog
-                open={deletingPermission !== null}
-                onOpenChange={(open) => {
-                    if (!open) {
-                        setDeletingPermission(null);
-                    }
-                }}
-            >
-                <DialogContent className="rounded-2xl border bg-white p-0 shadow-lg sm:max-w-md dark:border-zinc-800 dark:bg-zinc-900">
-                    <DialogHeader>
-                        <div className="rounded-t-2xl border-b px-6 py-5 dark:border-zinc-800">
-                            <DialogTitle className="text-xl font-bold text-zinc-900 dark:text-zinc-50">
-                                {__('Delete Permission')}
-                            </DialogTitle>
-                            <DialogDescription className="mt-1">
-                                {__(
-                                    'This removes :name from every assigned role and user.',
-                                    { name: deletingPermission?.name ?? '' },
-                                )}
-                            </DialogDescription>
-                        </div>
-                    </DialogHeader>
-                    <DialogFooter className="px-6 py-5">
+                    <DialogFooter>
                         <Button
                             type="button"
                             variant="outline"
-                            onClick={() => setDeletingPermission(null)}
+                            onClick={() => setDeleting(null)}
+                            className="cursor-pointer"
                         >
                             {__('Cancel')}
                         </Button>
@@ -691,6 +453,7 @@ export default function PermissionsIndex({ permissions }: PageProps) {
                             type="button"
                             variant="destructive"
                             onClick={destroyPermission}
+                            className="cursor-pointer"
                         >
                             {__('Delete')}
                         </Button>
@@ -703,9 +466,8 @@ export default function PermissionsIndex({ permissions }: PageProps) {
 
 PermissionsIndex.layout = {
     breadcrumbs: [
-        {
-            title: __('Permissions'),
-            href: permissionsIndex(),
-        },
+        { title: __('System'), href: '#' },
+        { title: __('Users'), href: usersIndex() },
+        { title: __('Permissions'), href: permissionsIndex() },
     ],
 };

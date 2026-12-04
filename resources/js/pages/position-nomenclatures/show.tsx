@@ -1,724 +1,400 @@
-import { Head, Link, router, useForm } from '@inertiajs/react';
-import { ArrowLeft, BookOpen, Pencil, Plus, Trash2 } from 'lucide-react';
-import type { FormEvent } from 'react';
+import { Head, Link, router, usePage } from '@inertiajs/react';
+import {
+    ArrowLeft,
+    GraduationCap,
+    Layers,
+    Library,
+    ListChecks,
+    Pencil,
+    Plus,
+    Trash2,
+} from 'lucide-react';
 import { useState } from 'react';
 import PositionNomenclatureClassificationController from '@/actions/App/Http/Controllers/Acl/PositionNomenclatureClassificationController';
+import PositionNomenclatureController from '@/actions/App/Http/Controllers/Acl/PositionNomenclatureController';
 import PositionNomenclatureResponsibilityController from '@/actions/App/Http/Controllers/Acl/PositionNomenclatureResponsibilityController';
-import Heading from '@/components/heading';
-import InputError from '@/components/input-error';
+import { SectionCard } from '@/components/management-ui';
+import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import {
-    Dialog,
-    DialogContent,
-    DialogDescription,
-    DialogFooter,
-    DialogHeader,
-    DialogTitle,
-} from '@/components/ui/dialog';
-import { Input } from '@/components/ui/input';
-import { Label } from '@/components/ui/label';
-import { __, intlLocale } from '@/lib/i18n';
+import { __ } from '@/lib/i18n';
+import { can } from '@/pages/employees/components/employee-utils';
+import { MasterDataRowActions } from '@/pages/employees/components/master-data-row-actions';
+import { ConfirmDeleteDialog } from '@/pages/employees/components/record-ui';
+import { index as organizationPositionsIndex } from '@/routes/organization-positions';
 import { index as nomenclaturesIndex } from '@/routes/position-nomenclatures';
 import type { Auth } from '@/types';
-
-type Responsibility = {
-    id: string;
-    position_nomenclature_id: string;
-    name: string;
-    created_at: string;
-};
-
-type Classification = {
-    id: string;
-    position_nomenclature_id: string;
-    name: string;
-    description: string | null;
-    created_at: string;
-};
-
-type PositionNomenclature = {
-    id: string;
-    name: string;
-    grade: number;
-    qualification: string | null;
-    responsibilities?: Responsibility[];
-    classifications?: Classification[];
-    created_at: string;
-};
-
-type ResponsibilityForm = {
-    position_nomenclature_id: string;
-    name: string;
-};
-
-type ClassificationForm = {
-    position_nomenclature_id: string;
-    name: string;
-    description: string | null;
-};
+import { ClassificationFormModal } from './components/classification-form-modal';
+import { NomenclatureFormModal } from './components/nomenclature-form-modal';
+import type {
+    NomenclatureClassification,
+    NomenclatureResponsibility,
+    PositionNomenclature,
+} from './components/nomenclature-types';
+import { ResponsibilityFormModal } from './components/responsibility-form-modal';
 
 type PageProps = {
     auth: Auth;
     nomenclature: PositionNomenclature;
 };
 
-const dateFormatter = new Intl.DateTimeFormat(intlLocale(), {
-    dateStyle: 'long',
-    timeStyle: 'short',
-});
+/** What a pending delete confirmation is about. */
+type Deleting =
+    | { kind: 'nomenclature' }
+    | { kind: 'responsibility'; record: NomenclatureResponsibility }
+    | { kind: 'classification'; record: NomenclatureClassification };
 
 export default function PositionNomenclatureShow({ nomenclature }: PageProps) {
-    const [isCreatingResponsibility, setIsCreatingResponsibility] =
-        useState(false);
-    const [editingResponsibility, setEditingResponsibility] =
-        useState<Responsibility | null>(null);
-    const [deletingResponsibility, setDeletingResponsibility] =
-        useState<Responsibility | null>(null);
+    const { auth } = usePage<PageProps>().props;
+    const mayManage = can(auth, 'organization.manage');
 
-    const [isCreatingClassification, setIsCreatingClassification] =
-        useState(false);
+    const responsibilities = nomenclature.responsibilities ?? [];
+    const classifications = nomenclature.classifications ?? [];
+    const isUsed = classifications.some(
+        (classification) => (classification.histories_count ?? 0) > 0,
+    );
+
+    const [formOpen, setFormOpen] = useState(false);
+    const [formKey, setFormKey] = useState(0);
+    const [dutyOpen, setDutyOpen] = useState(false);
+    const [dutyKey, setDutyKey] = useState(0);
+    const [editingDuty, setEditingDuty] =
+        useState<NomenclatureResponsibility | null>(null);
+    const [classificationOpen, setClassificationOpen] = useState(false);
+    const [classificationKey, setClassificationKey] = useState(0);
     const [editingClassification, setEditingClassification] =
-        useState<Classification | null>(null);
-    const [deletingClassification, setDeletingClassification] =
-        useState<Classification | null>(null);
+        useState<NomenclatureClassification | null>(null);
+    const [deleting, setDeleting] = useState<Deleting | null>(null);
+    const [deleteProcessing, setDeleteProcessing] = useState(false);
 
-    const respCreateForm = useForm<ResponsibilityForm>({
-        position_nomenclature_id: nomenclature.id,
-        name: '',
-    });
-
-    const respEditForm = useForm<ResponsibilityForm>({
-        position_nomenclature_id: nomenclature.id,
-        name: '',
-    });
-
-    const classCreateForm = useForm<ClassificationForm>({
-        position_nomenclature_id: nomenclature.id,
-        name: '',
-        description: '',
-    });
-
-    const classEditForm = useForm<ClassificationForm>({
-        position_nomenclature_id: nomenclature.id,
-        name: '',
-        description: '',
-    });
-
-    // Responsibility actions
-    function submitCreateResponsibility(e: FormEvent) {
-        e.preventDefault();
-        respCreateForm.post(
-            PositionNomenclatureResponsibilityController.store.url(),
-            {
-                preserveScroll: true,
-                onSuccess: () => {
-                    setIsCreatingResponsibility(false);
-                    respCreateForm.reset();
-                },
-            },
-        );
+    function openDuty(duty: NomenclatureResponsibility | null): void {
+        setEditingDuty(duty);
+        setDutyKey((key) => key + 1);
+        setDutyOpen(true);
     }
 
-    function openEditResponsibility(resp: Responsibility) {
-        setEditingResponsibility(resp);
-        respEditForm.setData({
-            position_nomenclature_id: resp.position_nomenclature_id,
-            name: resp.name,
+    function openClassification(
+        classification: NomenclatureClassification | null,
+    ): void {
+        setEditingClassification(classification);
+        setClassificationKey((key) => key + 1);
+        setClassificationOpen(true);
+    }
+
+    function confirmDelete(): void {
+        if (!deleting) {
+            return;
+        }
+
+        const url =
+            deleting.kind === 'nomenclature'
+                ? PositionNomenclatureController.destroy.url(nomenclature.id)
+                : deleting.kind === 'responsibility'
+                  ? PositionNomenclatureResponsibilityController.destroy.url(
+                        deleting.record.id,
+                    )
+                  : PositionNomenclatureClassificationController.destroy.url(
+                        deleting.record.id,
+                    );
+
+        router.delete(url, {
+            preserveScroll: deleting.kind !== 'nomenclature',
+            onStart: () => setDeleteProcessing(true),
+            onFinish: () => {
+                setDeleteProcessing(false);
+                setDeleting(null);
+            },
         });
-        respEditForm.clearErrors();
     }
 
-    function submitEditResponsibility(e: FormEvent) {
-        e.preventDefault();
-
-        if (!editingResponsibility) {
-            return;
-        }
-
-        respEditForm.patch(
-            PositionNomenclatureResponsibilityController.update.url(
-                editingResponsibility.id,
+    const deleteCopy: Record<
+        Deleting['kind'],
+        { title: string; description: string }
+    > = {
+        nomenclature: {
+            title: __('Delete Position Nomenclature'),
+            description: __(
+                'Delete ":name" with its duties and classifications? This cannot be undone.',
+                { name: nomenclature.name },
             ),
-            {
-                preserveScroll: true,
-                onSuccess: () => setEditingResponsibility(null),
-            },
-        );
-    }
-
-    function destroyResponsibility() {
-        if (!deletingResponsibility) {
-            return;
-        }
-
-        router.delete(
-            PositionNomenclatureResponsibilityController.destroy.url(
-                deletingResponsibility.id,
-            ),
-            {
-                preserveScroll: true,
-                onSuccess: () => setDeletingResponsibility(null),
-            },
-        );
-    }
-
-    // Classification actions
-    function submitCreateClassification(e: FormEvent) {
-        e.preventDefault();
-        classCreateForm.post(
-            PositionNomenclatureClassificationController.store.url(),
-            {
-                preserveScroll: true,
-                onSuccess: () => {
-                    setIsCreatingClassification(false);
-                    classCreateForm.reset();
+        },
+        responsibility: {
+            title: __('Delete Duty'),
+            description: __('Remove this duty? This cannot be undone.'),
+        },
+        classification: {
+            title: __('Delete Classification'),
+            description: __(
+                'Delete the classification ":name"? This cannot be undone.',
+                {
+                    name:
+                        deleting?.kind === 'classification'
+                            ? deleting.record.name
+                            : '',
                 },
-            },
-        );
-    }
-
-    function openEditClassification(cl: Classification) {
-        setEditingClassification(cl);
-        classEditForm.setData({
-            position_nomenclature_id: cl.position_nomenclature_id,
-            name: cl.name,
-            description: cl.description || '',
-        });
-        classEditForm.clearErrors();
-    }
-
-    function submitEditClassification(e: FormEvent) {
-        e.preventDefault();
-
-        if (!editingClassification) {
-            return;
-        }
-
-        classEditForm.patch(
-            PositionNomenclatureClassificationController.update.url(
-                editingClassification.id,
             ),
-            {
-                preserveScroll: true,
-                onSuccess: () => setEditingClassification(null),
-            },
-        );
-    }
-
-    function destroyClassification() {
-        if (!deletingClassification) {
-            return;
-        }
-
-        router.delete(
-            PositionNomenclatureClassificationController.destroy.url(
-                deletingClassification.id,
-            ),
-            {
-                preserveScroll: true,
-                onSuccess: () => setDeletingClassification(null),
-            },
-        );
-    }
+        },
+    };
 
     return (
         <>
-            <Head
-                title={__('Nomenclature: :name', { name: nomenclature.name })}
-            />
+            <Head title={nomenclature.name} />
 
-            <div className="flex h-full flex-1 flex-col gap-6 p-4">
-                <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
-                    <div className="flex flex-col gap-2">
-                        <Link
-                            href={nomenclaturesIndex()}
-                            className="flex items-center gap-2 text-sm text-muted-foreground hover:text-foreground"
-                        >
-                            <ArrowLeft className="size-4" />
-                            {__('Back to Nomenclatures')}
-                        </Link>
-                        <Heading
-                            title={nomenclature.name}
-                            description={__(
-                                'Nomenclature details, duties, and classifications',
-                            )}
-                        />
+            <div className="mx-auto flex w-full max-w-6xl flex-1 flex-col gap-6 px-4 py-6">
+                <Link
+                    href={nomenclaturesIndex()}
+                    className="inline-flex w-fit items-center gap-1.5 text-sm text-muted-foreground transition-colors hover:text-foreground"
+                >
+                    <ArrowLeft className="size-4" />
+                    {__('Back to Position Nomenclatures')}
+                </Link>
+
+                <div className="flex flex-col gap-5 sm:flex-row sm:items-center">
+                    <span className="flex size-16 shrink-0 items-center justify-center rounded-full bg-primary/10 text-primary">
+                        <Library className="size-7" />
+                    </span>
+                    <div className="min-w-0 flex-1 space-y-2">
+                        <div className="flex flex-wrap items-center gap-2">
+                            <h1 className="text-2xl font-semibold tracking-tight">
+                                {nomenclature.name}
+                            </h1>
+                            <Badge variant="outline" className="font-mono">
+                                {__('Grade :grade', {
+                                    grade: nomenclature.grade,
+                                })}
+                            </Badge>
+                        </div>
+                        <div className="flex flex-wrap items-center gap-x-5 gap-y-1 text-sm text-muted-foreground">
+                            <span className="inline-flex items-center gap-1.5">
+                                <ListChecks className="size-3.5" />
+                                {__(':count duties', {
+                                    count: responsibilities.length,
+                                })}
+                            </span>
+                            <span className="inline-flex items-center gap-1.5">
+                                <Layers className="size-3.5" />
+                                {__(':count classifications', {
+                                    count: classifications.length,
+                                })}
+                            </span>
+                        </div>
                     </div>
+                    {mayManage && (
+                        <div className="flex shrink-0 items-center gap-2">
+                            <Button
+                                variant="outline"
+                                onClick={() => {
+                                    setFormKey((key) => key + 1);
+                                    setFormOpen(true);
+                                }}
+                                className="cursor-pointer gap-2"
+                            >
+                                <Pencil className="size-4" />
+                                {__('Edit')}
+                            </Button>
+                            <Button
+                                variant="outline"
+                                onClick={() =>
+                                    setDeleting({ kind: 'nomenclature' })
+                                }
+                                disabled={isUsed}
+                                title={
+                                    isUsed
+                                        ? __(
+                                              'Recorded in staff classification histories',
+                                          )
+                                        : undefined
+                                }
+                                className="cursor-pointer gap-2 text-destructive hover:text-destructive"
+                            >
+                                <Trash2 className="size-4" />
+                                {__('Delete')}
+                            </Button>
+                        </div>
+                    )}
                 </div>
 
                 <div className="grid gap-6 lg:grid-cols-3">
-                    <div className="space-y-6 lg:col-span-1">
-                        <div className="rounded-lg border border-sidebar-border/70 p-6 dark:border-sidebar-border">
-                            <h3 className="mb-4 flex items-center gap-2 text-lg font-semibold">
-                                <BookOpen className="size-5" />
-                                {__('General Info')}
-                            </h3>
-                            <div className="grid gap-4">
-                                <div className="grid grid-cols-2 border-b pb-2">
-                                    <span className="text-sm font-medium text-muted-foreground">
-                                        {__('Grade')}
-                                    </span>
-                                    <span className="font-mono text-sm">
-                                        {nomenclature.grade}
-                                    </span>
-                                </div>
-                                <div className="grid grid-cols-1 gap-1 border-b pb-2">
-                                    <span className="text-sm font-medium text-muted-foreground">
-                                        {__('Qualification')}
-                                    </span>
-                                    <p className="text-sm whitespace-pre-wrap">
-                                        {nomenclature.qualification || '-'}
-                                    </p>
-                                </div>
-                                <div className="grid grid-cols-1 gap-1">
-                                    <span className="text-sm font-medium text-muted-foreground">
-                                        {__('Created')}
-                                    </span>
-                                    <span className="text-sm">
-                                        {dateFormatter.format(
-                                            new Date(nomenclature.created_at),
-                                        )}
-                                    </span>
-                                </div>
-                            </div>
-                        </div>
+                    <SectionCard
+                        title={__('Qualification')}
+                        icon={<GraduationCap className="size-4" />}
+                    >
+                        <p className="text-sm leading-relaxed whitespace-pre-line text-foreground">
+                            {nomenclature.qualification || (
+                                <span className="text-muted-foreground">
+                                    {__('No qualification provided.')}
+                                </span>
+                            )}
+                        </p>
+                    </SectionCard>
 
-                        <div className="rounded-lg border border-sidebar-border/70 p-6 dark:border-sidebar-border">
-                            <div className="mb-4 flex items-center justify-between">
-                                <h3 className="text-lg font-semibold">
-                                    {__('Classifications')}
-                                </h3>
-                                <Button
-                                    size="sm"
-                                    variant="ghost"
-                                    onClick={() =>
-                                        setIsCreatingClassification(true)
-                                    }
-                                >
-                                    <Plus className="size-4" />
-                                </Button>
-                            </div>
-                            <div className="divide-y">
-                                {nomenclature.classifications &&
-                                nomenclature.classifications.length > 0 ? (
-                                    nomenclature.classifications.map((cl) => (
-                                        <div key={cl.id} className="group py-2">
-                                            <div className="flex items-center justify-between">
-                                                <div className="flex flex-col">
-                                                    <span className="text-sm font-medium">
-                                                        {cl.name}
-                                                    </span>
-                                                    {cl.description && (
-                                                        <span className="line-clamp-1 text-xs text-muted-foreground">
-                                                            {cl.description}
-                                                        </span>
-                                                    )}
-                                                </div>
-                                                <div className="flex items-center gap-1 opacity-0 transition-opacity group-hover:opacity-100">
-                                                    <Button
-                                                        variant="ghost"
-                                                        size="icon"
-                                                        className="size-7"
-                                                        onClick={() =>
-                                                            openEditClassification(
-                                                                cl,
-                                                            )
+                    <div className="space-y-6 lg:col-span-2">
+                        <SectionCard
+                            title={__('Key Responsibilities / Duties')}
+                            icon={<ListChecks className="size-4" />}
+                            flush
+                            action={
+                                mayManage && (
+                                    <Button
+                                        variant="outline"
+                                        size="sm"
+                                        onClick={() => openDuty(null)}
+                                        className="cursor-pointer gap-1.5"
+                                    >
+                                        <Plus className="size-3.5" />
+                                        {__('Add Duty')}
+                                    </Button>
+                                )
+                            }
+                        >
+                            {responsibilities.length === 0 ? (
+                                <p className="px-6 py-8 text-center text-sm text-muted-foreground">
+                                    {__('No responsibilities defined.')}
+                                </p>
+                            ) : (
+                                <ol className="divide-y">
+                                    {responsibilities.map((duty, index) => (
+                                        <li
+                                            key={duty.id}
+                                            className="flex items-start gap-4 px-6 py-3"
+                                        >
+                                            <span className="mt-0.5 flex size-6 shrink-0 items-center justify-center rounded-full bg-muted text-xs font-medium text-muted-foreground tabular-nums">
+                                                {index + 1}
+                                            </span>
+                                            <p className="min-w-0 flex-1 text-sm text-foreground">
+                                                {duty.name}
+                                            </p>
+                                            {mayManage && (
+                                                <MasterDataRowActions
+                                                    onEdit={() =>
+                                                        openDuty(duty)
+                                                    }
+                                                    onDelete={() =>
+                                                        setDeleting({
+                                                            kind: 'responsibility',
+                                                            record: duty,
+                                                        })
+                                                    }
+                                                />
+                                            )}
+                                        </li>
+                                    ))}
+                                </ol>
+                            )}
+                        </SectionCard>
+
+                        <SectionCard
+                            title={__('Classifications')}
+                            icon={<Layers className="size-4" />}
+                            flush
+                            action={
+                                mayManage && (
+                                    <Button
+                                        variant="outline"
+                                        size="sm"
+                                        onClick={() => openClassification(null)}
+                                        className="cursor-pointer gap-1.5"
+                                    >
+                                        <Plus className="size-3.5" />
+                                        {__('Add Classification')}
+                                    </Button>
+                                )
+                            }
+                        >
+                            {classifications.length === 0 ? (
+                                <p className="px-6 py-8 text-center text-sm text-muted-foreground">
+                                    {__('No classifications.')}
+                                </p>
+                            ) : (
+                                <ul className="divide-y">
+                                    {classifications.map((classification) => (
+                                        <li
+                                            key={classification.id}
+                                            className="flex items-start gap-4 px-6 py-3"
+                                        >
+                                            <div className="min-w-0 flex-1">
+                                                <p className="font-medium text-foreground">
+                                                    {classification.name}
+                                                </p>
+                                                {classification.description && (
+                                                    <p className="text-sm text-muted-foreground">
+                                                        {
+                                                            classification.description
                                                         }
-                                                    >
-                                                        <Pencil className="size-3.5" />
-                                                    </Button>
-                                                    <Button
-                                                        variant="ghost"
-                                                        size="icon"
-                                                        className="size-7 text-destructive"
-                                                        onClick={() =>
-                                                            setDeletingClassification(
-                                                                cl,
-                                                            )
-                                                        }
-                                                    >
-                                                        <Trash2 className="size-3.5" />
-                                                    </Button>
-                                                </div>
+                                                    </p>
+                                                )}
                                             </div>
-                                        </div>
-                                    ))
-                                ) : (
-                                    <span className="block py-4 text-center text-sm text-muted-foreground italic">
-                                        {__('No classifications.')}
-                                    </span>
-                                )}
-                            </div>
-                        </div>
-                    </div>
-
-                    <div className="lg:col-span-2">
-                        <div className="rounded-lg border border-sidebar-border/70 p-6 dark:border-sidebar-border">
-                            <div className="mb-4 flex items-center justify-between">
-                                <h3 className="text-lg font-semibold text-primary">
-                                    {__('Key Responsibilities / Duties')}
-                                </h3>
-                                <Button
-                                    size="sm"
-                                    onClick={() =>
-                                        setIsCreatingResponsibility(true)
-                                    }
-                                >
-                                    <Plus className="mr-1 size-4" />
-                                    {__('Add Duty')}
-                                </Button>
-                            </div>
-
-                            <div className="space-y-3">
-                                {nomenclature.responsibilities &&
-                                nomenclature.responsibilities.length > 0 ? (
-                                    nomenclature.responsibilities.map(
-                                        (resp) => (
-                                            <div
-                                                key={resp.id}
-                                                className="group relative flex items-center justify-between rounded-r-md border-l-4 border-primary/20 bg-muted/30 p-3 transition-all hover:border-primary"
-                                            >
-                                                <span className="text-sm font-medium">
-                                                    {resp.name}
-                                                </span>
-                                                <div className="flex items-center gap-1 opacity-0 transition-opacity group-hover:opacity-100">
-                                                    <Button
-                                                        variant="ghost"
-                                                        size="icon"
-                                                        className="size-8"
-                                                        onClick={() =>
-                                                            openEditResponsibility(
-                                                                resp,
-                                                            )
-                                                        }
-                                                    >
-                                                        <Pencil className="size-4" />
-                                                    </Button>
-                                                    <Button
-                                                        variant="ghost"
-                                                        size="icon"
-                                                        className="size-8 text-destructive"
-                                                        onClick={() =>
-                                                            setDeletingResponsibility(
-                                                                resp,
-                                                            )
-                                                        }
-                                                    >
-                                                        <Trash2 className="size-4" />
-                                                    </Button>
-                                                </div>
-                                            </div>
-                                        ),
-                                    )
-                                ) : (
-                                    <div className="rounded-lg border-2 border-dashed py-10 text-center text-sm text-muted-foreground">
-                                        {__('No responsibilities defined.')}
-                                    </div>
-                                )}
-                            </div>
-                        </div>
+                                            <span className="shrink-0 text-xs text-muted-foreground tabular-nums">
+                                                {__(':count staff records', {
+                                                    count:
+                                                        classification.histories_count ??
+                                                        0,
+                                                })}
+                                            </span>
+                                            {mayManage && (
+                                                <MasterDataRowActions
+                                                    onEdit={() =>
+                                                        openClassification(
+                                                            classification,
+                                                        )
+                                                    }
+                                                    onDelete={() =>
+                                                        setDeleting({
+                                                            kind: 'classification',
+                                                            record: classification,
+                                                        })
+                                                    }
+                                                    deleteBlockedReason={
+                                                        (classification.histories_count ??
+                                                            0) > 0
+                                                            ? __(
+                                                                  'Recorded in staff classification histories',
+                                                              )
+                                                            : null
+                                                    }
+                                                />
+                                            )}
+                                        </li>
+                                    ))}
+                                </ul>
+                            )}
+                        </SectionCard>
                     </div>
                 </div>
             </div>
 
-            {/* Responsibility Dialogs */}
-            <Dialog
-                open={isCreatingResponsibility}
-                onOpenChange={setIsCreatingResponsibility}
-            >
-                <DialogContent>
-                    <DialogHeader>
-                        <DialogTitle>{__('Add Responsibility')}</DialogTitle>
-                    </DialogHeader>
-                    <form
-                        onSubmit={submitCreateResponsibility}
-                        className="grid gap-4"
-                    >
-                        <div className="grid gap-2">
-                            <Label htmlFor="resp_name">
-                                {__('Duty / Responsibility Name')}
-                            </Label>
-                            <Input
-                                id="resp_name"
-                                value={respCreateForm.data.name}
-                                onChange={(e) =>
-                                    respCreateForm.setData(
-                                        'name',
-                                        e.target.value,
-                                    )
-                                }
-                                placeholder={__(
-                                    'e.g. Design system architecture',
-                                )}
-                            />
-                            <InputError message={respCreateForm.errors.name} />
-                        </div>
-                        <DialogFooter>
-                            <Button
-                                type="button"
-                                variant="outline"
-                                onClick={() =>
-                                    setIsCreatingResponsibility(false)
-                                }
-                            >
-                                {__('Cancel')}
-                            </Button>
-                            <Button
-                                type="submit"
-                                disabled={respCreateForm.processing}
-                            >
-                                {__('Save')}
-                            </Button>
-                        </DialogFooter>
-                    </form>
-                </DialogContent>
-            </Dialog>
+            <NomenclatureFormModal
+                key={formKey}
+                open={formOpen}
+                onOpenChange={setFormOpen}
+                nomenclature={nomenclature}
+            />
 
-            <Dialog
-                open={editingResponsibility !== null}
-                onOpenChange={(open) => !open && setEditingResponsibility(null)}
-            >
-                <DialogContent>
-                    <DialogHeader>
-                        <DialogTitle>{__('Edit Responsibility')}</DialogTitle>
-                    </DialogHeader>
-                    <form
-                        onSubmit={submitEditResponsibility}
-                        className="grid gap-4"
-                    >
-                        <div className="grid gap-2">
-                            <Label htmlFor="edit_resp_name">
-                                {__('Duty Name')}
-                            </Label>
-                            <Input
-                                id="edit_resp_name"
-                                value={respEditForm.data.name}
-                                onChange={(e) =>
-                                    respEditForm.setData('name', e.target.value)
-                                }
-                            />
-                            <InputError message={respEditForm.errors.name} />
-                        </div>
-                        <DialogFooter>
-                            <Button
-                                type="button"
-                                variant="outline"
-                                onClick={() => setEditingResponsibility(null)}
-                            >
-                                {__('Cancel')}
-                            </Button>
-                            <Button
-                                type="submit"
-                                disabled={respEditForm.processing}
-                            >
-                                {__('Save')}
-                            </Button>
-                        </DialogFooter>
-                    </form>
-                </DialogContent>
-            </Dialog>
+            <ResponsibilityFormModal
+                key={`duty-${dutyKey}`}
+                open={dutyOpen}
+                onOpenChange={setDutyOpen}
+                nomenclatureId={nomenclature.id}
+                responsibility={editingDuty}
+            />
 
-            <Dialog
-                open={deletingResponsibility !== null}
-                onOpenChange={(open) =>
-                    !open && setDeletingResponsibility(null)
+            <ClassificationFormModal
+                key={`classification-${classificationKey}`}
+                open={classificationOpen}
+                onOpenChange={setClassificationOpen}
+                nomenclatureId={nomenclature.id}
+                classification={editingClassification}
+            />
+
+            <ConfirmDeleteDialog
+                open={deleting !== null}
+                title={deleting ? deleteCopy[deleting.kind].title : ''}
+                description={
+                    deleting ? deleteCopy[deleting.kind].description : ''
                 }
-            >
-                <DialogContent>
-                    <DialogHeader>
-                        <DialogTitle>{__('Delete Responsibility')}</DialogTitle>
-                        <DialogDescription>
-                            {__('Are you sure you want to remove this duty?')}
-                        </DialogDescription>
-                    </DialogHeader>
-                    <DialogFooter>
-                        <Button
-                            type="button"
-                            variant="outline"
-                            onClick={() => setDeletingResponsibility(null)}
-                        >
-                            {__('Cancel')}
-                        </Button>
-                        <Button
-                            type="button"
-                            variant="destructive"
-                            onClick={destroyResponsibility}
-                        >
-                            {__('Delete')}
-                        </Button>
-                    </DialogFooter>
-                </DialogContent>
-            </Dialog>
-
-            {/* Classification Dialogs */}
-            <Dialog
-                open={isCreatingClassification}
-                onOpenChange={setIsCreatingClassification}
-            >
-                <DialogContent>
-                    <DialogHeader>
-                        <DialogTitle>{__('Add Classification')}</DialogTitle>
-                    </DialogHeader>
-                    <form
-                        onSubmit={submitCreateClassification}
-                        className="grid gap-4"
-                    >
-                        <div className="grid gap-2">
-                            <Label htmlFor="class_name">
-                                {__('Classification Name')}
-                            </Label>
-                            <Input
-                                id="class_name"
-                                value={classCreateForm.data.name}
-                                onChange={(e) =>
-                                    classCreateForm.setData(
-                                        'name',
-                                        e.target.value,
-                                    )
-                                }
-                                placeholder={__('e.g. Technical')}
-                            />
-                            <InputError message={classCreateForm.errors.name} />
-                        </div>
-                        <div className="grid gap-2">
-                            <Label htmlFor="class_desc">
-                                {__('Description')}
-                            </Label>
-                            <textarea
-                                id="class_desc"
-                                className="flex min-h-20 w-full rounded-md border border-input bg-transparent px-3 py-2 text-sm shadow-sm focus-visible:ring-1 focus-visible:ring-ring focus-visible:outline-none"
-                                value={classCreateForm.data.description || ''}
-                                onChange={(e) =>
-                                    classCreateForm.setData(
-                                        'description',
-                                        e.target.value,
-                                    )
-                                }
-                            />
-                            <InputError
-                                message={classCreateForm.errors.description}
-                            />
-                        </div>
-                        <DialogFooter>
-                            <Button
-                                type="button"
-                                variant="outline"
-                                onClick={() =>
-                                    setIsCreatingClassification(false)
-                                }
-                            >
-                                {__('Cancel')}
-                            </Button>
-                            <Button
-                                type="submit"
-                                disabled={classCreateForm.processing}
-                            >
-                                {__('Save')}
-                            </Button>
-                        </DialogFooter>
-                    </form>
-                </DialogContent>
-            </Dialog>
-
-            <Dialog
-                open={editingClassification !== null}
-                onOpenChange={(open) => !open && setEditingClassification(null)}
-            >
-                <DialogContent>
-                    <DialogHeader>
-                        <DialogTitle>{__('Edit Classification')}</DialogTitle>
-                    </DialogHeader>
-                    <form
-                        onSubmit={submitEditClassification}
-                        className="grid gap-4"
-                    >
-                        <div className="grid gap-2">
-                            <Label htmlFor="edit_class_name">
-                                {__('Name')}
-                            </Label>
-                            <Input
-                                id="edit_class_name"
-                                value={classEditForm.data.name}
-                                onChange={(e) =>
-                                    classEditForm.setData(
-                                        'name',
-                                        e.target.value,
-                                    )
-                                }
-                            />
-                            <InputError message={classEditForm.errors.name} />
-                        </div>
-                        <div className="grid gap-2">
-                            <Label htmlFor="edit_class_desc">
-                                {__('Description')}
-                            </Label>
-                            <textarea
-                                id="edit_class_desc"
-                                className="flex min-h-20 w-full rounded-md border border-input bg-transparent px-3 py-2 text-sm shadow-sm focus-visible:ring-1 focus-visible:ring-ring focus-visible:outline-none"
-                                value={classEditForm.data.description || ''}
-                                onChange={(e) =>
-                                    classEditForm.setData(
-                                        'description',
-                                        e.target.value,
-                                    )
-                                }
-                            />
-                            <InputError
-                                message={classEditForm.errors.description}
-                            />
-                        </div>
-                        <DialogFooter>
-                            <Button
-                                type="button"
-                                variant="outline"
-                                onClick={() => setEditingClassification(null)}
-                            >
-                                {__('Cancel')}
-                            </Button>
-                            <Button
-                                type="submit"
-                                disabled={classEditForm.processing}
-                            >
-                                {__('Save')}
-                            </Button>
-                        </DialogFooter>
-                    </form>
-                </DialogContent>
-            </Dialog>
-
-            <Dialog
-                open={deletingClassification !== null}
-                onOpenChange={(open) =>
-                    !open && setDeletingClassification(null)
-                }
-            >
-                <DialogContent>
-                    <DialogHeader>
-                        <DialogTitle>{__('Delete Classification')}</DialogTitle>
-                        <DialogDescription>
-                            {__(
-                                'Are you sure you want to remove this classification?',
-                            )}
-                        </DialogDescription>
-                    </DialogHeader>
-                    <DialogFooter>
-                        <Button
-                            type="button"
-                            variant="outline"
-                            onClick={() => setDeletingClassification(null)}
-                        >
-                            {__('Cancel')}
-                        </Button>
-                        <Button
-                            type="button"
-                            variant="destructive"
-                            onClick={destroyClassification}
-                        >
-                            {__('Delete')}
-                        </Button>
-                    </DialogFooter>
-                </DialogContent>
-            </Dialog>
+                processing={deleteProcessing}
+                onCancel={() => setDeleting(null)}
+                onConfirm={confirmDelete}
+            />
         </>
     );
 }
@@ -726,12 +402,10 @@ export default function PositionNomenclatureShow({ nomenclature }: PageProps) {
 PositionNomenclatureShow.layout = {
     breadcrumbs: [
         {
-            title: __('Position Nomenclatures'),
-            href: nomenclaturesIndex(),
+            title: __('Organization Positions'),
+            href: organizationPositionsIndex(),
         },
-        {
-            title: __('Detail'),
-            href: '',
-        },
+        { title: __('Position Nomenclatures'), href: nomenclaturesIndex() },
+        { title: __('Detail'), href: '' },
     ],
 };

@@ -1,348 +1,548 @@
 import { Head, Link, router, usePage } from '@inertiajs/react';
 import {
+    CalendarCheck,
+    CalendarClock,
+    CalendarDays,
+    CalendarRange,
+    CalendarX,
+    CircleCheck,
+    CircleX,
     Eye,
+    MoreHorizontal,
     Plus,
-    Search,
-    CheckCircle,
-    XCircle,
     Trash2,
-    X,
-    Calendar,
 } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import RoomUsageController from '@/actions/App/Http/Controllers/RoomUsageController';
-import Heading from '@/components/heading';
-import { Badge } from '@/components/ui/badge';
+import type { Paginated } from '@/components/management-ui';
+import {
+    EmptyState,
+    PageHeader,
+    PaginationFooter,
+    SearchInput,
+    Stat,
+    StatGroup,
+    TableCard,
+    tableHeadRowClass,
+    tableRowClass,
+} from '@/components/management-ui';
 import { Button } from '@/components/ui/button';
 import {
-    Dialog,
-    DialogContent,
-    DialogFooter,
-    DialogHeader,
-    DialogTitle,
-} from '@/components/ui/dialog';
-import { Input } from '@/components/ui/input';
+    DropdownMenu,
+    DropdownMenuContent,
+    DropdownMenuItem,
+    DropdownMenuSeparator,
+    DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu';
+import {
+    Select,
+    SelectContent,
+    SelectItem,
+    SelectTrigger,
+    SelectValue,
+} from '@/components/ui/select';
 import { useDebounce } from '@/hooks/use-debounce';
-import { __, intlLocale } from '@/lib/i18n';
+import { __ } from '@/lib/i18n';
+import { can } from '@/pages/employees/components/employee-utils';
+import { ConfirmDeleteDialog } from '@/pages/employees/components/record-ui';
 import {
     index as roomUsagesIndex,
-    create as roomUsageCreate,
-    show as roomUsageShow,
     report as roomUsagesReport,
+    show as roomUsageShow,
 } from '@/routes/room-usages';
-import type { Auth } from '@/types';
-
-type RoomUsage = {
-    id: string;
-    room_id: string;
-    user_id: string;
-    start_time: string;
-    end_time: string;
-    purpose: string;
-    status: string;
-    room: { name: string; code: string; building?: { name: string } };
-    user: { name: string };
-    approved_by?: { name: string };
-};
+import type { Auth, BookableRoom, RoomBooking, RoomUsageStatus } from '@/types';
+import { BookingFormModal } from './components/booking-form-modal';
+import {
+    BookingStatusBadge,
+    bookingStatusLabels,
+    formatBookingDay,
+    formatBookingTime,
+} from './components/booking-utils';
 
 type PageProps = {
     auth: Auth;
-    roomUsages: RoomUsage[];
-    filters: {
-        search?: string;
+    roomUsages: Paginated<RoomBooking>;
+    summary: {
+        pending: number;
+        upcoming: number;
+        today: number;
+        rejected: number;
     };
+    rooms: BookableRoom[];
+    canSeeAll: boolean;
+    canApprove: boolean;
+    perPageOptions: number[];
+    filters: { search: string; status: string; room: string; per_page: number };
 };
 
-const statusLabels: Record<string, string> = {
-    requested: __('Requested'),
-    approved: __('Approved'),
-    rejected: __('Rejected'),
-    completed: __('Completed'),
-    cancelled: __('Cancelled'),
-};
+const statusOptions = Object.keys(bookingStatusLabels) as RoomUsageStatus[];
 
-function can(auth: Auth, ability: string): boolean {
-    return (
-        auth.roles.includes('super-admin') || auth.permissions.includes(ability)
-    );
-}
-
-const dateFormatter = new Intl.DateTimeFormat(intlLocale(), {
-    dateStyle: 'medium',
-    timeStyle: 'short',
-});
-
-export default function RoomUsagesIndex({ roomUsages, filters }: PageProps) {
+export default function RoomUsagesIndex({
+    roomUsages,
+    summary,
+    rooms,
+    canSeeAll,
+    canApprove,
+    perPageOptions,
+    filters,
+}: PageProps) {
     const { auth } = usePage<PageProps>().props;
-    const [search, setSearch] = useState(filters.search || '');
-    const debouncedSearch = useDebounce(search, 500);
+    const mayRequest = can(auth, 'room.request') || can(auth, 'room.manage');
+    const mayManage = can(auth, 'room.manage');
 
-    const [deletingUsage, setDeletingUsage] = useState<RoomUsage | null>(null);
+    const [search, setSearch] = useState(filters.search || '');
+    const debouncedSearch = useDebounce(search, 400);
+    const currentSearch = filters.search || '';
+    const status = filters.status || 'all';
+    const room = filters.room || 'all';
+
+    const [formOpen, setFormOpen] = useState(false);
+    const [formKey, setFormKey] = useState(0);
+    const [deleting, setDeleting] = useState<RoomBooking | null>(null);
+    const [isDeleting, setIsDeleting] = useState(false);
+
+    /** Reload the list with changed filters, back on the first page. */
+    function applyFilters(changes: Partial<PageProps['filters']>): void {
+        const next = { ...filters, search: currentSearch, ...changes };
+
+        router.get(
+            roomUsagesIndex(),
+            {
+                search: next.search || undefined,
+                status:
+                    next.status && next.status !== 'all'
+                        ? next.status
+                        : undefined,
+                room: next.room && next.room !== 'all' ? next.room : undefined,
+                per_page: next.per_page,
+            },
+            { preserveState: true, preserveScroll: true, replace: true },
+        );
+    }
 
     useEffect(() => {
-        if (debouncedSearch !== (filters.search || '')) {
-            router.get(
-                roomUsagesIndex(),
-                { search: debouncedSearch },
-                {
-                    preserveState: true,
-                    preserveScroll: true,
-                    replace: true,
-                },
-            );
+        if (debouncedSearch !== currentSearch) {
+            applyFilters({ search: debouncedSearch });
         }
-    }, [debouncedSearch, filters.search]);
+        // applyFilters reads the current props; only the search drives this.
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [currentSearch, debouncedSearch]);
 
-    const mayApprove = can(auth, 'room.manage');
-    const mayDelete = (usage: RoomUsage) =>
-        (usage.user_id === auth.user.id && can(auth, 'room.request')) ||
-        can(auth, 'room.manage');
+    function openForm(): void {
+        setFormKey((key) => key + 1);
+        setFormOpen(true);
+    }
 
-    function approve(usage: RoomUsage) {
+    function decide(booking: RoomBooking, action: 'approve' | 'reject'): void {
         router.post(
-            RoomUsageController.approve.url(usage.id),
+            RoomUsageController[action].url(booking.id),
             {},
             { preserveScroll: true },
         );
     }
 
-    function reject(usage: RoomUsage) {
-        router.post(
-            RoomUsageController.reject.url(usage.id),
-            {},
-            { preserveScroll: true },
+    function mayDelete(booking: RoomBooking): boolean {
+        return (
+            booking.status === 'requested' &&
+            (mayManage || String(booking.user_id) === String(auth.user.id))
         );
     }
 
-    function destroyUsage(): void {
-        if (!deletingUsage) {
+    function confirmDelete(): void {
+        if (!deleting) {
             return;
         }
 
-        router.delete(RoomUsageController.destroy.url(deletingUsage.id), {
+        router.delete(RoomUsageController.destroy.url(deleting.id), {
             preserveScroll: true,
-            onSuccess: () => setDeletingUsage(null),
+            onStart: () => setIsDeleting(true),
+            onFinish: () => {
+                setIsDeleting(false);
+                setDeleting(null);
+            },
         });
     }
 
-    function getStatusBadgeVariant(status: string) {
-        switch (status) {
-            case 'approved':
-                return 'default';
-            case 'rejected':
-                return 'destructive';
-            case 'completed':
-                return 'secondary';
-            default:
-                return 'outline';
-        }
-    }
+    const isFiltered =
+        currentSearch !== '' || status !== 'all' || room !== 'all';
+    const columnCount = canSeeAll ? 6 : 5;
 
     return (
         <>
             <Head title={__('Room Usages')} />
-            <div className="flex h-full flex-1 flex-col gap-6 overflow-x-auto p-4">
-                <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
-                    <Heading
-                        title={__('Room Usages')}
-                        description={__(
-                            'Propose and manage room usage requests',
-                        )}
-                    />
-                    <div className="flex items-center gap-4">
-                        <div className="relative w-full max-w-sm">
-                            <Search className="absolute top-2.5 left-2.5 size-4 text-muted-foreground" />
-                            <Input
-                                type="search"
-                                placeholder={__('Search requests...')}
-                                className="pr-10 pl-8"
-                                value={search}
-                                onChange={(e) => setSearch(e.target.value)}
-                            />
-                            {search && (
-                                <button
-                                    type="button"
-                                    onClick={() => setSearch('')}
-                                    className="absolute top-2.5 right-2.5 text-muted-foreground hover:text-foreground"
+
+            <div className="container mx-auto max-w-7xl space-y-6 px-4 py-8">
+                <PageHeader
+                    title={__('Room Usages')}
+                    description={
+                        canSeeAll
+                            ? __(
+                                  'Room booking requests and their approval, for every public room.',
+                              )
+                            : __(
+                                  'Your room booking requests and their approval.',
+                              )
+                    }
+                    icon={<CalendarRange />}
+                    actions={
+                        <>
+                            <Button
+                                variant="outline"
+                                asChild
+                                className="cursor-pointer gap-2"
+                            >
+                                <Link href={roomUsagesReport()}>
+                                    <CalendarDays className="size-4" />
+                                    {__('Usage Report')}
+                                </Link>
+                            </Button>
+                            {mayRequest && (
+                                <Button
+                                    onClick={openForm}
+                                    className="cursor-pointer gap-2"
                                 >
-                                    <X className="size-4" />
-                                </button>
+                                    <Plus className="size-4" />
+                                    {__('Propose Usage')}
+                                </Button>
                             )}
-                        </div>
-                        <Button asChild variant="outline">
-                            <Link href={roomUsagesReport.url()}>
-                                <Calendar /> {__('Usage Report')}
-                            </Link>
-                        </Button>
-                        <Button asChild>
-                            <Link href={roomUsageCreate()}>
-                                <Plus /> {__('Propose Usage')}
-                            </Link>
-                        </Button>
-                    </div>
-                </div>
+                        </>
+                    }
+                />
 
-                <div className="overflow-hidden rounded-lg border border-sidebar-border/70 dark:border-sidebar-border">
-                    <div className="grid min-w-[1000px] grid-cols-[150px_150px_150px_150px_1fr_100px_120px] gap-4 border-b bg-muted/40 px-4 py-3 text-sm font-medium text-muted-foreground">
-                        <span>{__('Requester')}</span>
-                        <span>{__('Room')}</span>
-                        <span>{__('Start Time')}</span>
-                        <span>{__('End Time')}</span>
-                        <span>{__('Purpose')}</span>
-                        <span>{__('Status')}</span>
-                        <span className="text-right">{__('Actions')}</span>
-                    </div>
+                <StatGroup columns={4}>
+                    <Stat
+                        label={__('Pending')}
+                        icon={<CalendarClock className="size-5" />}
+                        value={summary.pending}
+                        hint={__('Waiting for approval')}
+                    />
+                    <Stat
+                        label={__('Today')}
+                        icon={<CalendarDays className="size-5" />}
+                        value={summary.today}
+                        hint={__('Approved bookings')}
+                    />
+                    <Stat
+                        label={__('Upcoming')}
+                        icon={<CalendarCheck className="size-5" />}
+                        value={summary.upcoming}
+                        hint={__('Approved, not started yet')}
+                    />
+                    <Stat
+                        label={__('Rejected')}
+                        icon={<CalendarX className="size-5" />}
+                        value={summary.rejected}
+                    />
+                </StatGroup>
 
-                    {roomUsages.length === 0 ? (
-                        <div className="px-4 py-10 text-center text-sm text-muted-foreground">
-                            {__('No room usage requests found.')}
-                        </div>
-                    ) : (
-                        <div className="min-w-[1000px] divide-y">
-                            {roomUsages.map((usage) => (
-                                <div
-                                    key={usage.id}
-                                    className="grid grid-cols-[150px_150px_150px_150px_1fr_100px_120px] items-center gap-4 px-4 py-3"
+                <TableCard
+                    toolbar={
+                        <>
+                            <SearchInput
+                                value={search}
+                                onChange={setSearch}
+                                placeholder={
+                                    canSeeAll
+                                        ? __(
+                                              'Search room, purpose or requester...',
+                                          )
+                                        : __('Search room or purpose...')
+                                }
+                            />
+                            <Select
+                                value={room}
+                                onValueChange={(value) =>
+                                    applyFilters({ room: value })
+                                }
+                            >
+                                <SelectTrigger
+                                    className="w-44 bg-background"
+                                    aria-label={__('Room')}
                                 >
-                                    <span className="truncate font-medium">
-                                        {usage.user.name}
-                                    </span>
-                                    <span
-                                        className="truncate text-sm"
-                                        title={`${usage.room.name} (${usage.room.code})`}
-                                    >
-                                        {usage.room.name}
-                                    </span>
-                                    <span className="text-sm">
-                                        {dateFormatter.format(
-                                            new Date(usage.start_time),
-                                        )}
-                                    </span>
-                                    <span className="text-sm">
-                                        {dateFormatter.format(
-                                            new Date(usage.end_time),
-                                        )}
-                                    </span>
-                                    <span className="truncate text-sm text-muted-foreground">
-                                        {usage.purpose}
-                                    </span>
-                                    <div>
-                                        <Badge
-                                            variant={getStatusBadgeVariant(
-                                                usage.status,
-                                            )}
-                                            className="capitalize"
+                                    <SelectValue />
+                                </SelectTrigger>
+                                <SelectContent>
+                                    <SelectItem value="all">
+                                        {__('All Rooms')}
+                                    </SelectItem>
+                                    {rooms.map((option) => (
+                                        <SelectItem
+                                            key={option.id}
+                                            value={option.id}
                                         >
-                                            {statusLabels[usage.status] ??
-                                                usage.status}
-                                        </Badge>
-                                    </div>
-                                    <div className="flex justify-end gap-1">
-                                        <Button
-                                            asChild
-                                            variant="ghost"
-                                            size="icon"
-                                            title={__('View Detail')}
+                                            {option.name}
+                                        </SelectItem>
+                                    ))}
+                                </SelectContent>
+                            </Select>
+                            <Select
+                                value={status}
+                                onValueChange={(value) =>
+                                    applyFilters({ status: value })
+                                }
+                            >
+                                <SelectTrigger
+                                    className="w-40 bg-background"
+                                    aria-label={__('Status')}
+                                >
+                                    <SelectValue />
+                                </SelectTrigger>
+                                <SelectContent>
+                                    <SelectItem value="all">
+                                        {__('All Statuses')}
+                                    </SelectItem>
+                                    {statusOptions.map((option) => (
+                                        <SelectItem key={option} value={option}>
+                                            {__(bookingStatusLabels[option])}
+                                        </SelectItem>
+                                    ))}
+                                </SelectContent>
+                            </Select>
+                        </>
+                    }
+                    footer={
+                        <PaginationFooter
+                            page={roomUsages}
+                            perPage={filters.per_page}
+                            perPageOptions={perPageOptions}
+                            onPerPageChange={(per_page) =>
+                                applyFilters({ per_page })
+                            }
+                        />
+                    }
+                >
+                    <table className="w-full min-w-[900px] border-collapse text-left">
+                        <thead>
+                            <tr className={tableHeadRowClass}>
+                                <th className="px-6 py-3">{__('Room')}</th>
+                                <th className="px-6 py-3">{__('Schedule')}</th>
+                                <th className="px-6 py-3">{__('Purpose')}</th>
+                                {canSeeAll && (
+                                    <th className="px-6 py-3">
+                                        {__('Requester')}
+                                    </th>
+                                )}
+                                <th className="px-6 py-3">{__('Status')}</th>
+                                <th className="w-16 px-6 py-3">
+                                    <span className="sr-only">
+                                        {__('Actions')}
+                                    </span>
+                                </th>
+                            </tr>
+                        </thead>
+                        <tbody className="divide-y text-sm">
+                            {roomUsages.data.length === 0 ? (
+                                <tr>
+                                    <td colSpan={columnCount}>
+                                        <EmptyState
+                                            icon={
+                                                <CalendarRange className="size-6" />
+                                            }
+                                            title={
+                                                isFiltered
+                                                    ? __(
+                                                          'No bookings match the filters',
+                                                      )
+                                                    : __(
+                                                          'No room usage requests found.',
+                                                      )
+                                            }
+                                            action={
+                                                mayRequest &&
+                                                !isFiltered && (
+                                                    <Button
+                                                        variant="outline"
+                                                        onClick={openForm}
+                                                        className="cursor-pointer gap-2"
+                                                    >
+                                                        <Plus className="size-4" />
+                                                        {__('Propose Usage')}
+                                                    </Button>
+                                                )
+                                            }
+                                        />
+                                    </td>
+                                </tr>
+                            ) : (
+                                roomUsages.data.map((booking) => {
+                                    const canDecide =
+                                        canApprove &&
+                                        booking.status === 'requested';
+                                    const canDelete = mayDelete(booking);
+
+                                    return (
+                                        <tr
+                                            key={booking.id}
+                                            onClick={() =>
+                                                router.visit(
+                                                    roomUsageShow.url(
+                                                        booking.id,
+                                                    ),
+                                                )
+                                            }
+                                            className={tableRowClass}
                                         >
-                                            <Link
-                                                href={roomUsageShow.url(
-                                                    usage.id,
-                                                )}
-                                            >
-                                                <Eye />
-                                            </Link>
-                                        </Button>
-
-                                        {mayApprove &&
-                                            usage.status === 'requested' && (
-                                                <>
-                                                    <Button
-                                                        variant="ghost"
-                                                        size="icon"
-                                                        title={__('Approve')}
-                                                        onClick={() =>
-                                                            approve(usage)
-                                                        }
-                                                        className="text-green-600 hover:bg-green-100 hover:text-green-700 dark:hover:bg-green-900/50"
-                                                    >
-                                                        <CheckCircle />
-                                                    </Button>
-                                                    <Button
-                                                        variant="ghost"
-                                                        size="icon"
-                                                        title={__('Reject')}
-                                                        onClick={() =>
-                                                            reject(usage)
-                                                        }
-                                                        className="text-red-600 hover:bg-red-100 hover:text-red-700 dark:hover:bg-red-900/50"
-                                                    >
-                                                        <XCircle />
-                                                    </Button>
-                                                </>
-                                            )}
-
-                                        {usage.status === 'requested' &&
-                                            mayDelete(usage) && (
-                                                <Button
-                                                    type="button"
-                                                    variant="ghost"
-                                                    size="icon"
-                                                    title={__(
-                                                        'Delete Proposal',
+                                            <td className="px-6 py-4">
+                                                <p className="font-medium text-foreground">
+                                                    {booking.room?.name ?? '—'}
+                                                </p>
+                                                <p className="font-mono text-xs text-muted-foreground">
+                                                    {booking.room?.code}
+                                                </p>
+                                            </td>
+                                            <td className="px-6 py-4 whitespace-nowrap">
+                                                <p className="text-foreground">
+                                                    {formatBookingDay(
+                                                        booking.start_time,
                                                     )}
-                                                    onClick={() =>
-                                                        setDeletingUsage(usage)
-                                                    }
-                                                >
-                                                    <Trash2 />
-                                                </Button>
+                                                </p>
+                                                <p className="text-xs text-muted-foreground tabular-nums">
+                                                    {formatBookingTime(
+                                                        booking.start_time,
+                                                        booking.end_time,
+                                                    )}
+                                                </p>
+                                            </td>
+                                            <td className="max-w-72 px-6 py-4">
+                                                <p className="line-clamp-2 text-muted-foreground">
+                                                    {booking.purpose || '—'}
+                                                </p>
+                                            </td>
+                                            {canSeeAll && (
+                                                <td className="px-6 py-4 text-foreground">
+                                                    {booking.user?.name ?? '—'}
+                                                </td>
                                             )}
-                                    </div>
-                                </div>
-                            ))}
-                        </div>
-                    )}
-                </div>
+                                            <td className="px-6 py-4">
+                                                <BookingStatusBadge
+                                                    status={booking.status}
+                                                />
+                                            </td>
+                                            <td
+                                                className="px-6 py-4"
+                                                onClick={(e) =>
+                                                    e.stopPropagation()
+                                                }
+                                            >
+                                                <div className="flex items-center justify-end gap-1">
+                                                    <DropdownMenu>
+                                                        <DropdownMenuTrigger
+                                                            asChild
+                                                        >
+                                                            <Button
+                                                                variant="ghost"
+                                                                size="icon"
+                                                                aria-label={__(
+                                                                    'Actions',
+                                                                )}
+                                                                className="size-8 cursor-pointer text-muted-foreground"
+                                                            >
+                                                                <MoreHorizontal className="size-4" />
+                                                            </Button>
+                                                        </DropdownMenuTrigger>
+                                                        <DropdownMenuContent
+                                                            align="end"
+                                                            className="w-44"
+                                                        >
+                                                            <DropdownMenuItem
+                                                                onSelect={() =>
+                                                                    router.visit(
+                                                                        roomUsageShow.url(
+                                                                            booking.id,
+                                                                        ),
+                                                                    )
+                                                                }
+                                                                className="cursor-pointer"
+                                                            >
+                                                                <Eye className="size-4" />
+                                                                {__('View')}
+                                                            </DropdownMenuItem>
+                                                            {canDecide && (
+                                                                <>
+                                                                    <DropdownMenuSeparator />
+                                                                    <DropdownMenuItem
+                                                                        onSelect={() =>
+                                                                            decide(
+                                                                                booking,
+                                                                                'approve',
+                                                                            )
+                                                                        }
+                                                                        className="cursor-pointer"
+                                                                    >
+                                                                        <CircleCheck className="size-4" />
+                                                                        {__(
+                                                                            'Approve',
+                                                                        )}
+                                                                    </DropdownMenuItem>
+                                                                    <DropdownMenuItem
+                                                                        onSelect={() =>
+                                                                            decide(
+                                                                                booking,
+                                                                                'reject',
+                                                                            )
+                                                                        }
+                                                                        className="cursor-pointer"
+                                                                    >
+                                                                        <CircleX className="size-4" />
+                                                                        {__(
+                                                                            'Reject',
+                                                                        )}
+                                                                    </DropdownMenuItem>
+                                                                </>
+                                                            )}
+                                                            {canDelete && (
+                                                                <>
+                                                                    <DropdownMenuSeparator />
+                                                                    <DropdownMenuItem
+                                                                        onSelect={() =>
+                                                                            setDeleting(
+                                                                                booking,
+                                                                            )
+                                                                        }
+                                                                        className="cursor-pointer text-destructive focus:text-destructive"
+                                                                    >
+                                                                        <Trash2 className="size-4" />
+                                                                        {__(
+                                                                            'Delete',
+                                                                        )}
+                                                                    </DropdownMenuItem>
+                                                                </>
+                                                            )}
+                                                        </DropdownMenuContent>
+                                                    </DropdownMenu>
+                                                </div>
+                                            </td>
+                                        </tr>
+                                    );
+                                })
+                            )}
+                        </tbody>
+                    </table>
+                </TableCard>
             </div>
 
-            <Dialog
-                open={deletingUsage !== null}
-                onOpenChange={(open) => !open && setDeletingUsage(null)}
-            >
-                <DialogContent>
-                    <DialogHeader>
-                        <DialogTitle>{__('Delete Proposal')}</DialogTitle>
-                    </DialogHeader>
-                    <div className="text-sm italic">
-                        {__(
-                            'Are you sure you want to delete this room usage proposal? This action cannot be undone.',
-                        )}
-                    </div>
-                    <DialogFooter>
-                        <Button
-                            type="button"
-                            variant="outline"
-                            onClick={() => setDeletingUsage(null)}
-                        >
-                            {__('Cancel')}
-                        </Button>
-                        <Button
-                            type="button"
-                            variant="destructive"
-                            onClick={destroyUsage}
-                        >
-                            {__('Delete')}
-                        </Button>
-                    </DialogFooter>
-                </DialogContent>
-            </Dialog>
+            <BookingFormModal
+                key={formKey}
+                open={formOpen}
+                onOpenChange={setFormOpen}
+                rooms={rooms}
+            />
+
+            <ConfirmDeleteDialog
+                open={deleting !== null}
+                title={__('Delete Proposal')}
+                description={__(
+                    'Delete the booking request for ":room"? This cannot be undone.',
+                    { room: deleting?.room?.name ?? '' },
+                )}
+                processing={isDeleting}
+                onCancel={() => setDeleting(null)}
+                onConfirm={confirmDelete}
+            />
         </>
     );
 }
 
 RoomUsagesIndex.layout = {
-    breadcrumbs: [
-        { title: __('Assets & Facilities'), href: '#' },
-        { title: __('Room Usages'), href: roomUsagesIndex() },
-    ],
+    breadcrumbs: [{ title: __('Room Usages'), href: roomUsagesIndex() }],
 };

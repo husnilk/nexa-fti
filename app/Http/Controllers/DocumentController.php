@@ -8,14 +8,19 @@ use App\Models\Document;
 use App\Models\DocumentRevision;
 use App\Models\DocumentType;
 use App\Models\Organization;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Storage;
 use Inertia\Inertia;
 use Inertia\Response;
 
 class DocumentController extends Controller
 {
+    /** The publish statuses a document can have, in the order the filter lists them. */
+    private const STATUSES = ['draft', 'published', 'archived'];
+
     /**
      * Authorize user access for document management.
      */
@@ -26,49 +31,52 @@ class DocumentController extends Controller
         }
     }
 
+    /**
+     * Documents, newest first, searchable by title, number or type and
+     * filterable by status and type, with each one's active revision.
+     */
     public function index(Request $request): Response
     {
         $this->authorizeAccess($request, 'document.view');
 
-        $query = Document::with(['documentType', 'organization', 'documentRevisions' => function ($q) {
-            $q->where('active', true);
-        }]);
+        $search = trim((string) $request->query('search', ''));
+        $perPage = $this->perPage($request);
+        $status = in_array($request->query('status'), self::STATUSES, true) ? $request->query('status') : '';
+        $type = (string) $request->query('type', '');
 
-        // Search functionality
-        if ($request->has('search')) {
-            $search = $request->input('search');
-            $query->where(function ($q) use ($search) {
-                $q->where('title', 'like', "%{$search}%")
-                    ->orWhere('document_no', 'like', "%{$search}%")
-                    ->orWhereHas('documentType', function ($typeQuery) use ($search) {
-                        $typeQuery->where('name', 'like', "%{$search}%");
-                    });
-            });
-        }
+        $documents = Document::query()
+            ->with([
+                'documentType:id,name',
+                'organization:id,name,code',
+                'documentRevisions' => fn ($query) => $query->where('active', true),
+            ])
+            ->withCount('documentRevisions')
+            ->when($search !== '', fn (Builder $query) => $query->where(fn (Builder $query) => $query
+                ->where('title', 'like', "%{$search}%")
+                ->orWhere('document_no', 'like', "%{$search}%")
+                ->orWhereHas('documentType', fn (Builder $query) => $query->where('name', 'like', "%{$search}%"))))
+            ->when($status !== '', fn (Builder $query) => $query->where('publish_status', $status))
+            ->when($type !== '', fn (Builder $query) => $query->where('document_type_id', $type))
+            ->latest()
+            ->paginate($perPage)
+            ->withQueryString();
 
-        // Filter functionality
-        if ($request->filled('status')) {
-            $query->where('publish_status', $request->input('status'));
-        }
-
-        if ($request->filled('type')) {
-            $query->where('document_type_id', $request->input('type'));
-        }
+        $counts = Document::query()
+            ->selectRaw('publish_status, count(*) as total')
+            ->groupBy('publish_status')
+            ->pluck('total', 'publish_status');
 
         return Inertia::render('documents/index', [
-            'documents' => $query->latest()->get(),
-            'documentTypes' => DocumentType::all(),
-            'filters' => $request->all('search', 'status', 'type'),
-        ]);
-    }
-
-    public function create(Request $request): Response
-    {
-        $this->authorizeAccess($request, 'document.manage');
-
-        return Inertia::render('documents/create', [
-            'documentTypes' => DocumentType::all(),
-            'organizations' => Organization::where('is_active', true)->get(['id', 'name', 'code']),
+            'documents' => $documents,
+            'summary' => [
+                'total' => (int) $counts->sum(),
+                'published' => (int) $counts->get('published', 0),
+                'draft' => (int) $counts->get('draft', 0),
+                'archived' => (int) $counts->get('archived', 0),
+            ],
+            ...$this->formOptions(),
+            'perPageOptions' => self::PER_PAGE_OPTIONS,
+            'filters' => ['search' => $search, 'status' => $status, 'type' => $type, 'per_page' => $perPage],
         ]);
     }
 
@@ -76,15 +84,17 @@ class DocumentController extends Controller
     {
         $this->authorizeAccess($request, 'document.manage');
 
+        $isPublished = $request->publish_status === 'published';
+
         $document = Document::create([
             'title' => $request->title,
             'document_type_id' => $request->document_type_id,
             'organisation_id' => $request->organisation_id,
             'document_no' => $request->document_no,
             'publish_status' => $request->publish_status,
-            'published_by' => $request->publish_status === 'published' ? $request->user()->id : null,
-            'published_by_id' => $request->publish_status === 'published' ? $request->user()->id : null,
-            'published_at' => $request->publish_status === 'published' ? now() : null,
+            'published_by' => $isPublished ? $request->user()->id : null,
+            'published_by_id' => $isPublished ? $request->user()->id : null,
+            'published_at' => $isPublished ? now() : null,
         ]);
 
         if ($request->hasFile('file')) {
@@ -105,52 +115,51 @@ class DocumentController extends Controller
             ]);
         }
 
-        return redirect()->route('documents.index')->with('success', __('Document created successfully.'));
+        Inertia::flash('toast', ['type' => 'success', 'message' => __('Document created successfully.')]);
+
+        return back();
     }
 
+    /**
+     * A document with its full revision history, newest first, and the options
+     * the edit form needs.
+     */
     public function show(Request $request, Document $document): Response
     {
         $this->authorizeAccess($request, 'document.view');
 
         return Inertia::render('documents/show', [
             'document' => $document->load([
-                'documentType',
-                'organization',
-                'publishedBy',
-                'archivedBy',
-                'documentRevisions' => function ($q) {
-                    $q->orderBy('revision_no', 'desc');
-                },
-                'documentRevisions.uploadedBy',
+                'documentType:id,name',
+                'organization:id,name,code',
+                'publishedBy:id,name',
+                'archivedBy:id,name',
+                'documentRevisions' => fn ($query) => $query->orderByDesc('revision_no'),
+                'documentRevisions.uploadedBy:id,name',
             ]),
+            ...$this->formOptions(),
         ]);
     }
 
-    public function edit(Request $request, Document $document): Response
-    {
-        $this->authorizeAccess($request, 'document.manage');
-
-        return Inertia::render('documents/edit', [
-            'document' => $document,
-            'documentTypes' => DocumentType::all(),
-            'organizations' => Organization::where('is_active', true)->get(['id', 'name', 'code']),
-        ]);
-    }
-
+    /**
+     * Change a document's details. Its status only changes through publish and
+     * archive, which record who did it and when.
+     */
     public function update(DocumentUpdateRequest $request, Document $document): RedirectResponse
     {
         $this->authorizeAccess($request, 'document.manage');
 
-        $document->update($request->validated());
+        $document->update($request->safe()->only(['title', 'document_type_id', 'organisation_id', 'document_no']));
 
-        return redirect()->route('documents.index')->with('success', __('Document updated successfully.'));
+        Inertia::flash('toast', ['type' => 'success', 'message' => __('Document updated successfully.')]);
+
+        return back();
     }
 
     public function destroy(Request $request, Document $document): RedirectResponse
     {
         $this->authorizeAccess($request, 'document.manage');
 
-        // Delete all revision files
         foreach ($document->documentRevisions as $revision) {
             if (Storage::disk('public')->exists($revision->file_path)) {
                 Storage::disk('public')->delete($revision->file_path);
@@ -159,7 +168,9 @@ class DocumentController extends Controller
 
         $document->delete();
 
-        return redirect()->route('documents.index')->with('success', __('Document deleted successfully.'));
+        Inertia::flash('toast', ['type' => 'success', 'message' => __('Document deleted successfully.')]);
+
+        return redirect()->route('documents.index');
     }
 
     public function publish(Request $request, Document $document): RedirectResponse
@@ -173,7 +184,9 @@ class DocumentController extends Controller
             'published_at' => now(),
         ]);
 
-        return back()->with('success', __('Document published successfully.'));
+        Inertia::flash('toast', ['type' => 'success', 'message' => __('Document published successfully.')]);
+
+        return back();
     }
 
     public function archive(Request $request, Document $document): RedirectResponse
@@ -187,6 +200,21 @@ class DocumentController extends Controller
             'archived_at' => now(),
         ]);
 
-        return back()->with('success', __('Document archived successfully.'));
+        Inertia::flash('toast', ['type' => 'success', 'message' => __('Document archived successfully.')]);
+
+        return back();
+    }
+
+    /**
+     * Document types and active organization units for the document form.
+     *
+     * @return array{documentTypes: Collection<int, DocumentType>, organizations: Collection<int, Organization>}
+     */
+    private function formOptions(): array
+    {
+        return [
+            'documentTypes' => DocumentType::query()->orderBy('name')->get(['id', 'name']),
+            'organizations' => Organization::query()->where('is_active', true)->orderBy('name')->get(['id', 'name', 'code']),
+        ];
     }
 }

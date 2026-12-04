@@ -17,10 +17,14 @@ return new class extends Migration
             $table->uuid('position_id');
             $table->date('start_date');
             $table->date('end_date')->nullable();
-            $table->string('decree_number');
-            $table->date('decree_date');
+            $table->string('decree_number')->nullable();
+            $table->date('decree_date')->nullable();
             $table->string('document')->nullable();
+            $table->string('source', 50)->nullable();
+            $table->string('source_id')->nullable();
             $table->timestamps();
+
+            $table->index(['source', 'source_id']);
 
             $table->foreign('employee_id')->references('id')->on('employees')->onDelete('cascade');
             $table->foreign('position_id')->references('id')->on('positions')->onDelete('restrict');

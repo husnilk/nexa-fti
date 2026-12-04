@@ -24,7 +24,7 @@ class StoreOrganizationTypeRequest extends FormRequest
     {
         return [
             'name' => ['required', 'string', 'max:255', 'unique:organization_types,name'],
-            'level' => ['required', 'integer', 'min:1'],
+            'level' => ['required', 'integer', 'min:0'],
         ];
     }
 }

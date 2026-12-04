@@ -2,11 +2,15 @@
 
 namespace App\Models;
 
+use Illuminate\Database\Eloquent\Attributes\Appends;
+use Illuminate\Database\Eloquent\Casts\Attribute;
 use Illuminate\Database\Eloquent\Concerns\HasUuids;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Support\Facades\Storage;
 
+#[Appends(['file_url'])]
 class DocumentRevision extends Model
 {
     use HasFactory, HasUuids;
@@ -42,7 +46,7 @@ class DocumentRevision extends Model
             'revision_date' => 'date',
             'active' => 'boolean',
             'uploaded_by' => 'string',
-            'uploaded_at' => 'timestamp',
+            'uploaded_at' => 'datetime',
             'uploaded_by_id' => 'string',
         ];
     }
@@ -55,5 +59,15 @@ class DocumentRevision extends Model
     public function uploadedBy(): BelongsTo
     {
         return $this->belongsTo(Employee::class);
+    }
+
+    /**
+     * Public URL of the revision's file.
+     *
+     * @return Attribute<string|null, never>
+     */
+    protected function fileUrl(): Attribute
+    {
+        return Attribute::get(fn (): ?string => $this->file_path ? Storage::disk('public')->url($this->file_path) : null);
     }
 }

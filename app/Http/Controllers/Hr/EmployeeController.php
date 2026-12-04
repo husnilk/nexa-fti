@@ -2,30 +2,40 @@
 
 namespace App\Http\Controllers\Hr;
 
+use App\Exports\EmployeeExport;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\StoreEmployeeRequest;
 use App\Http\Requests\UpdateEmployeeRequest;
+use App\Models\Account;
 use App\Models\Employee;
+use App\Models\EmployeeAccount;
 use App\Models\EmployeeRank;
+use App\Models\EmployeeTransfer;
 use App\Models\EmploymentType;
 use App\Models\FunctionalPosition;
 use App\Models\Lecturer;
+use App\Models\Organization;
 use App\Models\Position;
 use App\Models\PositionNomenclatureClassification;
 use App\Models\Role;
 use App\Models\Staff;
 use App\Models\User;
+use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Http\RedirectResponse;
+use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 use Inertia\Inertia;
 use Inertia\Response;
+use Maatwebsite\Excel\Facades\Excel;
+use Symfony\Component\HttpFoundation\BinaryFileResponse;
 
 class EmployeeController extends Controller
 {
     public function __construct()
     {
-        $this->middleware('permission:hr.view')->only(['index', 'show']);
+        $this->middleware('permission:hr.view')->only(['index', 'show', 'export']);
         $this->middleware('permission:hr.manage')->only(['create', 'store', 'edit', 'update', 'destroy']);
     }
 
@@ -37,13 +47,8 @@ class EmployeeController extends Controller
         $search = request('search');
 
         return Inertia::render('employees/index', [
-            'employees' => Employee::query()
-                ->with(['employmentType.employeeType', 'employmentType.employmentContract', 'lecturer', 'staff'])
-                ->when($search, function ($query, $search) {
-                    $query->where('name', 'like', "%{$search}%")
-                        ->orWhere('emp_number', 'like', "%{$search}%")
-                        ->orWhere('email', 'like', "%{$search}%");
-                })
+            'employees' => $this->searchedEmployees($search)
+                ->with(['employmentType.employeeType', 'employmentType.employmentContract', 'organization:id,name', 'lecturer', 'staff'])
                 ->latest()
                 ->get(),
             'filters' => ['search' => $search],
@@ -51,7 +56,55 @@ class EmployeeController extends Controller
             'functionalPositions' => FunctionalPosition::all(),
             'positions' => Position::all(),
             'supervisors' => Employee::select('id', 'name', 'emp_number')->orderBy('name')->get(),
+            'organizations' => $this->organizationOptions(),
+            'can' => ['transfer' => request()->user()->can('viewAny', EmployeeTransfer::class)],
         ]);
+    }
+
+    /**
+     * Download the employees matching the list filters (search, type and
+     * status) as an Excel sheet.
+     */
+    public function export(Request $request): BinaryFileResponse
+    {
+        $type = $request->input('type');
+        $status = $request->input('status');
+
+        $employees = $this->searchedEmployees($request->string('search')->trim()->value())
+            ->when($type === 'lecturer', fn (Builder $query) => $query->has('lecturer'))
+            ->when($type === 'staff', fn (Builder $query) => $query->has('staff'))
+            ->when($status === 'active', fn (Builder $query) => $query->where('status', Employee::STATUS_ACTIVE))
+            ->when($status === 'inactive', fn (Builder $query) => $query->where('status', '!=', Employee::STATUS_ACTIVE))
+            ->orderBy('name');
+
+        return Excel::download(
+            new EmployeeExport($employees, includePersonalData: $request->user()->can('hr.manage')),
+            str(__('Employees').' '.now()->format('Y-m-d'))->slug()->append('.xlsx')->toString(),
+        );
+    }
+
+    /**
+     * Employees whose name, number or email contains the search term.
+     *
+     * @return Builder<Employee>
+     */
+    private function searchedEmployees(?string $search): Builder
+    {
+        return Employee::query()
+            ->when($search, fn (Builder $query, string $search) => $query->where(fn (Builder $query) => $query
+                ->where('name', 'like', "%{$search}%")
+                ->orWhere('emp_number', 'like', "%{$search}%")
+                ->orWhere('email', 'like', "%{$search}%")));
+    }
+
+    /**
+     * The organizations an employee can belong to, for the forms.
+     *
+     * @return Collection<int, Organization>
+     */
+    private function organizationOptions(): Collection
+    {
+        return Organization::query()->orderBy('name')->get(['id', 'name']);
     }
 
     /**
@@ -64,6 +117,7 @@ class EmployeeController extends Controller
             'functionalPositions' => FunctionalPosition::all(),
             'positions' => Position::all(),
             'supervisors' => Employee::all(),
+            'organizations' => $this->organizationOptions(),
         ]);
     }
 
@@ -99,6 +153,7 @@ class EmployeeController extends Controller
                 'join_date' => $request->join_date,
                 'employment_type_id' => $request->employment_type_id,
                 'supervisor_id' => $request->supervisor_id,
+                'organization_id' => $request->organization_id,
                 'status' => $request->status,
             ]);
 
@@ -125,14 +180,17 @@ class EmployeeController extends Controller
     /**
      * Display the specified resource.
      */
-    public function show(Employee $employee): Response
+    public function show(Request $request, Employee $employee): Response
     {
+        $canManageAccounts = $request->user()->can('hr.admin');
+        $canManage = $request->user()->can('hr.manage');
+
         return Inertia::render('employees/show', [
             'employee' => $employee->load([
                 'user', 'employmentType.employeeType', 'employmentType.employmentContract',
-                'supervisor', 'lecturer.functionalPosition', 'staff.position',
+                'supervisor', 'organization:id,name', 'lecturer.functionalPosition', 'staff.position',
                 'positionHistories.position', 'educationHistories', 'certifications',
-                'lecturer.functionalPositionHistories.functionalPosition',
+                'functionalHistories.functionalPosition',
                 'staff.nomenclatureClassificationHistories.nomenclatureClassification',
                 'familyMembers',
                 'rankHistories.rank',
@@ -141,7 +199,56 @@ class EmployeeController extends Controller
             'functionalPositions' => FunctionalPosition::all(),
             'nomenclatureClassifications' => PositionNomenclatureClassification::all(),
             'ranks' => EmployeeRank::orderBy('order')->get(),
+            'employeeAccounts' => $canManageAccounts ? $this->employeeAccounts($employee) : null,
+            'accounts' => $canManageAccounts ? Account::query()->orderBy('name')->get(['id', 'name', 'logo']) : null,
+            'syncAccounts' => $canManage ? $this->syncAccounts($employee) : [],
+            'can' => [
+                'update' => $canManage,
+                'manageAccounts' => $canManageAccounts,
+            ],
         ]);
+    }
+
+    /**
+     * The employee's links to accounts, ordered by account name.
+     *
+     * @return list<array{id: string, employee_account_id: string, account: Account}>
+     */
+    private function employeeAccounts(Employee $employee): array
+    {
+        return EmployeeAccount::query()
+            ->where('employee_id', $employee->id)
+            ->with('account:id,name,logo')
+            ->get()
+            ->sortBy('account.name', SORT_NATURAL | SORT_FLAG_CASE)
+            ->values()
+            ->map(fn (EmployeeAccount $link) => [
+                'id' => $link->id,
+                'employee_account_id' => $link->employee_account_id,
+                'account' => $link->account,
+            ])
+            ->all();
+    }
+
+    /**
+     * The accounts linked to the employee, for the synchronize menu; syncable
+     * tells whether the account can synchronize the employee's data.
+     *
+     * @return list<array{id: string, name: string, logo_url: ?string, syncable: bool}>
+     */
+    private function syncAccounts(Employee $employee): array
+    {
+        return Account::query()
+            ->whereHas('employeeAccounts', fn ($query) => $query->where('employee_id', $employee->id))
+            ->orderBy('name')
+            ->get(['id', 'name', 'logo'])
+            ->map(fn (Account $account): array => [
+                'id' => $account->id,
+                'name' => $account->name,
+                'logo_url' => $account->logo_url,
+                'syncable' => in_array($account->name, EmployeeSyncController::SYNCABLE, true),
+            ])
+            ->all();
     }
 
     /**
@@ -155,6 +262,7 @@ class EmployeeController extends Controller
             'functionalPositions' => FunctionalPosition::all(),
             'positions' => Position::all(),
             'supervisors' => Employee::where('id', '!=', $employee->id)->get(),
+            'organizations' => $this->organizationOptions(),
         ]);
     }
 

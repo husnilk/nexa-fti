@@ -1,369 +1,460 @@
-import { Head, Link, useForm, usePage } from '@inertiajs/react';
+import { Head, Link, router, usePage } from '@inertiajs/react';
 import {
     ArrowLeft,
-    CheckCircle,
+    CalendarDays,
+    CircleCheck,
+    CircleX,
     ClipboardList,
+    Hash,
+    History,
     Package,
-    User,
-    Calendar,
-    XCircle,
-    ShieldAlert,
-    ShieldCheck,
+    PackageOpen,
+    Pencil,
+    Trash2,
+    UserRound,
 } from 'lucide-react';
-import type { FormEvent } from 'react';
+import { useState } from 'react';
 import InventoryRequestController from '@/actions/App/Http/Controllers/Inventory/InventoryRequestController';
-import { Badge } from '@/components/ui/badge';
+import type { ApprovalDecision } from '@/components/approval-decision-dialog';
+import { ApprovalDecisionDialog } from '@/components/approval-decision-dialog';
+import { Metric, SectionCard } from '@/components/management-ui';
 import { Button } from '@/components/ui/button';
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
-import { Separator } from '@/components/ui/separator';
-import { Textarea } from '@/components/ui/textarea';
-import { __, intlLocale } from '@/lib/i18n';
-import { index as requestIndex } from '@/routes/inventory-requests';
-import type { Auth, InventoryRequest } from '@/types';
+import { __ } from '@/lib/i18n';
+import { formatAttendanceDate } from '@/pages/employee-attendances/components/attendance-utils';
+import { can } from '@/pages/employees/components/employee-utils';
+import { ConfirmDeleteDialog } from '@/pages/employees/components/record-ui';
+import { DecisionHistory } from '@/pages/inventory/procurements/components/decision-history';
+import {
+    formatDateTime,
+    formatQuantity,
+    personOf,
+    WorkflowStatusBadge,
+} from '@/pages/inventory/procurements/components/workflow-utils';
+import { create as issueCreate } from '@/routes/inventory-issues';
+import { index as requestsIndex } from '@/routes/inventory-requests';
+import type {
+    Auth,
+    InventoryItemOption,
+    InventoryPerson,
+    InventoryRequest,
+} from '@/types';
+import { RequestFormModal } from './components/request-form-modal';
 
-interface PageProps {
+type PageProps = {
     auth: Auth;
     inventoryRequest: InventoryRequest;
-}
-
-const statusLabels: Record<string, string> = {
-    pending: __('Pending'),
-    approved: __('Approved'),
-    rejected: __('Rejected'),
-    fulfilled: __('Fulfilled'),
+    /** Whether the user is the requester or an approver. */
+    mayChange: boolean;
+    itemOptions: InventoryItemOption[];
+    employeeOptions: InventoryPerson[];
+    actingEmployeeId: string | null;
 };
 
-const formatDate = (dateString: string) => {
-    return new Date(dateString).toLocaleDateString(intlLocale(), {
-        year: 'numeric',
-        month: 'long',
-        day: 'numeric',
-    });
-};
-
-export default function RequestShow({ inventoryRequest }: PageProps) {
+export default function RequestShow({
+    inventoryRequest,
+    mayChange,
+    itemOptions,
+    employeeOptions,
+    actingEmployeeId,
+}: PageProps) {
     const { auth } = usePage<PageProps>().props;
-    const approveForm = useForm({ notes: '' });
-    const rejectForm = useForm({ notes: '' });
+    const isPending = inventoryRequest.status === 'pending';
+    const mayApprove = can(auth, 'inventory.approval') && isPending;
+    const mayIssue =
+        can(auth, 'inventory.issue') && inventoryRequest.status === 'approved';
+    const editable = mayChange && isPending;
 
-    const handleApprove = (e: FormEvent) => {
-        e.preventDefault();
-        approveForm.post(
-            InventoryRequestController.approve.url(inventoryRequest.id),
+    const [formOpen, setFormOpen] = useState(false);
+    const [formKey, setFormKey] = useState(0);
+    const [deleteOpen, setDeleteOpen] = useState(false);
+    const [isDeleting, setIsDeleting] = useState(false);
+    const [decision, setDecision] = useState<ApprovalDecision | null>(null);
+    const [decisionKey, setDecisionKey] = useState(0);
+
+    const requester = inventoryRequest.employee ?? null;
+    const approver = personOf(inventoryRequest.approved_by);
+    const lines = inventoryRequest.inventory_request_items ?? [];
+    const issues = inventoryRequest.inventory_issues ?? [];
+    const totalQuantity = lines.reduce((sum, line) => sum + line.quantity, 0);
+
+    function decide(chosen: ApprovalDecision): void {
+        setDecision(chosen);
+        setDecisionKey((key) => key + 1);
+    }
+
+    function destroyRequest(): void {
+        router.delete(
+            InventoryRequestController.destroy.url(inventoryRequest.id),
+            {
+                onStart: () => setIsDeleting(true),
+                onFinish: () => {
+                    setIsDeleting(false);
+                    setDeleteOpen(false);
+                },
+            },
         );
-    };
-
-    const handleReject = (e: FormEvent) => {
-        e.preventDefault();
-
-        if (!rejectForm.data.notes) {
-            alert(__('Please provide a reason for rejection.'));
-
-            return;
-        }
-
-        rejectForm.post(
-            InventoryRequestController.reject.url(inventoryRequest.id),
-        );
-    };
-
-    const canApprove =
-        inventoryRequest.status === 'pending' &&
-        (auth.roles.includes('super-admin') ||
-            auth.permissions.includes('inventory.approval'));
-
-    const canIssue =
-        inventoryRequest.status === 'approved' &&
-        (auth.roles.includes('super-admin') ||
-            auth.permissions.includes('inventory.issue'));
+    }
 
     return (
-        <div className="container mx-auto space-y-6 px-4 py-8">
+        <>
             <Head
-                title={__('Request Detail: :number', {
+                title={__('Request :number', {
                     number: inventoryRequest.request_number,
                 })}
             />
 
-            <div className="flex flex-col gap-4 border-b pb-5 sm:flex-row sm:items-center sm:justify-between dark:border-zinc-800">
-                <div className="flex items-center gap-4">
-                    <Link href={requestIndex()}>
-                        <Button
-                            variant="outline"
-                            size="icon"
-                            className="cursor-pointer"
-                        >
-                            <ArrowLeft className="h-4 w-4" />
-                        </Button>
-                    </Link>
-                    <div>
-                        <h1 className="text-3xl font-bold tracking-tight text-zinc-900 dark:text-zinc-50">
-                            {__('Request: :number', {
-                                number: inventoryRequest.request_number,
-                            })}
-                        </h1>
-                        <p className="mt-1 text-muted-foreground">
-                            {__('Submitted by :name', {
-                                name:
-                                    inventoryRequest.employee?.name ||
-                                    __('Unknown requester'),
-                            })}
-                        </p>
+            <div className="mx-auto flex w-full max-w-6xl flex-1 flex-col gap-6 px-4 py-6">
+                <Link
+                    href={requestsIndex()}
+                    className="inline-flex w-fit items-center gap-1.5 text-sm text-muted-foreground transition-colors hover:text-foreground"
+                >
+                    <ArrowLeft className="size-4" />
+                    {__('Back to Inventory Requests')}
+                </Link>
+
+                <div className="flex flex-col gap-5 sm:flex-row sm:items-center">
+                    <span className="flex size-16 shrink-0 items-center justify-center rounded-full bg-primary/10 text-primary">
+                        <ClipboardList className="size-7" />
+                    </span>
+                    <div className="min-w-0 flex-1 space-y-2">
+                        <div className="flex flex-wrap items-center gap-2">
+                            <h1 className="font-mono text-2xl font-semibold tracking-tight">
+                                {inventoryRequest.request_number}
+                            </h1>
+                            <WorkflowStatusBadge
+                                status={inventoryRequest.status}
+                            />
+                        </div>
+                        <div className="flex flex-wrap items-center gap-x-5 gap-y-1 text-sm text-muted-foreground">
+                            <span className="inline-flex items-center gap-1.5">
+                                <UserRound className="size-3.5" />
+                                {requester?.name ?? __('Unknown requester')}
+                            </span>
+                            <span className="inline-flex items-center gap-1.5 tabular-nums">
+                                <CalendarDays className="size-3.5" />
+                                {formatAttendanceDate(
+                                    inventoryRequest.request_date,
+                                )}
+                            </span>
+                        </div>
+                    </div>
+                    <div className="flex shrink-0 flex-wrap items-center gap-2">
+                        {mayApprove && (
+                            <>
+                                <Button
+                                    variant="outline"
+                                    onClick={() => decide('reject')}
+                                    className="cursor-pointer gap-2 text-destructive hover:text-destructive"
+                                >
+                                    <CircleX className="size-4" />
+                                    {__('Reject')}
+                                </Button>
+                                <Button
+                                    onClick={() => decide('approve')}
+                                    className="cursor-pointer gap-2"
+                                >
+                                    <CircleCheck className="size-4" />
+                                    {__('Approve')}
+                                </Button>
+                            </>
+                        )}
+                        {mayIssue && (
+                            <Button asChild className="gap-2">
+                                <Link
+                                    href={issueCreate({
+                                        query: {
+                                            request_id: inventoryRequest.id,
+                                        },
+                                    })}
+                                >
+                                    <PackageOpen className="size-4" />
+                                    {__('Issue Items')}
+                                </Link>
+                            </Button>
+                        )}
+                        {editable && (
+                            <>
+                                <Button
+                                    variant="outline"
+                                    onClick={() => {
+                                        setFormKey((key) => key + 1);
+                                        setFormOpen(true);
+                                    }}
+                                    className="cursor-pointer gap-2"
+                                >
+                                    <Pencil className="size-4" />
+                                    {__('Edit')}
+                                </Button>
+                                <Button
+                                    variant="outline"
+                                    onClick={() => setDeleteOpen(true)}
+                                    className="cursor-pointer gap-2 text-destructive hover:text-destructive"
+                                >
+                                    <Trash2 className="size-4" />
+                                    {__('Delete')}
+                                </Button>
+                            </>
+                        )}
                     </div>
                 </div>
-                <div className="flex items-center gap-3">
-                    <span
-                        className={`inline-flex items-center rounded-full border px-3 py-1 text-xs font-semibold capitalize ${inventoryRequest.status === 'pending' ? 'border-amber-200 bg-amber-50 text-amber-700 dark:border-amber-900 dark:bg-amber-950/35 dark:text-amber-400' : ''} ${inventoryRequest.status === 'approved' ? 'border-indigo-200 bg-indigo-50 text-indigo-700 dark:border-indigo-900 dark:bg-indigo-950/35 dark:text-indigo-400' : ''} ${inventoryRequest.status === 'rejected' ? 'border-rose-200 bg-rose-50 text-rose-700 dark:border-rose-900 dark:bg-rose-950/35 dark:text-rose-400' : ''} ${inventoryRequest.status === 'fulfilled' ? 'border-emerald-200 bg-emerald-50 text-emerald-700 dark:border-emerald-900 dark:bg-emerald-950/35 dark:text-emerald-400' : ''} `}
-                    >
-                        {statusLabels[inventoryRequest.status] ??
-                            inventoryRequest.status}
-                    </span>
-                    {canIssue && (
-                        <Link
-                            href={`/inventory/issues/create?request_id=${inventoryRequest.id}`}
+
+                <div className="grid gap-6 lg:grid-cols-3">
+                    <div className="space-y-6 lg:col-span-2">
+                        <SectionCard
+                            title={__('Summary')}
+                            icon={<ClipboardList className="size-4" />}
+                            flush
                         >
-                            <Button className="cursor-pointer gap-2 bg-primary font-medium text-primary-foreground shadow-md hover:bg-primary/90">
-                                <ClipboardList className="h-4 w-4" />{' '}
-                                {__('Issue Items')}
-                            </Button>
-                        </Link>
-                    )}
-                </div>
-            </div>
+                            <div className="grid grid-cols-1 gap-px bg-border sm:grid-cols-3">
+                                <Metric
+                                    label={__('Item Lines')}
+                                    value={lines.length}
+                                />
+                                <Metric
+                                    label={__('Total Quantity')}
+                                    value={formatQuantity(totalQuantity)}
+                                />
+                                <Metric
+                                    label={__('Issues')}
+                                    value={issues.length}
+                                />
+                            </div>
+                        </SectionCard>
 
-            <div className="grid gap-6 md:grid-cols-3">
-                {/* Request details */}
-                <div className="space-y-6 md:col-span-2">
-                    <Card className="border shadow-sm dark:border-zinc-800">
-                        <CardHeader>
-                            <CardTitle className="flex items-center gap-2 text-xl font-semibold">
-                                <ClipboardList className="size-5 text-primary" />
-                                {__('Request Information')}
-                            </CardTitle>
-                        </CardHeader>
-                        <CardContent className="grid gap-4">
-                            <div className="flex items-center justify-between">
-                                <span className="text-sm font-medium text-muted-foreground">
-                                    {__('Request Number')}
-                                </span>
-                                <code className="rounded bg-zinc-100 px-1.5 py-0.5 font-mono text-xs text-zinc-800 dark:bg-zinc-800 dark:text-zinc-300">
-                                    {inventoryRequest.request_number}
-                                </code>
-                            </div>
-                            <Separator className="dark:bg-zinc-800" />
-                            <div className="flex items-center justify-between">
-                                <span className="text-sm font-medium text-muted-foreground">
-                                    {__('Requested By')}
-                                </span>
-                                <span className="flex items-center gap-2 font-semibold text-zinc-900 dark:text-zinc-100">
-                                    <User className="h-4 w-4 text-zinc-400" />
-                                    {inventoryRequest.employee?.name ||
-                                        __('Unknown requester')}
-                                </span>
-                            </div>
-                            <Separator className="dark:bg-zinc-800" />
-                            <div className="flex items-center justify-between">
-                                <span className="text-sm font-medium text-muted-foreground">
-                                    {__('Request Date')}
-                                </span>
-                                <span className="flex items-center gap-2 font-medium text-zinc-700 dark:text-zinc-300">
-                                    <Calendar className="h-4 w-4 text-zinc-400" />
-                                    {formatDate(inventoryRequest.request_date)}
-                                </span>
-                            </div>
-                            {inventoryRequest.approved_at && (
-                                <>
-                                    <Separator className="dark:bg-zinc-800" />
-                                    <div className="flex items-center justify-between">
-                                        <span className="text-sm font-medium text-muted-foreground">
-                                            {__('Action Date')}
-                                        </span>
-                                        <span className="font-medium text-zinc-700 dark:text-zinc-300">
-                                            {formatDate(
-                                                inventoryRequest.approved_at,
-                                            )}
-                                        </span>
-                                    </div>
-                                </>
-                            )}
-                        </CardContent>
-                    </Card>
-
-                    <Card className="border shadow-sm dark:border-zinc-800">
-                        <CardHeader>
-                            <CardTitle className="flex items-center gap-2 text-xl font-semibold">
-                                <Package className="size-5 text-primary" />
-                                {__('Items Requested')}
-                            </CardTitle>
-                        </CardHeader>
-                        <CardContent>
-                            <div className="overflow-x-auto">
-                                <table className="w-full border-collapse text-left text-sm">
+                        <SectionCard
+                            title={__('Items')}
+                            icon={<Package className="size-4" />}
+                            flush
+                        >
+                            {lines.length === 0 ? (
+                                <p className="px-6 py-8 text-center text-sm text-muted-foreground">
+                                    {__('No items on this request.')}
+                                </p>
+                            ) : (
+                                <table className="w-full text-left text-sm">
                                     <thead>
-                                        <tr className="border-b text-xs font-semibold tracking-wider text-muted-foreground uppercase">
-                                            <th className="px-4 py-3">
+                                        <tr className="border-b text-xs font-medium tracking-wide text-muted-foreground uppercase">
+                                            <th className="w-12 px-6 py-3">
+                                                #
+                                            </th>
+                                            <th className="px-6 py-3">
                                                 {__('Item')}
                                             </th>
-                                            <th className="w-[150px] px-4 py-3 text-right">
+                                            <th className="px-6 py-3 text-right">
                                                 {__('Quantity')}
                                             </th>
                                         </tr>
                                     </thead>
-                                    <tbody className="divide-y divide-zinc-100 dark:divide-zinc-800">
-                                        {inventoryRequest.inventory_request_items?.map(
-                                            (item) => (
-                                                <tr
-                                                    key={item.id}
-                                                    className="transition-colors hover:bg-zinc-50/50 dark:hover:bg-zinc-900/50"
-                                                >
-                                                    <td className="px-4 py-3">
-                                                        <div className="font-medium text-zinc-900 dark:text-zinc-100">
-                                                            {item.item?.name}
-                                                        </div>
-                                                        <div className="font-mono text-xs text-muted-foreground">
-                                                            {item.item?.code}
-                                                        </div>
-                                                    </td>
-                                                    <td className="px-4 py-3 text-right font-semibold text-zinc-700 dark:text-zinc-300">
-                                                        {item.quantity}{' '}
-                                                        {item.item?.unit ||
-                                                            __('units')}
-                                                    </td>
-                                                </tr>
-                                            ),
-                                        )}
+                                    <tbody className="divide-y">
+                                        {lines.map((line, index) => (
+                                            <tr key={line.id}>
+                                                <td className="px-6 py-3 align-top font-mono text-xs text-muted-foreground">
+                                                    {index + 1}
+                                                </td>
+                                                <td className="px-6 py-3">
+                                                    <p className="font-medium text-foreground">
+                                                        {line.item?.name ??
+                                                            line.item_name ??
+                                                            __('Unknown')}
+                                                    </p>
+                                                    {line.item?.code && (
+                                                        <p className="font-mono text-xs text-muted-foreground">
+                                                            {line.item.code}
+                                                        </p>
+                                                    )}
+                                                    {line.specification && (
+                                                        <p className="mt-1 text-xs text-muted-foreground">
+                                                            {line.specification}
+                                                        </p>
+                                                    )}
+                                                </td>
+                                                <td className="px-6 py-3 text-right align-top whitespace-nowrap text-foreground tabular-nums">
+                                                    {formatQuantity(
+                                                        line.quantity,
+                                                    )}{' '}
+                                                    <span className="text-muted-foreground">
+                                                        {line.item?.unit}
+                                                    </span>
+                                                </td>
+                                            </tr>
+                                        ))}
                                     </tbody>
                                 </table>
-                            </div>
-                        </CardContent>
-                    </Card>
-                </div>
+                            )}
+                        </SectionCard>
 
-                {/* Review/Approvals sidepanel */}
-                <div className="space-y-6">
-                    {canApprove && (
-                        <Card className="border border-indigo-200 bg-indigo-50/15 shadow-sm dark:border-indigo-900/50 dark:bg-indigo-950/10">
-                            <CardHeader>
-                                <CardTitle className="text-lg font-semibold text-indigo-950 dark:text-indigo-50">
-                                    {__('Review Request')}
-                                </CardTitle>
-                            </CardHeader>
-                            <CardContent className="grid gap-4">
-                                <div className="grid gap-1.5">
-                                    <label className="text-xs font-semibold text-indigo-900 dark:text-indigo-200">
-                                        {__('Notes / Comments')}
-                                    </label>
-                                    <Textarea
-                                        placeholder={__(
-                                            'Add notes for this action...',
-                                        )}
-                                        value={
-                                            approveForm.data.notes ||
-                                            rejectForm.data.notes
-                                        }
-                                        onChange={(e) => {
-                                            approveForm.setData(
-                                                'notes',
-                                                e.target.value,
-                                            );
-                                            rejectForm.setData(
-                                                'notes',
-                                                e.target.value,
-                                            );
-                                        }}
-                                        className="bg-white dark:bg-zinc-900"
-                                    />
-                                </div>
-                                <div className="grid grid-cols-2 gap-3">
-                                    <Button
-                                        type="button"
-                                        variant="outline"
-                                        className="cursor-pointer border-rose-200 text-rose-600 hover:bg-rose-50 hover:text-rose-700 dark:hover:bg-rose-950/20"
-                                        onClick={handleReject}
-                                        disabled={rejectForm.processing}
-                                    >
-                                        <XCircle className="mr-1.5 h-4 w-4" />{' '}
-                                        {__('Reject')}
-                                    </Button>
-                                    <Button
-                                        type="button"
-                                        className="cursor-pointer bg-primary font-medium text-primary-foreground hover:bg-primary/90"
-                                        onClick={handleApprove}
-                                        disabled={approveForm.processing}
-                                    >
-                                        <CheckCircle className="mr-1.5 h-4 w-4" />{' '}
-                                        {__('Approve')}
-                                    </Button>
-                                </div>
-                            </CardContent>
-                        </Card>
-                    )}
-
-                    {inventoryRequest.inventory_request_approvals &&
-                        inventoryRequest.inventory_request_approvals.length >
-                            0 && (
-                            <Card className="border shadow-sm dark:border-zinc-800">
-                                <CardHeader>
-                                    <CardTitle className="text-lg font-semibold">
-                                        {__('Review Logs')}
-                                    </CardTitle>
-                                </CardHeader>
-                                <CardContent className="space-y-4">
-                                    {inventoryRequest.inventory_request_approvals.map(
-                                        (app) => (
-                                            <div
-                                                key={app.id}
-                                                className="space-y-2 rounded-lg border bg-zinc-50 p-3 text-xs dark:border-zinc-800 dark:bg-zinc-900"
-                                            >
-                                                <div className="flex items-center justify-between">
-                                                    <span className="font-semibold text-zinc-900 dark:text-zinc-100">
-                                                        {__(
-                                                            'Approver ID: :id',
-                                                            {
-                                                                id: app.approver_id,
-                                                            },
-                                                        )}
-                                                    </span>
-                                                    <Badge
-                                                        variant={
-                                                            app.status ===
-                                                            'approved'
-                                                                ? 'default'
-                                                                : 'destructive'
-                                                        }
-                                                        className="px-1.5 py-0 text-[10px]"
-                                                    >
-                                                        {statusLabels[
-                                                            app.status
-                                                        ] ?? app.status}
-                                                    </Badge>
-                                                </div>
-                                                {app.notes && (
-                                                    <p className="text-zinc-600 italic dark:text-zinc-400">
-                                                        "{app.notes}"
-                                                    </p>
-                                                )}
-                                                <div className="text-right text-[10px] text-muted-foreground">
-                                                    {formatDate(
-                                                        app.action_date,
-                                                    )}
-                                                </div>
+                        <SectionCard
+                            title={__('Issues (:count)', {
+                                count: issues.length,
+                            })}
+                            icon={<PackageOpen className="size-4" />}
+                            flush
+                        >
+                            {issues.length === 0 ? (
+                                <p className="px-6 py-8 text-center text-sm text-muted-foreground">
+                                    {inventoryRequest.status === 'approved'
+                                        ? __(
+                                              'Nothing has been issued for this request yet.',
+                                          )
+                                        : __(
+                                              'Items can be issued once the request is approved.',
+                                          )}
+                                </p>
+                            ) : (
+                                <ul className="divide-y">
+                                    {issues.map((issue) => (
+                                        <li
+                                            key={issue.id}
+                                            className="flex flex-wrap items-center justify-between gap-3 px-6 py-3 text-sm"
+                                        >
+                                            <div className="min-w-0">
+                                                <p className="font-mono font-medium text-foreground">
+                                                    {issue.issue_number}
+                                                </p>
+                                                <p className="text-xs text-muted-foreground">
+                                                    {[
+                                                        issue.warehouse?.name,
+                                                        personOf(
+                                                            issue.issued_by,
+                                                        )?.name,
+                                                    ]
+                                                        .filter(Boolean)
+                                                        .join(' · ')}
+                                                </p>
                                             </div>
-                                        ),
-                                    )}
-                                </CardContent>
-                            </Card>
-                        )}
+                                            <span className="text-muted-foreground tabular-nums">
+                                                {formatAttendanceDate(
+                                                    issue.issue_date,
+                                                )}
+                                            </span>
+                                        </li>
+                                    ))}
+                                </ul>
+                            )}
+                        </SectionCard>
+                    </div>
+
+                    <div className="space-y-6">
+                        <SectionCard
+                            title={__('Details')}
+                            icon={<Hash className="size-4" />}
+                        >
+                            <dl className="space-y-4 text-sm">
+                                <div className="space-y-1">
+                                    <dt className="text-xs font-medium tracking-wide text-muted-foreground uppercase">
+                                        {__('Requested By')}
+                                    </dt>
+                                    <dd className="text-foreground">
+                                        {requester?.name ?? '—'}
+                                        {requester?.emp_number && (
+                                            <span className="block font-mono text-xs text-muted-foreground">
+                                                {requester.emp_number}
+                                            </span>
+                                        )}
+                                    </dd>
+                                </div>
+                                <div className="space-y-1">
+                                    <dt className="text-xs font-medium tracking-wide text-muted-foreground uppercase">
+                                        {__('Request Date')}
+                                    </dt>
+                                    <dd className="text-foreground tabular-nums">
+                                        {formatAttendanceDate(
+                                            inventoryRequest.request_date,
+                                        )}
+                                    </dd>
+                                </div>
+                                <div className="space-y-1">
+                                    <dt className="text-xs font-medium tracking-wide text-muted-foreground uppercase">
+                                        {__('Approved By')}
+                                    </dt>
+                                    <dd className="text-foreground">
+                                        {approver?.name ?? '—'}
+                                    </dd>
+                                </div>
+                                <div className="space-y-1">
+                                    <dt className="text-xs font-medium tracking-wide text-muted-foreground uppercase">
+                                        {__('Approved At')}
+                                    </dt>
+                                    <dd className="text-foreground tabular-nums">
+                                        {formatDateTime(
+                                            inventoryRequest.approved_at,
+                                        )}
+                                    </dd>
+                                </div>
+                            </dl>
+                        </SectionCard>
+
+                        <SectionCard
+                            title={__('Approval History')}
+                            icon={<History className="size-4" />}
+                            flush
+                        >
+                            <DecisionHistory
+                                decisions={(
+                                    inventoryRequest.inventory_request_approvals ??
+                                    []
+                                ).map((approval) => ({
+                                    id: approval.id,
+                                    status: approval.status,
+                                    notes: approval.notes,
+                                    at: approval.action_date,
+                                    approver: approval.approver ?? null,
+                                }))}
+                                emptyText={__('No decision has been made yet.')}
+                            />
+                        </SectionCard>
+                    </div>
                 </div>
             </div>
-        </div>
+
+            <RequestFormModal
+                key={formKey}
+                open={formOpen}
+                onOpenChange={setFormOpen}
+                inventoryRequest={inventoryRequest}
+                itemOptions={itemOptions}
+                employeeOptions={employeeOptions}
+                actingEmployeeId={actingEmployeeId}
+            />
+
+            <ApprovalDecisionDialog
+                key={decisionKey}
+                decision={decision}
+                onOpenChange={(open) => !open && setDecision(null)}
+                url={
+                    decision === 'reject'
+                        ? InventoryRequestController.reject.url(
+                              inventoryRequest.id,
+                          )
+                        : InventoryRequestController.approve.url(
+                              inventoryRequest.id,
+                          )
+                }
+                description={__('Request :number from :name', {
+                    number: inventoryRequest.request_number,
+                    name: requester?.name ?? '',
+                })}
+            />
+
+            <ConfirmDeleteDialog
+                open={deleteOpen}
+                title={__('Delete Request')}
+                description={__(
+                    'Delete request :number and its item lines? This cannot be undone.',
+                    { number: inventoryRequest.request_number },
+                )}
+                processing={isDeleting}
+                onCancel={() => setDeleteOpen(false)}
+                onConfirm={destroyRequest}
+            />
+        </>
     );
 }
 
 RequestShow.layout = {
     breadcrumbs: [
         { title: __('Inventory'), href: '#' },
-        { title: __('Requests'), href: requestIndex() },
-        { title: __('Request Detail'), href: '#' },
+        { title: __('Inventory Requests'), href: requestsIndex() },
+        { title: __('Detail'), href: '' },
     ],
 };

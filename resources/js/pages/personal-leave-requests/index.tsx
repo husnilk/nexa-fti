@@ -1,232 +1,401 @@
-import { Head, Link, usePage } from '@inertiajs/react';
-import { Eye, Plus, Search, X } from 'lucide-react';
-import { useState } from 'react';
-import { Badge } from '@/components/ui/badge';
+import { Head, router } from '@inertiajs/react';
+import {
+    CalendarCheck,
+    CalendarClock,
+    CalendarDays,
+    CalendarX,
+    Eye,
+    FileText,
+    MoreHorizontal,
+    Plus,
+} from 'lucide-react';
+import { useEffect, useState } from 'react';
+import PersonalLeaveRequestController from '@/actions/App/Http/Controllers/PersonalLeaveRequestController';
+import type { Paginated } from '@/components/management-ui';
+import {
+    EmptyState,
+    PageHeader,
+    PaginationFooter,
+    SearchInput,
+    Stat,
+    StatGroup,
+    TableCard,
+    tableHeadRowClass,
+    tableRowClass,
+} from '@/components/management-ui';
+import {
+    RequestStatusBadge,
+    requestStatusLabels,
+} from '@/components/request-status-badge';
 import { Button } from '@/components/ui/button';
-import { Input } from '@/components/ui/input';
-import { __, intlLocale } from '@/lib/i18n';
+import {
+    DropdownMenu,
+    DropdownMenuContent,
+    DropdownMenuItem,
+    DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu';
+import {
+    Select,
+    SelectContent,
+    SelectItem,
+    SelectTrigger,
+    SelectValue,
+} from '@/components/ui/select';
+import { useDebounce } from '@/hooks/use-debounce';
+import { __ } from '@/lib/i18n';
+import { formatAttendanceDate } from '@/pages/employee-attendances/components/attendance-utils';
+import { nextPendingApproval } from '@/pages/leave-requests/components/leave-request-details';
+import type { EmployeeOption } from '@/pages/leave-requests/components/leave-request-form-modal';
+import { LeaveRequestFormModal } from '@/pages/leave-requests/components/leave-request-form-modal';
 import {
     index as personalLeaveIndex,
-    create as personalLeaveCreate,
     show as personalLeaveShow,
 } from '@/routes/personal-leave-requests';
-import type { Auth, LeaveStatus } from '@/types';
+import type { LeaveRequest, LeaveStatus } from '@/types';
 
-type LeaveRequest = {
-    id: string;
-    leave_type?: { name: string };
-    start_date: string;
-    end_date: string;
-    total_days: number;
-    reason: string;
-    status: LeaveStatus;
-    submitted_at: string;
-};
-
-interface PageProps {
-    auth: Auth;
-    leaveRequests: {
-        data: LeaveRequest[];
-        links: any[];
+type PageProps = {
+    leaveRequests: Paginated<LeaveRequest>;
+    summary: {
+        pending: number;
+        approved: number;
+        rejected: number;
+        days_taken_this_year: number;
     };
-    [key: string]: any;
-}
-
-const statusColors: Record<LeaveStatus, string> = {
-    pending:
-        'bg-yellow-50 text-yellow-700 dark:bg-yellow-950/35 dark:text-yellow-400 border-yellow-200 dark:border-yellow-900',
-    approved:
-        'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/35 dark:text-emerald-400 border-emerald-200 dark:border-emerald-900',
-    rejected:
-        'bg-rose-50 text-rose-700 dark:bg-rose-950/35 dark:text-rose-400 border-rose-200 dark:border-rose-900',
-    cancelled:
-        'bg-zinc-100 text-zinc-700 dark:bg-zinc-850 dark:text-zinc-400 border-zinc-200 dark:border-zinc-800',
+    leaveTypes: { id: number; name: string }[];
+    approvers: EmployeeOption[];
+    perPageOptions: number[];
+    filters: { search: string; status: string; per_page: number };
 };
 
-const statusLabels: Record<string, string> = {
-    pending: __('Pending'),
-    approved: __('Approved'),
-    rejected: __('Rejected'),
-    cancelled: __('Cancelled'),
-};
+const statusOptions: LeaveStatus[] = [
+    'pending',
+    'approved',
+    'rejected',
+    'cancelled',
+];
 
 export default function PersonalLeaveRequestIndex({
     leaveRequests,
+    summary,
+    leaveTypes,
+    approvers,
+    perPageOptions,
+    filters,
 }: PageProps) {
-    const { auth } = usePage<PageProps>().props;
-    const [search, setSearch] = useState('');
-    const [statusFilter, setStatusFilter] = useState('all');
+    const [search, setSearch] = useState(filters.search || '');
+    const debouncedSearch = useDebounce(search, 400);
+    const currentSearch = filters.search || '';
+    const status = filters.status || 'all';
 
-    const filteredRequests = leaveRequests.data.filter((req) => {
-        const matchesSearch =
-            (req.leave_type?.name || '')
-                .toLowerCase()
-                .includes(search.toLowerCase()) ||
-            (req.reason || '').toLowerCase().includes(search.toLowerCase());
+    const [formOpen, setFormOpen] = useState(false);
+    const [formKey, setFormKey] = useState(0);
 
-        const matchesStatus =
-            statusFilter === 'all' || req.status === statusFilter;
+    /** Reload the list with changed filters, back on the first page. */
+    function applyFilters(changes: Partial<PageProps['filters']>): void {
+        const next = { ...filters, search: currentSearch, ...changes };
 
-        return matchesSearch && matchesStatus;
-    });
+        router.get(
+            personalLeaveIndex(),
+            {
+                search: next.search || undefined,
+                status:
+                    next.status && next.status !== 'all'
+                        ? next.status
+                        : undefined,
+                per_page: next.per_page,
+            },
+            { preserveState: true, preserveScroll: true, replace: true },
+        );
+    }
+
+    useEffect(() => {
+        if (debouncedSearch !== currentSearch) {
+            applyFilters({ search: debouncedSearch });
+        }
+        // applyFilters reads the current props; only the search drives this.
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [currentSearch, debouncedSearch]);
+
+    function openForm(): void {
+        setFormKey((key) => key + 1);
+        setFormOpen(true);
+    }
+
+    const isFiltered = currentSearch !== '' || status !== 'all';
 
     return (
-        <div className="container mx-auto space-y-6 px-4 py-8">
+        <>
             <Head title={__('My Leave Requests')} />
 
-            <div className="flex flex-col gap-4 border-b pb-5 sm:flex-row sm:items-center sm:justify-between dark:border-zinc-800">
-                <div>
-                    <h1 className="text-3xl font-bold tracking-tight text-zinc-900 dark:text-zinc-50">
-                        {__('My Leave Requests')}
-                    </h1>
-                    <p className="mt-1 text-muted-foreground">
-                        {__(
-                            'Submit and monitor your personal leave requests and approval status.',
-                        )}
-                    </p>
-                </div>
-                <Link href={personalLeaveCreate().url}>
-                    <Button className="cursor-pointer gap-2 bg-primary font-medium text-primary-foreground shadow-md hover:bg-primary/90">
-                        <Plus className="h-4 w-4" /> {__('New Request')}
-                    </Button>
-                </Link>
-            </div>
-
-            <div className="flex flex-col items-center justify-between gap-4 rounded-xl border bg-zinc-50 p-4 sm:flex-row dark:border-zinc-800 dark:bg-zinc-900/50">
-                <div className="relative w-full sm:max-w-xs">
-                    <Search className="absolute top-3 left-3 h-4 w-4 text-muted-foreground" />
-                    <Input
-                        type="search"
-                        placeholder={__('Search by type or reason...')}
-                        className="bg-white pr-9 pl-9 dark:bg-zinc-900"
-                        value={search}
-                        onChange={(e) => setSearch(e.target.value)}
-                    />
-                    {search && (
-                        <button
-                            type="button"
-                            onClick={() => setSearch('')}
-                            className="absolute top-3 right-3 text-muted-foreground hover:text-foreground"
-                        >
-                            <X className="h-4 w-4" />
-                        </button>
+            <div className="container mx-auto max-w-7xl space-y-6 px-4 py-8">
+                <PageHeader
+                    title={__('My Leave Requests')}
+                    description={__(
+                        'Track and manage your personal leave requests.',
                     )}
-                </div>
+                    icon={<FileText />}
+                    actions={
+                        <Button
+                            onClick={openForm}
+                            className="cursor-pointer gap-2"
+                        >
+                            <Plus className="size-4" />
+                            {__('New Request')}
+                        </Button>
+                    }
+                />
 
-                <div className="flex w-full gap-3 sm:w-auto">
-                    <select
-                        value={statusFilter}
-                        onChange={(e) => setStatusFilter(e.target.value)}
-                        className="h-10 rounded-md border border-input bg-white px-3 py-2 text-sm focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-hidden dark:border-zinc-800 dark:bg-zinc-900"
-                    >
-                        <option value="all">{__('All Statuses')}</option>
-                        <option value="pending">{__('Pending')}</option>
-                        <option value="approved">{__('Approved')}</option>
-                        <option value="rejected">{__('Rejected')}</option>
-                        <option value="cancelled">{__('Cancelled')}</option>
-                    </select>
-                </div>
-            </div>
+                <StatGroup columns={4}>
+                    <Stat
+                        label={__('Pending')}
+                        icon={<CalendarClock className="size-5" />}
+                        value={summary.pending}
+                        hint={__('Waiting for approval')}
+                    />
+                    <Stat
+                        label={__('Approved')}
+                        icon={<CalendarCheck className="size-5" />}
+                        value={summary.approved}
+                    />
+                    <Stat
+                        label={__('Rejected')}
+                        icon={<CalendarX className="size-5" />}
+                        value={summary.rejected}
+                    />
+                    <Stat
+                        label={__('Days Taken')}
+                        icon={<CalendarDays className="size-5" />}
+                        value={summary.days_taken_this_year}
+                        hint={__('Approved leave this year')}
+                    />
+                </StatGroup>
 
-            <div className="overflow-hidden rounded-2xl border bg-white shadow-xs dark:border-zinc-800 dark:bg-zinc-900">
-                <div className="overflow-x-auto">
-                    <table className="w-full border-collapse text-left">
+                <TableCard
+                    toolbar={
+                        <>
+                            <SearchInput
+                                value={search}
+                                onChange={setSearch}
+                                placeholder={__('Search by type or reason...')}
+                            />
+                            <Select
+                                value={status}
+                                onValueChange={(value) =>
+                                    applyFilters({ status: value })
+                                }
+                            >
+                                <SelectTrigger
+                                    className="w-40 bg-background"
+                                    aria-label={__('Status')}
+                                >
+                                    <SelectValue />
+                                </SelectTrigger>
+                                <SelectContent>
+                                    <SelectItem value="all">
+                                        {__('All Statuses')}
+                                    </SelectItem>
+                                    {statusOptions.map((option) => (
+                                        <SelectItem key={option} value={option}>
+                                            {__(requestStatusLabels[option])}
+                                        </SelectItem>
+                                    ))}
+                                </SelectContent>
+                            </Select>
+                        </>
+                    }
+                    footer={
+                        <PaginationFooter
+                            page={leaveRequests}
+                            perPage={filters.per_page}
+                            perPageOptions={perPageOptions}
+                            onPerPageChange={(per_page) =>
+                                applyFilters({ per_page })
+                            }
+                        />
+                    }
+                >
+                    <table className="w-full min-w-[860px] border-collapse text-left">
                         <thead>
-                            <tr className="border-b bg-zinc-50 text-xs font-semibold tracking-wider text-muted-foreground uppercase dark:border-zinc-800 dark:bg-zinc-900">
-                                <th className="px-6 py-4">
+                            <tr className={tableHeadRowClass}>
+                                <th className="px-6 py-3">
                                     {__('Leave Type')}
                                 </th>
-                                <th className="px-6 py-4">{__('Period')}</th>
-                                <th className="w-[100px] px-6 py-4 text-center">
+                                <th className="px-6 py-3">{__('Period')}</th>
+                                <th className="w-24 px-6 py-3 text-right">
                                     {__('Days')}
                                 </th>
-                                <th className="px-6 py-4">{__('Reason')}</th>
-                                <th className="w-[160px] px-6 py-4 text-center">
-                                    {__('Status')}
+                                <th className="px-6 py-3">
+                                    {__('Current Stage')}
                                 </th>
-                                <th className="w-[100px] px-6 py-4 text-right">
-                                    {__('Actions')}
+                                <th className="px-6 py-3">{__('Status')}</th>
+                                <th className="w-16 px-6 py-3">
+                                    <span className="sr-only">
+                                        {__('Actions')}
+                                    </span>
                                 </th>
                             </tr>
                         </thead>
-                        <tbody className="divide-y divide-zinc-200 text-sm dark:divide-zinc-800">
-                            {filteredRequests.length > 0 ? (
-                                filteredRequests.map((req) => (
-                                    <tr
-                                        key={req.id}
-                                        className="transition-colors hover:bg-zinc-50/50 dark:hover:bg-zinc-900/50"
-                                    >
-                                        <td className="px-6 py-4 font-semibold text-zinc-900 dark:text-zinc-50">
-                                            {req.leave_type?.name ||
-                                                __('Leave Request')}
-                                        </td>
-                                        <td className="px-6 py-4 text-zinc-600 dark:text-zinc-400">
-                                            {__(':start to :end', {
-                                                start: new Date(
-                                                    req.start_date,
-                                                ).toLocaleDateString(
-                                                    intlLocale(),
-                                                    { dateStyle: 'medium' },
-                                                ),
-                                                end: new Date(
-                                                    req.end_date,
-                                                ).toLocaleDateString(
-                                                    intlLocale(),
-                                                    { dateStyle: 'medium' },
-                                                ),
-                                            })}
-                                        </td>
-                                        <td className="px-6 py-4 text-center font-medium text-zinc-700 dark:text-zinc-300">
-                                            {req.total_days}
-                                        </td>
-                                        <td className="dark:text-zinc-455 mt-3 line-clamp-1 max-w-xs px-6 py-4 text-zinc-600">
-                                            {req.reason}
-                                        </td>
-                                        <td className="px-6 py-4 text-center">
-                                            <Badge
-                                                variant="outline"
-                                                className={`font-semibold capitalize ${statusColors[req.status]}`}
-                                            >
-                                                {statusLabels[req.status] ??
-                                                    req.status}
-                                            </Badge>
-                                        </td>
-                                        <td className="px-6 py-4 text-right">
-                                            <Link
-                                                href={personalLeaveShow.url({
-                                                    personal_leave_request:
-                                                        req.id,
-                                                })}
-                                            >
-                                                <Button
-                                                    variant="ghost"
-                                                    size="icon"
-                                                    title={__('View Detail')}
-                                                    className="h-8 w-8 cursor-pointer text-zinc-600 hover:text-zinc-900 dark:text-zinc-400 dark:hover:text-zinc-100"
-                                                >
-                                                    <Eye className="h-4 w-4" />
-                                                </Button>
-                                            </Link>
-                                        </td>
-                                    </tr>
-                                ))
-                            ) : (
+                        <tbody className="divide-y text-sm">
+                            {leaveRequests.data.length === 0 ? (
                                 <tr>
-                                    <td
-                                        colSpan={6}
-                                        className="py-8 text-center text-muted-foreground"
-                                    >
-                                        {__(
-                                            'No leave requests found matching the filters.',
-                                        )}
+                                    <td colSpan={6}>
+                                        <EmptyState
+                                            icon={
+                                                <CalendarClock className="size-6" />
+                                            }
+                                            title={
+                                                isFiltered
+                                                    ? __(
+                                                          'No leave requests found matching the filters.',
+                                                      )
+                                                    : __(
+                                                          'No leave requests yet',
+                                                      )
+                                            }
+                                            action={
+                                                !isFiltered && (
+                                                    <Button
+                                                        variant="outline"
+                                                        onClick={openForm}
+                                                        className="cursor-pointer gap-2"
+                                                    >
+                                                        <Plus className="size-4" />
+                                                        {__('New Request')}
+                                                    </Button>
+                                                )
+                                            }
+                                        />
                                     </td>
                                 </tr>
+                            ) : (
+                                leaveRequests.data.map((request) => {
+                                    const nextApproval =
+                                        nextPendingApproval(request);
+
+                                    return (
+                                        <tr
+                                            key={request.id}
+                                            onClick={() =>
+                                                router.visit(
+                                                    personalLeaveShow.url(
+                                                        request.id,
+                                                    ),
+                                                )
+                                            }
+                                            className={tableRowClass}
+                                        >
+                                            <td className="max-w-80 px-6 py-4">
+                                                <p className="truncate font-medium text-foreground">
+                                                    {request.leave_type?.name ??
+                                                        '—'}
+                                                </p>
+                                                <p className="truncate text-xs text-muted-foreground">
+                                                    {request.reason}
+                                                </p>
+                                            </td>
+                                            <td className="px-6 py-4 whitespace-nowrap text-muted-foreground tabular-nums">
+                                                {formatAttendanceDate(
+                                                    request.start_date,
+                                                )}
+                                                {' – '}
+                                                {formatAttendanceDate(
+                                                    request.end_date,
+                                                )}
+                                            </td>
+                                            <td className="px-6 py-4 text-right font-mono text-foreground tabular-nums">
+                                                {request.total_days}
+                                            </td>
+                                            <td className="px-6 py-4 text-muted-foreground">
+                                                {nextApproval ? (
+                                                    <>
+                                                        <p className="text-xs font-medium tracking-wide uppercase">
+                                                            {__(
+                                                                'Level :level',
+                                                                {
+                                                                    level: nextApproval.level,
+                                                                },
+                                                            )}
+                                                        </p>
+                                                        <p className="truncate text-foreground">
+                                                            {nextApproval
+                                                                .approver
+                                                                ?.name ??
+                                                                __(
+                                                                    'Assigned Approver',
+                                                                )}
+                                                        </p>
+                                                    </>
+                                                ) : (
+                                                    '—'
+                                                )}
+                                            </td>
+                                            <td className="px-6 py-4">
+                                                <RequestStatusBadge
+                                                    status={request.status}
+                                                />
+                                            </td>
+                                            <td
+                                                className="px-6 py-4"
+                                                onClick={(e) =>
+                                                    e.stopPropagation()
+                                                }
+                                            >
+                                                <div className="flex items-center justify-end gap-1">
+                                                    <DropdownMenu>
+                                                        <DropdownMenuTrigger
+                                                            asChild
+                                                        >
+                                                            <Button
+                                                                variant="ghost"
+                                                                size="icon"
+                                                                aria-label={__(
+                                                                    'Actions',
+                                                                )}
+                                                                className="size-8 cursor-pointer text-muted-foreground"
+                                                            >
+                                                                <MoreHorizontal className="size-4" />
+                                                            </Button>
+                                                        </DropdownMenuTrigger>
+                                                        <DropdownMenuContent
+                                                            align="end"
+                                                            className="w-44"
+                                                        >
+                                                            <DropdownMenuItem
+                                                                onSelect={() =>
+                                                                    router.visit(
+                                                                        personalLeaveShow.url(
+                                                                            request.id,
+                                                                        ),
+                                                                    )
+                                                                }
+                                                                className="cursor-pointer"
+                                                            >
+                                                                <Eye className="size-4" />
+                                                                {__('View')}
+                                                            </DropdownMenuItem>
+                                                        </DropdownMenuContent>
+                                                    </DropdownMenu>
+                                                </div>
+                                            </td>
+                                        </tr>
+                                    );
+                                })
                             )}
                         </tbody>
                     </table>
-                </div>
+                </TableCard>
             </div>
-        </div>
+
+            <LeaveRequestFormModal
+                key={formKey}
+                open={formOpen}
+                onOpenChange={setFormOpen}
+                url={PersonalLeaveRequestController.store.url()}
+                approvers={approvers}
+                leaveTypes={leaveTypes}
+                description={__('Submit a new leave request for approval.')}
+            />
+        </>
     );
 }
 

@@ -2,80 +2,50 @@
 
 namespace App\Http\Controllers;
 
+use App\Http\Controllers\Concerns\ActsAsEmployee;
 use App\Http\Requests\CommitteeProgressStoreRequest;
 use App\Http\Requests\CommitteeProgressUpdateRequest;
 use App\Models\CommitteeProgress;
 use Illuminate\Http\RedirectResponse;
-use Illuminate\Http\Request;
 use Inertia\Inertia;
-use Inertia\Response;
 
 class CommitteeProgressController extends Controller
 {
-    public function index(Request $request): Response
-    {
-        $committeeProgresses = CommitteeProgress::with(['committee', 'reportedBy'])->get();
+    use ActsAsEmployee;
 
-        return Inertia::render('committees/progresses/index', [
-            'committeeProgresses' => $committeeProgresses,
-        ]);
-    }
-
-    public function create(Request $request): Response
-    {
-        return Inertia::render('committees/progresses/create');
-    }
-
+    /**
+     * File a progress report on the committee, reported by the signed-in
+     * employee.
+     */
     public function store(CommitteeProgressStoreRequest $request): RedirectResponse
     {
-        $committeeProgress = CommitteeProgress::create($request->validated());
-
-        $request->session()->flash('committeeProgress.id', $committeeProgress->id);
-
-        if ($request->header('X-Inertia')) {
-            return redirect()->back()->with('success', __('Committee progress created successfully.'));
-        }
-
-        return redirect()->route('committee-progresses.index')->with('success', __('Committee progress created successfully.'));
-    }
-
-    public function show(Request $request, CommitteeProgress $committeeProgress): Response
-    {
-        $committeeProgress->load(['committee', 'reportedBy']);
-
-        return Inertia::render('committees/progresses/show', [
-            'committeeProgress' => $committeeProgress,
+        CommitteeProgress::create([
+            ...$request->validated(),
+            'reported_by' => $this->requireActingEmployeeId($request, 'summary'),
+            // Unused column left by the scaffolding that cannot be null.
+            'reported_by_id' => 0,
         ]);
-    }
 
-    public function edit(Request $request, CommitteeProgress $committeeProgress): Response
-    {
-        return Inertia::render('committees/progresses/edit', [
-            'committeeProgress' => $committeeProgress,
-        ]);
+        Inertia::flash('toast', ['type' => 'success', 'message' => __('Progress report added successfully.')]);
+
+        return back();
     }
 
     public function update(CommitteeProgressUpdateRequest $request, CommitteeProgress $committeeProgress): RedirectResponse
     {
         $committeeProgress->update($request->validated());
 
-        $request->session()->flash('committeeProgress.id', $committeeProgress->id);
+        Inertia::flash('toast', ['type' => 'success', 'message' => __('Progress report updated successfully.')]);
 
-        if ($request->header('X-Inertia')) {
-            return redirect()->back()->with('success', __('Committee progress updated successfully.'));
-        }
-
-        return redirect()->route('committee-progresses.index')->with('success', __('Committee progress updated successfully.'));
+        return back();
     }
 
-    public function destroy(Request $request, CommitteeProgress $committeeProgress): RedirectResponse
+    public function destroy(CommitteeProgress $committeeProgress): RedirectResponse
     {
         $committeeProgress->delete();
 
-        if ($request->header('X-Inertia')) {
-            return redirect()->back()->with('success', __('Committee progress deleted successfully.'));
-        }
+        Inertia::flash('toast', ['type' => 'success', 'message' => __('Progress report removed successfully.')]);
 
-        return redirect()->route('committee-progresses.index')->with('success', __('Committee progress deleted successfully.'));
+        return back();
     }
 }

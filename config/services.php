@@ -28,6 +28,18 @@ return [
         'region' => env('AWS_DEFAULT_REGION', 'us-east-1'),
     ],
 
+    /*
+    | SISTER web service (Kemdiktisaintek), the source of the employees (SDM)
+    | downloaded into sister_accounts. The credentials live only in .env.
+    */
+    'sister' => [
+        'url' => env('SISTER_API_URL', 'https://sister-api.kemdiktisaintek.go.id/ws.php/1.0'),
+        'username' => env('SISTER_USERNAME'),
+        'password' => env('SISTER_PASSWORD'),
+        'id_pengguna' => env('SISTER_ID_PENGGUNA'),
+        'timeout' => (int) env('SISTER_TIMEOUT', 120),
+    ],
+
     'slack' => [
         'notifications' => [
             'bot_user_oauth_token' => env('SLACK_BOT_USER_OAUTH_TOKEN'),

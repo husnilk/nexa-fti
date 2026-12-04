@@ -10,6 +10,8 @@ export interface LeaveType {
     description?: string;
     default_quota: number;
     requires_attachment: boolean;
+    leave_requests_count?: number;
+    leave_balances_count?: number;
 }
 
 export interface LeaveApproval {

@@ -20,22 +20,19 @@ class EmployeeTypeController extends Controller
 
     public function index(): Response
     {
-        $search = request('search');
-
         return Inertia::render('employee-types/index', [
             'employeeTypes' => EmployeeType::query()
-                ->when($search, function ($query, $search) {
-                    $query->where('name', 'like', "%{$search}%");
-                })
-                ->latest()
+                ->withCount('employmentTypes')
+                ->orderBy('name')
                 ->get(),
-            'filters' => ['search' => $search],
         ]);
     }
 
     public function store(StoreEmployeeTypeRequest $request): RedirectResponse
     {
         EmployeeType::create($request->validated());
+
+        Inertia::flash('toast', ['type' => 'success', 'message' => __('Employee type created.')]);
 
         return redirect()->route('employee-types.index');
     }
@@ -44,12 +41,22 @@ class EmployeeTypeController extends Controller
     {
         $employeeType->update($request->validated());
 
+        Inertia::flash('toast', ['type' => 'success', 'message' => __('Employee type updated.')]);
+
         return redirect()->route('employee-types.index');
     }
 
     public function destroy(EmployeeType $employeeType): RedirectResponse
     {
+        if ($employeeType->employmentTypes()->exists()) {
+            Inertia::flash('toast', ['type' => 'error', 'message' => __('This employee type is used by one or more employment types and cannot be deleted.')]);
+
+            return redirect()->route('employee-types.index');
+        }
+
         $employeeType->delete();
+
+        Inertia::flash('toast', ['type' => 'success', 'message' => __('Employee type deleted.')]);
 
         return redirect()->route('employee-types.index');
     }

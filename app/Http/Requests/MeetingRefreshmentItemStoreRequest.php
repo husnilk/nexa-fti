@@ -16,14 +16,26 @@ class MeetingRefreshmentItemStoreRequest extends FormRequest
 
     /**
      * Get the validation rules that apply to the request.
+     *
+     * @return array<string, mixed>
      */
     public function rules(): array
     {
         return [
-            'meeting_refreshment_request_id' => ['required'],
-            'item_name' => ['required', 'string'],
-            'quantity' => ['required', 'integer'],
-            'estimated_cost' => ['nullable', 'numeric', 'between:-999999999999.99,999999999999.99'],
+            'meeting_refreshment_request_id' => ['required', 'string', 'exists:meeting_refreshment_requests,id'],
+            ...$this->itemRules(),
+        ];
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    protected function itemRules(): array
+    {
+        return [
+            'item_name' => ['required', 'string', 'max:255'],
+            'quantity' => ['required', 'integer', 'min:1', 'max:100000'],
+            'estimated_cost' => ['nullable', 'numeric', 'between:0,999999999999.99'],
             'notes' => ['nullable', 'string'],
         ];
     }

@@ -17,6 +17,7 @@ export type Permission = {
     guard_name: string;
     category?: string | null;
     description?: string | null;
+    roles_count?: number;
     created_at: string;
 };
 
@@ -24,8 +25,6 @@ export type Auth = {
     user: User;
     roles: string[];
     permissions: string[];
-    /** True when the user verifies at least one activity or a supervised verifier's own performance. */
-    is_verifier?: boolean;
 };
 
 /* @chisel-passkeys */

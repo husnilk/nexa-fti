@@ -14,7 +14,8 @@ class OrganizationTypeController extends Controller
 {
     public function __construct()
     {
-        $this->middleware('permission:organization.manage');
+        $this->middleware('permission:organization.view|organization.manage')->only('index');
+        $this->middleware('permission:organization.manage')->only(['store', 'update', 'destroy']);
     }
 
     public function index(): Response

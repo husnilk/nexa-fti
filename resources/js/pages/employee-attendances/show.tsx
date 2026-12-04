@@ -1,209 +1,243 @@
-import { Head, Link } from '@inertiajs/react';
+import { Head, Link, router, usePage } from '@inertiajs/react';
 import {
     ArrowLeft,
+    CalendarDays,
     Clock,
-    Calendar as CalendarIcon,
-    UserRound,
-    ClipboardList,
+    Coffee,
+    Hash,
+    NotebookText,
+    Pencil,
+    Trash2,
 } from 'lucide-react';
+import { useState } from 'react';
+import EmployeeAttendanceController from '@/actions/App/Http/Controllers/Hr/EmployeeAttendanceController';
+import { Metric, SectionCard } from '@/components/management-ui';
+import { Avatar, AvatarFallback } from '@/components/ui/avatar';
 import { Button } from '@/components/ui/button';
-import { __, intlLocale } from '@/lib/i18n';
+import { useInitials } from '@/hooks/use-initials';
+import { __ } from '@/lib/i18n';
+import { can } from '@/pages/employees/components/employee-utils';
+import { ConfirmDeleteDialog } from '@/pages/employees/components/record-ui';
 import { index as attendanceIndex } from '@/routes/employee-attendances';
-
-type Attendance = {
-    id: string;
-    employee: {
-        id: string;
-        name: string;
-        emp_number: string;
-    };
-    date: string;
-    check_in: string | null;
-    check_out: string | null;
-    break_in: string | null;
-    break_out: string | null;
-    status: 'present' | 'absent' | 'leave' | 'overtime' | 'holiday';
-    notes: string | null;
-};
+import { show as reportShow } from '@/routes/employee-attendances/reports';
+import type { Auth } from '@/types';
+import type { AttendanceEmployeeOption, EmployeeAttendance } from '@/types/hr';
+import { AttendanceFormModal } from './components/attendance-form-modal';
+import { AttendanceStatusBadge } from './components/attendance-status-badge';
+import {
+    dateOf,
+    formatAttendanceDate,
+    formatDuration,
+    minutesBetween,
+    timeOf,
+} from './components/attendance-utils';
 
 type PageProps = {
-    attendance: Attendance;
+    auth: Auth;
+    attendance: EmployeeAttendance;
+    employees: AttendanceEmployeeOption[];
 };
 
-export default function AttendanceShow({ attendance }: PageProps) {
-    const formatDateTime = (dateTimeStr: string | null) => {
-        if (!dateTimeStr) {
-            return '-';
-        }
+export default function AttendanceShow({
+    attendance,
+    employees = [],
+}: PageProps) {
+    const { auth } = usePage<PageProps>().props;
+    const getInitials = useInitials();
+    const canManage = can(auth, 'hr.manage');
 
-        return new Date(dateTimeStr).toLocaleTimeString(intlLocale(), {
-            hour: '2-digit',
-            minute: '2-digit',
+    const [formOpen, setFormOpen] = useState(false);
+    const [formKey, setFormKey] = useState(0);
+    const [deleteOpen, setDeleteOpen] = useState(false);
+    const [isDeleting, setIsDeleting] = useState(false);
+
+    const employee = attendance.employee;
+    const breakMinutes = minutesBetween(
+        attendance.break_in,
+        attendance.break_out,
+    );
+    const shiftMinutes = minutesBetween(
+        attendance.check_in,
+        attendance.check_out,
+    );
+    const workedMinutes =
+        shiftMinutes === null ? null : shiftMinutes - (breakMinutes ?? 0);
+
+    function destroyAttendance(): void {
+        router.delete(EmployeeAttendanceController.destroy.url(attendance.id), {
+            onStart: () => setIsDeleting(true),
+            onFinish: () => setIsDeleting(false),
         });
-    };
-
-    const getStatusBadge = (status: Attendance['status']) => {
-        switch (status) {
-            case 'present':
-                return (
-                    <span className="inline-flex items-center rounded-full bg-emerald-50 px-2.5 py-1 text-xs font-semibold tracking-wide text-emerald-700 capitalize dark:bg-emerald-950/35 dark:text-emerald-400">
-                        {__('Present')}
-                    </span>
-                );
-            case 'absent':
-                return (
-                    <span className="inline-flex items-center rounded-full bg-rose-50 px-2.5 py-1 text-xs font-semibold tracking-wide text-rose-700 capitalize dark:bg-rose-950/35 dark:text-rose-400">
-                        {__('Absent')}
-                    </span>
-                );
-            case 'leave':
-                return (
-                    <span className="inline-flex items-center rounded-full bg-indigo-50 px-2.5 py-1 text-xs font-semibold tracking-wide text-indigo-700 capitalize dark:bg-indigo-950/35 dark:text-indigo-400">
-                        {__('Leave')}
-                    </span>
-                );
-            case 'overtime':
-                return (
-                    <span className="inline-flex items-center rounded-full bg-amber-50 px-2.5 py-1 text-xs font-semibold tracking-wide text-amber-700 capitalize dark:bg-amber-950/35 dark:text-amber-400">
-                        {__('Overtime')}
-                    </span>
-                );
-            case 'holiday':
-                return (
-                    <span className="inline-flex items-center rounded-full bg-zinc-100 px-2.5 py-1 text-xs font-semibold tracking-wide text-zinc-700 capitalize dark:bg-zinc-800 dark:text-zinc-400">
-                        {__('Holiday')}
-                    </span>
-                );
-            default:
-                return (
-                    <span className="inline-flex items-center rounded-full bg-zinc-100 px-2.5 py-1 text-xs font-semibold tracking-wide text-zinc-700 capitalize dark:bg-zinc-800 dark:text-zinc-400">
-                        {status}
-                    </span>
-                );
-        }
-    };
+    }
 
     return (
-        <div className="container mx-auto max-w-2xl space-y-6 px-4 py-8">
-            <Head title={__('Attendance Record Detail')} />
+        <>
+            <Head title={__('Attendance Details')} />
 
-            <div className="flex items-center gap-3 border-b pb-5 dark:border-zinc-800">
-                <Link href={attendanceIndex()}>
-                    <Button
-                        variant="ghost"
-                        size="icon"
-                        className="cursor-pointer"
-                    >
-                        <ArrowLeft className="h-4 w-4" />
-                    </Button>
+            <div className="mx-auto flex w-full max-w-6xl flex-1 flex-col gap-6 px-4 py-6">
+                <Link
+                    href={attendanceIndex({
+                        query: { date: dateOf(attendance.date) },
+                    })}
+                    className="inline-flex w-fit items-center gap-1.5 text-sm text-muted-foreground transition-colors hover:text-foreground"
+                >
+                    <ArrowLeft className="size-4" />
+                    {__('Back to Attendance')}
                 </Link>
-                <div>
-                    <h1 className="bg-gradient-to-r from-violet-600 to-indigo-600 bg-clip-text text-3xl font-bold tracking-tight text-transparent dark:from-violet-400 dark:to-indigo-400">
-                        {__('Attendance Details')}
-                    </h1>
-                    <p className="mt-1 text-muted-foreground">
-                        {__(
-                            "Detailed log of the employee's work and break hours.",
+
+                <div className="flex flex-col gap-5 sm:flex-row sm:items-center">
+                    <Avatar className="size-16 text-lg">
+                        <AvatarFallback className="bg-muted font-semibold text-muted-foreground">
+                            {getInitials(employee?.name ?? '')}
+                        </AvatarFallback>
+                    </Avatar>
+                    <div className="min-w-0 flex-1 space-y-2">
+                        <div className="flex flex-wrap items-center gap-2">
+                            <h1 className="text-2xl font-semibold tracking-tight">
+                                {employee?.name}
+                            </h1>
+                            <AttendanceStatusBadge status={attendance.status} />
+                        </div>
+                        <div className="flex flex-wrap items-center gap-x-5 gap-y-1 text-sm text-muted-foreground">
+                            <span className="inline-flex items-center gap-1.5">
+                                <CalendarDays className="size-3.5" />
+                                {formatAttendanceDate(attendance.date, {
+                                    dateStyle: 'full',
+                                })}
+                            </span>
+                            {employee && (
+                                <span className="inline-flex items-center gap-1.5">
+                                    <Hash className="size-3.5" />
+                                    <span className="font-mono">
+                                        {employee.emp_number}
+                                    </span>
+                                </span>
+                            )}
+                            {employee && (
+                                <Link
+                                    href={reportShow.url(
+                                        { employee: employee.id },
+                                        {
+                                            query: {
+                                                month: dateOf(
+                                                    attendance.date,
+                                                ).slice(0, 7),
+                                            },
+                                        },
+                                    )}
+                                    className="hover:text-foreground hover:underline"
+                                >
+                                    {__('View monthly sheet')}
+                                </Link>
+                            )}
+                        </div>
+                    </div>
+                    {canManage && (
+                        <div className="flex shrink-0 items-center gap-2">
+                            <Button
+                                variant="outline"
+                                onClick={() => {
+                                    setFormKey((key) => key + 1);
+                                    setFormOpen(true);
+                                }}
+                                className="cursor-pointer gap-2"
+                            >
+                                <Pencil className="size-4" />
+                                {__('Edit')}
+                            </Button>
+                            <Button
+                                variant="outline"
+                                onClick={() => setDeleteOpen(true)}
+                                className="cursor-pointer gap-2 text-destructive hover:text-destructive"
+                            >
+                                <Trash2 className="size-4" />
+                                {__('Delete')}
+                            </Button>
+                        </div>
+                    )}
+                </div>
+
+                <div className="grid gap-6 lg:grid-cols-2">
+                    <SectionCard
+                        title={__('Work Hours')}
+                        icon={<Clock className="size-4" />}
+                        flush
+                    >
+                        <div className="grid grid-cols-3 gap-px bg-border">
+                            <Metric
+                                label={__('Check In')}
+                                value={timeOf(attendance.check_in) || '—'}
+                            />
+                            <Metric
+                                label={__('Check Out')}
+                                value={timeOf(attendance.check_out) || '—'}
+                            />
+                            <Metric
+                                label={__('Worked')}
+                                value={formatDuration(workedMinutes)}
+                            />
+                        </div>
+                    </SectionCard>
+
+                    <SectionCard
+                        title={__('Break Time')}
+                        icon={<Coffee className="size-4" />}
+                        flush
+                    >
+                        <div className="grid grid-cols-3 gap-px bg-border">
+                            <Metric
+                                label={__('Break Start')}
+                                value={timeOf(attendance.break_in) || '—'}
+                            />
+                            <Metric
+                                label={__('Break End')}
+                                value={timeOf(attendance.break_out) || '—'}
+                            />
+                            <Metric
+                                label={__('Duration')}
+                                value={formatDuration(breakMinutes)}
+                            />
+                        </div>
+                    </SectionCard>
+                </div>
+
+                <SectionCard
+                    title={__('Notes')}
+                    icon={<NotebookText className="size-4" />}
+                >
+                    <p className="text-sm leading-relaxed whitespace-pre-line text-foreground">
+                        {attendance.notes || (
+                            <span className="text-muted-foreground">
+                                {__('No notes available for this record.')}
+                            </span>
                         )}
                     </p>
-                </div>
+                </SectionCard>
             </div>
 
-            <div className="space-y-6 rounded-2xl border bg-white p-6 shadow-xs dark:border-zinc-800 dark:bg-zinc-900">
-                <div className="flex items-center justify-between border-b pb-4 dark:border-zinc-800">
-                    <div className="flex items-center gap-4">
-                        <div className="flex size-12 items-center justify-center rounded-full bg-zinc-100 dark:bg-zinc-800">
-                            <UserRound className="size-6 text-zinc-600 dark:text-zinc-400" />
-                        </div>
-                        <div>
-                            <h3 className="text-lg font-bold text-zinc-900 dark:text-zinc-50">
-                                {attendance.employee.name}
-                            </h3>
-                            <p className="font-mono text-sm text-muted-foreground">
-                                {attendance.employee.emp_number}
-                            </p>
-                        </div>
-                    </div>
-                    <div>{getStatusBadge(attendance.status)}</div>
-                </div>
+            <AttendanceFormModal
+                key={formKey}
+                open={formOpen}
+                onOpenChange={setFormOpen}
+                attendance={attendance}
+                employees={employees}
+            />
 
-                <div className="grid grid-cols-1 gap-6 md:grid-cols-2">
-                    <div className="space-y-2">
-                        <div className="flex items-center gap-2 text-sm font-semibold text-muted-foreground">
-                            <CalendarIcon className="size-4" />
-                            <span>{__('Date')}</span>
-                        </div>
-                        <p className="text-base font-medium text-zinc-900 dark:text-zinc-50">
-                            {new Date(attendance.date).toLocaleDateString(
-                                intlLocale(),
-                                { dateStyle: 'full' },
-                            )}
-                        </p>
-                    </div>
-
-                    <div className="space-y-2">
-                        <div className="flex items-center gap-2 text-sm font-semibold text-muted-foreground">
-                            <Clock className="size-4" />
-                            <span>{__('Work Hours')}</span>
-                        </div>
-                        <div className="grid grid-cols-2 gap-4">
-                            <div>
-                                <p className="text-xs font-bold tracking-wider text-muted-foreground uppercase">
-                                    {__('Check In')}
-                                </p>
-                                <p className="font-mono text-lg font-semibold text-zinc-900 dark:text-zinc-50">
-                                    {formatDateTime(attendance.check_in)}
-                                </p>
-                            </div>
-                            <div>
-                                <p className="text-xs font-bold tracking-wider text-muted-foreground uppercase">
-                                    {__('Check Out')}
-                                </p>
-                                <p className="font-mono text-lg font-semibold text-zinc-900 dark:text-zinc-50">
-                                    {formatDateTime(attendance.check_out)}
-                                </p>
-                            </div>
-                        </div>
-                    </div>
-
-                    <div className="space-y-2">
-                        <div className="flex items-center gap-2 text-sm font-semibold text-muted-foreground">
-                            <Clock className="size-4" />
-                            <span>{__('Break Time')}</span>
-                        </div>
-                        <div className="grid grid-cols-2 gap-4">
-                            <div>
-                                <p className="text-xs font-bold tracking-wider text-muted-foreground uppercase">
-                                    {__('Break Start')}
-                                </p>
-                                <p className="font-mono text-lg font-semibold text-zinc-900 dark:text-zinc-50">
-                                    {formatDateTime(attendance.break_in)}
-                                </p>
-                            </div>
-                            <div>
-                                <p className="text-xs font-bold tracking-wider text-muted-foreground uppercase">
-                                    {__('Break End')}
-                                </p>
-                                <p className="font-mono text-lg font-semibold text-zinc-900 dark:text-zinc-50">
-                                    {formatDateTime(attendance.break_out)}
-                                </p>
-                            </div>
-                        </div>
-                    </div>
-
-                    <div className="col-span-1 space-y-2 border-t pt-4 md:col-span-2 dark:border-zinc-800">
-                        <div className="flex items-center gap-2 text-sm font-semibold text-muted-foreground">
-                            <ClipboardList className="size-4" />
-                            <span>{__('Notes')}</span>
-                        </div>
-                        <p className="rounded-lg border bg-zinc-50 p-3 text-sm leading-relaxed text-zinc-700 italic dark:border-zinc-800 dark:bg-zinc-900/50 dark:text-zinc-300">
-                            {attendance.notes ||
-                                __('No notes available for this record.')}
-                        </p>
-                    </div>
-                </div>
-            </div>
-        </div>
+            <ConfirmDeleteDialog
+                open={deleteOpen}
+                title={__('Delete Attendance Record')}
+                description={__(
+                    'Are you sure you want to delete the attendance record for :name on :date?',
+                    {
+                        name: employee?.name ?? '',
+                        date: formatAttendanceDate(attendance.date),
+                    },
+                )}
+                processing={isDeleting}
+                onCancel={() => setDeleteOpen(false)}
+                onConfirm={destroyAttendance}
+            />
+        </>
     );
 }
 

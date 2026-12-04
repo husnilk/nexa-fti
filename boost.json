@@ -3,14 +3,18 @@
         "opencode",
         "antigravity",
         "copilot",
-        "junie"
+        "junie",
+        "claude_code",
+        "zed",
+        "pi"
     ],
     "cloud": false,
     "guidelines": true,
     "mcp": true,
     "nightwatch": false,
     "packages": [
-        "spatie/laravel-permission"
+        "spatie/laravel-permission",
+        "maatwebsite/excel"
     ],
     "sail": false,
     "skills": [
@@ -21,6 +25,7 @@
         "wayfinder-development",
         "inertia-react-development",
         "tailwindcss-development",
+        "laravel-excel",
         "laravel-permission-development"
     ]
 }

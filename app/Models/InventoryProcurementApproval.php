@@ -34,10 +34,7 @@ class InventoryProcurementApproval extends Model
     protected function casts(): array
     {
         return [
-            'inventory_procurement_id' => 'integer',
-            'approver_id' => 'integer',
-            'approved_at' => 'timestamp',
-            'approver_id_id' => 'integer',
+            'approved_at' => 'datetime',
         ];
     }
 

@@ -16,6 +16,8 @@ export interface Employee {
     status: number;
     employment_type_id?: string;
     supervisor_id?: string | null;
+    organization_id?: string | null;
+    organization?: NamedRecord | null;
     employment_type?: {
         employee_type: { name: string };
         employment_contract: { name: string };
@@ -38,6 +40,72 @@ export interface EmployeeRank {
     updated_at?: string;
 }
 
+export type AttendanceStatus =
+    | 'present'
+    | 'absent'
+    | 'leave'
+    | 'overtime'
+    | 'holiday';
+
+/** One employee's attendance on one day. Times are ISO datetimes. */
+export interface EmployeeAttendance {
+    id: string;
+    employee_id: string;
+    employee?: { id: string; name: string; emp_number: string };
+    date: string;
+    check_in: string | null;
+    check_out: string | null;
+    break_in: string | null;
+    break_out: string | null;
+    status: AttendanceStatus;
+    notes: string | null;
+}
+
+/** A public holiday or other non-working day. */
+export interface Holiday {
+    id: string;
+    date: string;
+    name: string;
+}
+
+/** An employee offered in the attendance form. */
+export interface AttendanceEmployeeOption {
+    id: string;
+    name: string;
+    emp_number: string;
+}
+
+/** An employee rank row on the Employee Ranks page. */
+export interface EmployeeRankRow extends EmployeeRank {
+    histories_count: number;
+}
+
+/** An employee type row on the Employee Types page. */
+export interface EmployeeTypeRow {
+    id: string;
+    name: string;
+    description: string | null;
+    employment_types_count: number;
+}
+
+/** An employment contract row on the Employment Contracts page. */
+export interface EmploymentContractRow {
+    id: number;
+    name: string;
+    description: string | null;
+    employment_types_count: number;
+}
+
+/** An employment type row (employee type × contract) on the Employment Types page. */
+export interface EmploymentTypeRow {
+    id: string;
+    employee_type_id: string;
+    employment_contract_id: number;
+    employee_type?: { id: string; name: string };
+    employment_contract?: { id: number; name: string };
+    employees_count: number;
+}
+
 export interface EmployeeRankHistory {
     id: string;
     employee_id: string;
@@ -54,5 +122,182 @@ export interface EmployeeRankHistory {
     updated_at?: string;
 }
 
+export interface NamedRecord {
+    id: string;
+    name: string;
+}
+
+export interface FunctionalPositionOption extends NamedRecord {
+    code?: string;
+    level?: number;
+}
+
+export interface EmployeePositionHistory {
+    id: string;
+    position_id: string;
+    start_date: string;
+    end_date?: string | null;
+    decree_number: string;
+    decree_date: string;
+    document?: string | null;
+    position?: NamedRecord | null;
+}
+
+export interface EmployeeEducationHistory {
+    id: string;
+    degree: string;
+    institution: string;
+    major?: string | null;
+    start_year: number | string;
+    end_year: number | string;
+    gpa?: number | string | null;
+    certificate_file?: string | null;
+}
+
+export interface EmployeeCertification {
+    id: string;
+    name: string;
+    institution: string;
+    certification_number?: string | null;
+    issue_date?: string | null;
+    expiry_date?: string | null;
+    certificate_file?: string | null;
+}
+
+export interface EmployeeFamilyMember {
+    id: number;
+    name: string;
+    relationship: string;
+    gender: string;
+    birth_place?: string | null;
+    birth_date?: string | null;
+    id_card_number?: string | null;
+    occupation?: string | null;
+    phone?: string | null;
+    is_dependent: boolean;
+    notes?: string | null;
+}
+
+export interface FunctionalPositionHistory {
+    id: string;
+    functional_position_id: string;
+    start_date: string;
+    decree_number: string;
+    decree_date: string;
+    decree_signer?: string | null;
+    certificate_file?: string | null;
+    source?: string | null;
+    functional_position?: NamedRecord | null;
+}
+
+export interface NomenclatureClassificationHistory {
+    id: string;
+    nomenclature_classification_id: string;
+    start_date: string;
+    end_date?: string | null;
+    decree_number: string;
+    decree_date: string;
+    decree_signer?: string | null;
+    decree_file?: string | null;
+    nomenclature_classification?: NamedRecord | null;
+}
+
+export interface EmployeeDetail extends Employee {
+    supervisor?: Pick<Employee, 'id' | 'name' | 'emp_number'> | null;
+    lecturer?: {
+        id: string;
+        academic_rank?: string | null;
+        nuptk?: string | null;
+        expertise?: string | null;
+        functional_position?: NamedRecord | null;
+    } | null;
+    staff?: {
+        id: string;
+        skills?: string | null;
+        position?: NamedRecord | null;
+        nomenclature_classification_histories?: NomenclatureClassificationHistory[];
+    } | null;
+    functional_histories?: FunctionalPositionHistory[];
+    position_histories?: EmployeePositionHistory[];
+    education_histories?: EmployeeEducationHistory[];
+    certifications?: EmployeeCertification[];
+    family_members?: EmployeeFamilyMember[];
+}
+
 export type * from './leave';
 export type * from './overtime';
+
+export type AssignmentStatus =
+    | 'assigned'
+    | 'in_progress'
+    | 'delegated'
+    | 'completed'
+    | 'cancelled';
+
+export type AssignmentPriority = 'low' | 'medium' | 'high';
+
+/** A progress entry logged against an assignment. */
+export interface AssignmentProgressEntry {
+    id: number;
+    description: string | null;
+    progress_date: string;
+    status: 'in_progress' | 'completed';
+    employee_id: string;
+    employee?: { id: string; name: string } | null;
+}
+
+/** A task given by one employee to another. */
+export interface Assignment {
+    id: number;
+    title: string;
+    description: string | null;
+    assigned_by: string;
+    assigned_to: string;
+    parent_id: number | null;
+    start_date: string | null;
+    due_date: string | null;
+    status: AssignmentStatus;
+    priority: AssignmentPriority;
+    assigned_by_employee?: {
+        id: string;
+        name: string;
+        emp_number?: string;
+    } | null;
+    assigned_to_employee?: {
+        id: string;
+        name: string;
+        emp_number?: string;
+    } | null;
+    parent?: { id: number; title: string } | null;
+    progresses?: AssignmentProgressEntry[];
+}
+
+/** A training course and the employees who followed it. */
+export interface Training {
+    id: string;
+    title: string;
+    description: string | null;
+    provider: string;
+    location: string | null;
+    start_date: string;
+    end_date: string;
+    hours: number | null;
+    certificate_file: string | null;
+    certificate_url: string | null;
+    employees?: { id: string; name: string; emp_number?: string }[];
+    employees_count?: number;
+}
+
+/** A certification an employee holds. */
+export interface Certification {
+    id: string;
+    employee_id: string;
+    name: string;
+    institution: string;
+    certification_number: string | null;
+    issue_date: string;
+    expiry_date: string | null;
+    certificate_file: string | null;
+    certificate_url: string | null;
+    employee?: { id: string; name: string; emp_number: string } | null;
+}

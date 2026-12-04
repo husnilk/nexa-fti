@@ -1,24 +1,37 @@
-import { Head, Link, router, useForm, usePage } from '@inertiajs/react';
-import { Pencil, Plus, Search, Trash2, FolderGit2 } from 'lucide-react';
-import { useState } from 'react';
+import { Head, Link, router, usePage } from '@inertiajs/react';
 import {
-    index as modelIndex,
-    store,
-    update,
-    destroy,
-} from '@/actions/App/Http/Controllers/EquipmentModelController';
-import Heading from '@/components/heading';
+    Boxes,
+    Eye,
+    MonitorSmartphone,
+    MoreHorizontal,
+    PackageOpen,
+    Pencil,
+    Plus,
+    Tags,
+    Trash2,
+} from 'lucide-react';
+import { useEffect, useState } from 'react';
+import EquipmentModelController from '@/actions/App/Http/Controllers/EquipmentModelController';
+import type { Paginated } from '@/components/management-ui';
+import {
+    EmptyState,
+    PageHeader,
+    PaginationFooter,
+    SearchInput,
+    Stat,
+    StatGroup,
+    TableCard,
+    tableHeadRowClass,
+    tableRowClass,
+} from '@/components/management-ui';
 import { Button } from '@/components/ui/button';
 import {
-    Dialog,
-    DialogContent,
-    DialogDescription,
-    DialogFooter,
-    DialogHeader,
-    DialogTitle,
-} from '@/components/ui/dialog';
-import { Input } from '@/components/ui/input';
-import { Label } from '@/components/ui/label';
+    DropdownMenu,
+    DropdownMenuContent,
+    DropdownMenuItem,
+    DropdownMenuSeparator,
+    DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu';
 import {
     Select,
     SelectContent,
@@ -26,542 +39,407 @@ import {
     SelectTrigger,
     SelectValue,
 } from '@/components/ui/select';
-import { Textarea } from '@/components/ui/textarea';
+import { useDebounce } from '@/hooks/use-debounce';
 import { __ } from '@/lib/i18n';
-import { index as equipmentCategoryIndex } from '@/routes/equipment-categories';
+import { can } from '@/pages/employees/components/employee-utils';
+import { ConfirmDeleteDialog } from '@/pages/employees/components/record-ui';
+import { index as categoryIndex } from '@/routes/equipment-categories';
+import {
+    index as modelIndex,
+    show as modelShow,
+} from '@/routes/equipment-models';
 import type { Auth, EquipmentCategory, EquipmentModel } from '@/types';
+import { EquipmentModelFormModal } from '../components/equipment-model-form-modal';
 
-interface PageProps {
+type PageProps = {
     auth: Auth;
-    equipmentModels: EquipmentModel[];
-    categories: EquipmentCategory[];
-}
-
-function can(auth: Auth, ability: string): boolean {
-    return (
-        auth.roles.includes('super-admin') || auth.permissions.includes(ability)
-    );
-}
+    equipmentModels: Paginated<EquipmentModel>;
+    summary: {
+        total: number;
+        categories: number;
+        units: number;
+        without_units: number;
+    };
+    categories: Pick<EquipmentCategory, 'id' | 'name'>[];
+    perPageOptions: number[];
+    filters: {
+        search: string;
+        category: string;
+        per_page: number;
+    };
+};
 
 export default function EquipmentModelIndex({
-    equipmentModels = [],
-    categories = [],
+    equipmentModels,
+    summary,
+    categories,
+    perPageOptions,
+    filters,
 }: PageProps) {
     const { auth } = usePage<PageProps>().props;
-    const [isCreating, setIsCreating] = useState(false);
-    const [editingModel, setEditingModel] = useState<EquipmentModel | null>(
-        null,
-    );
-    const [deletingModel, setDeletingModel] = useState<EquipmentModel | null>(
-        null,
-    );
-    const [searchTerm, setSearchTerm] = useState('');
-
     const mayManage = can(auth, 'equipment.manage');
 
-    const createForm = useForm({
-        equipment_category_id: '',
-        manufacturer: '',
-        brand: '',
-        model_name: '',
-        specification: '',
-        default_useful_life: '',
-    });
+    const [search, setSearch] = useState(filters.search || '');
+    const debouncedSearch = useDebounce(search, 400);
+    const currentSearch = filters.search || '';
+    const category = filters.category || 'all';
 
-    const editForm = useForm({
-        equipment_category_id: '',
-        manufacturer: '',
-        brand: '',
-        model_name: '',
-        specification: '',
-        default_useful_life: '',
-    });
+    const [formOpen, setFormOpen] = useState(false);
+    const [formKey, setFormKey] = useState(0);
+    const [editing, setEditing] = useState<EquipmentModel | null>(null);
+    const [deleting, setDeleting] = useState<EquipmentModel | null>(null);
+    const [isDeleting, setIsDeleting] = useState(false);
 
-    const handleCreate = (e: React.FormEvent) => {
-        e.preventDefault();
-        createForm.post(store.url(), {
-            onSuccess: () => {
-                setIsCreating(false);
-                createForm.reset();
+    /** Reload the list with changed filters, back on the first page. */
+    function applyFilters(changes: Partial<PageProps['filters']>): void {
+        const next = { ...filters, search: currentSearch, ...changes };
+
+        router.get(
+            modelIndex(),
+            {
+                search: next.search || undefined,
+                category:
+                    next.category && next.category !== 'all'
+                        ? next.category
+                        : undefined,
+                per_page: next.per_page,
             },
-        });
-    };
+            { preserveState: true, preserveScroll: true, replace: true },
+        );
+    }
 
-    const handleUpdate = (e: React.FormEvent) => {
-        e.preventDefault();
+    useEffect(() => {
+        if (debouncedSearch !== currentSearch) {
+            applyFilters({ search: debouncedSearch });
+        }
+        // applyFilters reads the current props; only the search drives this.
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [currentSearch, debouncedSearch]);
 
-        if (!editingModel) {
+    function openForm(model: EquipmentModel | null): void {
+        setEditing(model);
+        setFormKey((key) => key + 1);
+        setFormOpen(true);
+    }
+
+    function confirmDelete(): void {
+        if (!deleting) {
             return;
         }
 
-        editForm.patch(update.url(editingModel.id), {
-            onSuccess: () => {
-                setEditingModel(null);
-                editForm.reset();
+        router.delete(EquipmentModelController.destroy.url(deleting.id), {
+            preserveScroll: true,
+            onStart: () => setIsDeleting(true),
+            onFinish: () => {
+                setIsDeleting(false);
+                setDeleting(null);
             },
         });
-    };
+    }
 
-    const handleDelete = () => {
-        if (!deletingModel) {
-            return;
-        }
-
-        router.delete(destroy.url(deletingModel.id), {
-            onSuccess: () => setDeletingModel(null),
-        });
-    };
-
-    const openEdit = (model: EquipmentModel) => {
-        setEditingModel(model);
-        editForm.setData({
-            equipment_category_id: model.equipment_category_id.toString(),
-            manufacturer: model.manufacturer,
-            brand: model.brand,
-            model_name: model.model_name,
-            specification: model.specification || '',
-            default_useful_life: model.default_useful_life?.toString() || '',
-        });
-    };
-
-    const filteredModels = equipmentModels.filter((model) =>
-        `${model.manufacturer} ${model.brand} ${model.model_name}`
-            .toLowerCase()
-            .includes(searchTerm.toLowerCase()),
-    );
+    const isFiltered = currentSearch !== '' || category !== 'all';
 
     return (
         <>
             <Head title={__('Equipment Models')} />
 
-            <div className="flex flex-col gap-4 p-4">
-                <div className="flex items-center justify-between">
-                    <Heading
-                        title={__('Equipment Models')}
-                        description={__('Manage models for equipment assets.')}
-                    />
-                    <div className="flex items-center gap-2">
-                        {mayManage && (
-                            <Link href={equipmentCategoryIndex()}>
+            <div className="container mx-auto max-w-7xl space-y-6 px-4 py-8">
+                <PageHeader
+                    title={__('Equipment Models')}
+                    description={__(
+                        'The makes and specifications that equipment units are registered under.',
+                    )}
+                    icon={<Boxes />}
+                    actions={
+                        <>
+                            <Button
+                                variant="outline"
+                                asChild
+                                className="cursor-pointer gap-2"
+                            >
+                                <Link href={categoryIndex()}>
+                                    <Tags className="size-4" />
+                                    {__('Categories')}
+                                </Link>
+                            </Button>
+                            {mayManage && (
                                 <Button
-                                    variant="outline"
+                                    onClick={() => openForm(null)}
                                     className="cursor-pointer gap-2"
                                 >
-                                    <FolderGit2 className="h-4 w-4" />{' '}
-                                    {__('Categories')}
+                                    <Plus className="size-4" />
+                                    {__('Add Model')}
                                 </Button>
-                            </Link>
-                        )}
-                        <Button onClick={() => setIsCreating(true)}>
-                            <Plus className="mr-2 h-4 w-4" />
-                            {__('Add Model')}
-                        </Button>
-                    </div>
-                </div>
+                            )}
+                        </>
+                    }
+                />
 
-                <div className="flex items-center gap-2">
-                    <div className="relative max-w-sm flex-1">
-                        <Search className="absolute top-2.5 left-2.5 h-4 w-4 text-muted-foreground" />
-                        <Input
-                            placeholder={__('Search models...')}
-                            className="pl-8"
-                            value={searchTerm}
-                            onChange={(e) => setSearchTerm(e.target.value)}
+                <StatGroup columns={4}>
+                    <Stat
+                        label={__('Total Models')}
+                        icon={<Boxes className="size-5" />}
+                        value={summary.total}
+                    />
+                    <Stat
+                        label={__('Categories')}
+                        icon={<Tags className="size-5" />}
+                        value={summary.categories}
+                    />
+                    <Stat
+                        label={__('Registered Units')}
+                        icon={<MonitorSmartphone className="size-5" />}
+                        value={summary.units}
+                    />
+                    <Stat
+                        label={__('Without Units')}
+                        icon={<PackageOpen className="size-5" />}
+                        value={summary.without_units}
+                        hint={__('Models with no equipment yet')}
+                    />
+                </StatGroup>
+
+                <TableCard
+                    toolbar={
+                        <>
+                            <SearchInput
+                                value={search}
+                                onChange={setSearch}
+                                placeholder={__(
+                                    'Search model, brand or manufacturer...',
+                                )}
+                            />
+                            <Select
+                                value={category}
+                                onValueChange={(value) =>
+                                    applyFilters({ category: value })
+                                }
+                            >
+                                <SelectTrigger
+                                    className="w-48 bg-background"
+                                    aria-label={__('Category')}
+                                >
+                                    <SelectValue />
+                                </SelectTrigger>
+                                <SelectContent>
+                                    <SelectItem value="all">
+                                        {__('All Categories')}
+                                    </SelectItem>
+                                    {categories.map((option) => (
+                                        <SelectItem
+                                            key={option.id}
+                                            value={option.id}
+                                        >
+                                            {option.name}
+                                        </SelectItem>
+                                    ))}
+                                </SelectContent>
+                            </Select>
+                        </>
+                    }
+                    footer={
+                        <PaginationFooter
+                            page={equipmentModels}
+                            perPage={filters.per_page}
+                            perPageOptions={perPageOptions}
+                            onPerPageChange={(per_page) =>
+                                applyFilters({ per_page })
+                            }
                         />
-                    </div>
-                </div>
-
-                <div className="rounded-md border bg-card">
-                    <table className="w-full text-sm">
+                    }
+                >
+                    <table className="w-full min-w-[800px] border-collapse text-left">
                         <thead>
-                            <tr className="border-b bg-muted/50 transition-colors">
-                                <th className="h-12 px-4 text-left align-middle font-medium text-muted-foreground">
-                                    {__('Category')}
-                                </th>
-                                <th className="h-12 px-4 text-left align-middle font-medium text-muted-foreground">
+                            <tr className={tableHeadRowClass}>
+                                <th className="px-6 py-3">{__('Model')}</th>
+                                <th className="px-6 py-3">{__('Category')}</th>
+                                <th className="px-6 py-3">
                                     {__('Manufacturer')}
                                 </th>
-                                <th className="h-12 px-4 text-left align-middle font-medium text-muted-foreground">
-                                    {__('Brand')}
+                                <th className="px-6 py-3 text-right">
+                                    {__('Useful Life')}
                                 </th>
-                                <th className="h-12 px-4 text-left align-middle font-medium text-muted-foreground">
-                                    {__('Model Name')}
+                                <th className="w-24 px-6 py-3 text-right">
+                                    {__('Units')}
                                 </th>
-                                <th className="h-12 px-4 text-right align-middle font-medium text-muted-foreground">
-                                    {__('Actions')}
+                                <th className="w-16 px-6 py-3">
+                                    <span className="sr-only">
+                                        {__('Actions')}
+                                    </span>
                                 </th>
                             </tr>
                         </thead>
-                        <tbody>
-                            {filteredModels.map((model) => (
-                                <tr
-                                    key={model.id}
-                                    className="border-b transition-colors hover:bg-muted/50"
-                                >
-                                    <td className="p-4 align-middle">
-                                        {model.equipment_category?.name || '-'}
-                                    </td>
-                                    <td className="p-4 align-middle">
-                                        {model.manufacturer}
-                                    </td>
-                                    <td className="p-4 align-middle">
-                                        {model.brand}
-                                    </td>
-                                    <td className="p-4 align-middle font-medium">
-                                        {model.model_name}
-                                    </td>
-                                    <td className="p-4 text-right align-middle">
-                                        <div className="flex justify-end gap-2">
-                                            <Button
-                                                variant="ghost"
-                                                size="icon"
-                                                onClick={() => openEdit(model)}
-                                            >
-                                                <Pencil className="h-4 w-4" />
-                                            </Button>
-                                            <Button
-                                                variant="ghost"
-                                                size="icon"
-                                                onClick={() =>
-                                                    setDeletingModel(model)
-                                                }
-                                            >
-                                                <Trash2 className="h-4 w-4 text-destructive" />
-                                            </Button>
-                                        </div>
-                                    </td>
-                                </tr>
-                            ))}
-                            {filteredModels.length === 0 && (
+                        <tbody className="divide-y text-sm">
+                            {equipmentModels.data.length === 0 ? (
                                 <tr>
-                                    <td
-                                        colSpan={5}
-                                        className="p-8 text-center text-muted-foreground"
-                                    >
-                                        {__('No models found.')}
+                                    <td colSpan={6}>
+                                        <EmptyState
+                                            icon={<Boxes className="size-6" />}
+                                            title={
+                                                isFiltered
+                                                    ? __(
+                                                          'No models match the filters',
+                                                      )
+                                                    : __(
+                                                          'No equipment models found.',
+                                                      )
+                                            }
+                                            action={
+                                                mayManage &&
+                                                !isFiltered && (
+                                                    <Button
+                                                        variant="outline"
+                                                        onClick={() =>
+                                                            openForm(null)
+                                                        }
+                                                        className="cursor-pointer gap-2"
+                                                    >
+                                                        <Plus className="size-4" />
+                                                        {__('Add Model')}
+                                                    </Button>
+                                                )
+                                            }
+                                        />
                                     </td>
                                 </tr>
+                            ) : (
+                                equipmentModels.data.map((model) => (
+                                    <tr
+                                        key={model.id}
+                                        onClick={() =>
+                                            router.visit(
+                                                modelShow.url(model.id),
+                                            )
+                                        }
+                                        className={tableRowClass}
+                                    >
+                                        <td className="px-6 py-3">
+                                            <p className="font-medium text-foreground">
+                                                {model.model_name}
+                                            </p>
+                                            <p className="text-xs text-muted-foreground">
+                                                {model.brand || '—'}
+                                            </p>
+                                        </td>
+                                        <td className="px-6 py-3 text-muted-foreground">
+                                            {model.equipment_category?.name ??
+                                                '—'}
+                                        </td>
+                                        <td className="px-6 py-3 text-muted-foreground">
+                                            {model.manufacturer || '—'}
+                                        </td>
+                                        <td className="px-6 py-3 text-right whitespace-nowrap text-muted-foreground tabular-nums">
+                                            {model.default_useful_life
+                                                ? __(':count years', {
+                                                      count: model.default_useful_life,
+                                                  })
+                                                : '—'}
+                                        </td>
+                                        <td className="px-6 py-3 text-right font-mono text-foreground tabular-nums">
+                                            {model.equipment_count ?? 0}
+                                        </td>
+                                        <td
+                                            className="px-6 py-3"
+                                            onClick={(e) => e.stopPropagation()}
+                                        >
+                                            <div className="flex items-center justify-end">
+                                                <DropdownMenu>
+                                                    <DropdownMenuTrigger
+                                                        asChild
+                                                    >
+                                                        <Button
+                                                            variant="ghost"
+                                                            size="icon"
+                                                            aria-label={__(
+                                                                'Actions',
+                                                            )}
+                                                            className="size-8 cursor-pointer text-muted-foreground"
+                                                        >
+                                                            <MoreHorizontal className="size-4" />
+                                                        </Button>
+                                                    </DropdownMenuTrigger>
+                                                    <DropdownMenuContent
+                                                        align="end"
+                                                        className="w-44"
+                                                    >
+                                                        <DropdownMenuItem
+                                                            onSelect={() =>
+                                                                router.visit(
+                                                                    modelShow.url(
+                                                                        model.id,
+                                                                    ),
+                                                                )
+                                                            }
+                                                            className="cursor-pointer"
+                                                        >
+                                                            <Eye className="size-4" />
+                                                            {__('View')}
+                                                        </DropdownMenuItem>
+                                                        {mayManage && (
+                                                            <>
+                                                                <DropdownMenuItem
+                                                                    onSelect={() =>
+                                                                        openForm(
+                                                                            model,
+                                                                        )
+                                                                    }
+                                                                    className="cursor-pointer"
+                                                                >
+                                                                    <Pencil className="size-4" />
+                                                                    {__('Edit')}
+                                                                </DropdownMenuItem>
+                                                                <DropdownMenuSeparator />
+                                                                <DropdownMenuItem
+                                                                    disabled={
+                                                                        (model.equipment_count ??
+                                                                            0) >
+                                                                        0
+                                                                    }
+                                                                    onSelect={() =>
+                                                                        setDeleting(
+                                                                            model,
+                                                                        )
+                                                                    }
+                                                                    className="cursor-pointer text-destructive focus:text-destructive"
+                                                                >
+                                                                    <Trash2 className="size-4" />
+                                                                    {__(
+                                                                        'Delete',
+                                                                    )}
+                                                                </DropdownMenuItem>
+                                                            </>
+                                                        )}
+                                                    </DropdownMenuContent>
+                                                </DropdownMenu>
+                                            </div>
+                                        </td>
+                                    </tr>
+                                ))
                             )}
                         </tbody>
                     </table>
-                </div>
+                </TableCard>
             </div>
 
-            {/* Create Dialog */}
-            <Dialog open={isCreating} onOpenChange={setIsCreating}>
-                <DialogContent className="sm:max-w-[500px]">
-                    <DialogHeader>
-                        <DialogTitle>{__('Add New Model')}</DialogTitle>
-                        <DialogDescription>
-                            {__('Enter details for the new equipment model.')}
-                        </DialogDescription>
-                    </DialogHeader>
-                    <form onSubmit={handleCreate}>
-                        <div className="grid gap-4 py-4">
-                            <div className="grid gap-2">
-                                <Label htmlFor="category">
-                                    {__('Category')}
-                                </Label>
-                                <Select
-                                    onValueChange={(value) =>
-                                        createForm.setData(
-                                            'equipment_category_id',
-                                            value,
-                                        )
-                                    }
-                                    value={
-                                        createForm.data.equipment_category_id
-                                    }
-                                >
-                                    <SelectTrigger>
-                                        <SelectValue
-                                            placeholder={__('Select category')}
-                                        />
-                                    </SelectTrigger>
-                                    <SelectContent>
-                                        {categories.map((cat) => (
-                                            <SelectItem
-                                                key={cat.id}
-                                                value={cat.id.toString()}
-                                            >
-                                                {cat.name}
-                                            </SelectItem>
-                                        ))}
-                                    </SelectContent>
-                                </Select>
-                            </div>
-                            <div className="grid grid-cols-2 gap-4">
-                                <div className="grid gap-2">
-                                    <Label htmlFor="manufacturer">
-                                        {__('Manufacturer')}
-                                    </Label>
-                                    <Input
-                                        id="manufacturer"
-                                        value={createForm.data.manufacturer}
-                                        onChange={(e) =>
-                                            createForm.setData(
-                                                'manufacturer',
-                                                e.target.value,
-                                            )
-                                        }
-                                        required
-                                    />
-                                </div>
-                                <div className="grid gap-2">
-                                    <Label htmlFor="brand">{__('Brand')}</Label>
-                                    <Input
-                                        id="brand"
-                                        value={createForm.data.brand}
-                                        onChange={(e) =>
-                                            createForm.setData(
-                                                'brand',
-                                                e.target.value,
-                                            )
-                                        }
-                                        required
-                                    />
-                                </div>
-                            </div>
-                            <div className="grid gap-2">
-                                <Label htmlFor="model_name">
-                                    {__('Model Name')}
-                                </Label>
-                                <Input
-                                    id="model_name"
-                                    value={createForm.data.model_name}
-                                    onChange={(e) =>
-                                        createForm.setData(
-                                            'model_name',
-                                            e.target.value,
-                                        )
-                                    }
-                                    required
-                                />
-                            </div>
-                            <div className="grid gap-2">
-                                <Label htmlFor="useful_life">
-                                    {__('Default Useful Life (years)')}
-                                </Label>
-                                <Input
-                                    id="useful_life"
-                                    type="number"
-                                    value={createForm.data.default_useful_life}
-                                    onChange={(e) =>
-                                        createForm.setData(
-                                            'default_useful_life',
-                                            e.target.value,
-                                        )
-                                    }
-                                />
-                            </div>
-                            <div className="grid gap-2">
-                                <Label htmlFor="specification">
-                                    {__('Specification')}
-                                </Label>
-                                <Textarea
-                                    id="specification"
-                                    value={createForm.data.specification}
-                                    onChange={(e) =>
-                                        createForm.setData(
-                                            'specification',
-                                            e.target.value,
-                                        )
-                                    }
-                                />
-                            </div>
-                        </div>
-                        <DialogFooter>
-                            <Button
-                                type="button"
-                                variant="outline"
-                                onClick={() => setIsCreating(false)}
-                            >
-                                {__('Cancel')}
-                            </Button>
-                            <Button
-                                type="submit"
-                                disabled={createForm.processing}
-                            >
-                                {__('Save')}
-                            </Button>
-                        </DialogFooter>
-                    </form>
-                </DialogContent>
-            </Dialog>
+            <EquipmentModelFormModal
+                key={formKey}
+                open={formOpen}
+                onOpenChange={setFormOpen}
+                equipmentModel={editing}
+                categories={categories}
+            />
 
-            {/* Edit Dialog */}
-            <Dialog
-                open={!!editingModel}
-                onOpenChange={() => setEditingModel(null)}
-            >
-                <DialogContent className="sm:max-w-[500px]">
-                    <DialogHeader>
-                        <DialogTitle>{__('Edit Model')}</DialogTitle>
-                        <DialogDescription>
-                            {__('Update the model details.')}
-                        </DialogDescription>
-                    </DialogHeader>
-                    <form onSubmit={handleUpdate}>
-                        <div className="grid gap-4 py-4">
-                            <div className="grid gap-2">
-                                <Label htmlFor="edit-category">
-                                    {__('Category')}
-                                </Label>
-                                <Select
-                                    onValueChange={(value) =>
-                                        editForm.setData(
-                                            'equipment_category_id',
-                                            value,
-                                        )
-                                    }
-                                    value={editForm.data.equipment_category_id}
-                                >
-                                    <SelectTrigger>
-                                        <SelectValue
-                                            placeholder={__('Select category')}
-                                        />
-                                    </SelectTrigger>
-                                    <SelectContent>
-                                        {categories.map((cat) => (
-                                            <SelectItem
-                                                key={cat.id}
-                                                value={cat.id.toString()}
-                                            >
-                                                {cat.name}
-                                            </SelectItem>
-                                        ))}
-                                    </SelectContent>
-                                </Select>
-                            </div>
-                            <div className="grid grid-cols-2 gap-4">
-                                <div className="grid gap-2">
-                                    <Label htmlFor="edit-manufacturer">
-                                        {__('Manufacturer')}
-                                    </Label>
-                                    <Input
-                                        id="edit-manufacturer"
-                                        value={editForm.data.manufacturer}
-                                        onChange={(e) =>
-                                            editForm.setData(
-                                                'manufacturer',
-                                                e.target.value,
-                                            )
-                                        }
-                                        required
-                                    />
-                                </div>
-                                <div className="grid gap-2">
-                                    <Label htmlFor="edit-brand">
-                                        {__('Brand')}
-                                    </Label>
-                                    <Input
-                                        id="edit-brand"
-                                        value={editForm.data.brand}
-                                        onChange={(e) =>
-                                            editForm.setData(
-                                                'brand',
-                                                e.target.value,
-                                            )
-                                        }
-                                        required
-                                    />
-                                </div>
-                            </div>
-                            <div className="grid gap-2">
-                                <Label htmlFor="edit-model_name">
-                                    {__('Model Name')}
-                                </Label>
-                                <Input
-                                    id="edit-model_name"
-                                    value={editForm.data.model_name}
-                                    onChange={(e) =>
-                                        editForm.setData(
-                                            'model_name',
-                                            e.target.value,
-                                        )
-                                    }
-                                    required
-                                />
-                            </div>
-                            <div className="grid gap-2">
-                                <Label htmlFor="edit-useful_life">
-                                    {__('Default Useful Life (years)')}
-                                </Label>
-                                <Input
-                                    id="edit-useful_life"
-                                    type="number"
-                                    value={editForm.data.default_useful_life}
-                                    onChange={(e) =>
-                                        editForm.setData(
-                                            'default_useful_life',
-                                            e.target.value,
-                                        )
-                                    }
-                                />
-                            </div>
-                            <div className="grid gap-2">
-                                <Label htmlFor="edit-specification">
-                                    {__('Specification')}
-                                </Label>
-                                <Textarea
-                                    id="edit-specification"
-                                    value={editForm.data.specification}
-                                    onChange={(e) =>
-                                        editForm.setData(
-                                            'specification',
-                                            e.target.value,
-                                        )
-                                    }
-                                />
-                            </div>
-                        </div>
-                        <DialogFooter>
-                            <Button
-                                type="button"
-                                variant="outline"
-                                onClick={() => setEditingModel(null)}
-                            >
-                                {__('Cancel')}
-                            </Button>
-                            <Button
-                                type="submit"
-                                disabled={editForm.processing}
-                            >
-                                {__('Update')}
-                            </Button>
-                        </DialogFooter>
-                    </form>
-                </DialogContent>
-            </Dialog>
-
-            {/* Delete Dialog */}
-            <Dialog
-                open={!!deletingModel}
-                onOpenChange={() => setDeletingModel(null)}
-            >
-                <DialogContent>
-                    <DialogHeader>
-                        <DialogTitle>{__('Delete Model')}</DialogTitle>
-                        <DialogDescription>
-                            {__(
-                                'Are you sure you want to delete ":name"? This action cannot be undone.',
-                                { name: deletingModel?.model_name ?? '' },
-                            )}
-                        </DialogDescription>
-                    </DialogHeader>
-                    <DialogFooter>
-                        <Button
-                            variant="outline"
-                            onClick={() => setDeletingModel(null)}
-                        >
-                            {__('Cancel')}
-                        </Button>
-                        <Button variant="destructive" onClick={handleDelete}>
-                            {__('Delete')}
-                        </Button>
-                    </DialogFooter>
-                </DialogContent>
-            </Dialog>
+            <ConfirmDeleteDialog
+                open={deleting !== null}
+                title={__('Delete Equipment Model')}
+                description={__(
+                    'Delete the model ":name"? Models that have equipment units or procurement records cannot be deleted.',
+                    { name: deleting?.model_name ?? '' },
+                )}
+                processing={isDeleting}
+                onCancel={() => setDeleting(null)}
+                onConfirm={confirmDelete}
+            />
         </>
     );
 }

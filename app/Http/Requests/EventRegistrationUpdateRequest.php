@@ -3,6 +3,7 @@
 namespace App\Http\Requests;
 
 use Illuminate\Foundation\Http\FormRequest;
+use Illuminate\Validation\Rule;
 
 class EventRegistrationUpdateRequest extends FormRequest
 {
@@ -15,24 +16,16 @@ class EventRegistrationUpdateRequest extends FormRequest
     }
 
     /**
-     * Get the validation rules that apply to the request.
+     * Only the attendance and notes change; the participant and their issued
+     * numbers stay as they are.
+     *
+     * @return array<string, array<int, mixed>>
      */
     public function rules(): array
     {
         return [
-            'event_id' => ['required', 'integer', 'exists:events,id'],
-            'user_id' => ['required', 'string', 'exists:users,id'],
-            'registration_number' => ['required', 'string', 'unique:event_registrations,registration_number'],
-            'registered_at' => ['required'],
-            'attendance_status' => ['required', 'in:registered,attended,no_show,cancelled'],
+            'attendance_status' => ['required', Rule::in(['registered', 'attended', 'no_show', 'cancelled'])],
             'notes' => ['nullable', 'string'],
-            'ticket_number' => ['required', 'string', 'unique:event_registrations,ticket_number'],
-            'qr_code' => ['nullable', 'string'],
-            'issued_at' => ['required'],
-            'certificate_number' => ['required', 'string', 'unique:event_registrations,certificate_number'],
-            'file_path' => ['nullable', 'string'],
-            'generated_by' => ['nullable'],
-            'generated_at' => ['nullable'],
         ];
     }
 }

@@ -47,4 +47,9 @@ class EquipmentModel extends Model
     {
         return $this->hasMany(Equipment::class);
     }
+
+    public function equipmentProcurementItems(): HasMany
+    {
+        return $this->hasMany(EquipmentProcurementItem::class);
+    }
 }

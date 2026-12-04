@@ -63,8 +63,9 @@ class AssignmentProgressController extends Controller
             $assignmentProgress->assignment->update(['status' => 'in_progress']);
         }
 
-        return redirect()->route('assignment-progresses.index', ['assignment_id' => $assignmentProgress->assignment_id])
-            ->with('success', __('Assignment progress updated successfully.'));
+        Inertia::flash('toast', ['type' => 'success', 'message' => __('Assignment progress updated successfully.')]);
+
+        return back();
     }
 
     public function show(Request $request, AssignmentProgress $assignmentProgress): Response

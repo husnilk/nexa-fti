@@ -1,518 +1,299 @@
-import { Head, Link, router, useForm, usePage } from '@inertiajs/react';
-import {
-    ArrowLeft,
-    ChevronDown,
-    Pencil,
-    Plus,
-    Search,
-    Settings,
-    Trash2,
-    X,
-} from 'lucide-react';
-import type { FormEvent } from 'react';
-import { useEffect, useState } from 'react';
+import { Head, router, usePage } from '@inertiajs/react';
+import { CircleOff, FileSignature, Layers, Plus } from 'lucide-react';
+import { useState } from 'react';
 import EmploymentContractController from '@/actions/App/Http/Controllers/Acl/EmploymentContractController';
-import Heading from '@/components/heading';
-import InputError from '@/components/input-error';
+import {
+    EmptyState,
+    PageHeader,
+    SearchInput,
+    Stat,
+    StatGroup,
+    TableCard,
+    tableHeadRowClass,
+    tableRowClass,
+} from '@/components/management-ui';
 import { Button } from '@/components/ui/button';
-import {
-    Dialog,
-    DialogContent,
-    DialogFooter,
-    DialogHeader,
-    DialogTitle,
-} from '@/components/ui/dialog';
-import {
-    DropdownMenu,
-    DropdownMenuContent,
-    DropdownMenuItem,
-    DropdownMenuLabel,
-    DropdownMenuSeparator,
-    DropdownMenuTrigger,
-} from '@/components/ui/dropdown-menu';
-import { Input } from '@/components/ui/input';
-import { Label } from '@/components/ui/label';
-import { useDebounce } from '@/hooks/use-debounce';
-import { __, intlLocale } from '@/lib/i18n';
-import { index as employeeRanksIndex } from '@/routes/employee-ranks';
-import { index as employeeTypesIndex } from '@/routes/employee-types';
+import { __ } from '@/lib/i18n';
+import { can } from '@/pages/employees/components/employee-utils';
+import { HrConfigurationMenu } from '@/pages/employees/components/hr-configuration-menu';
+import { MasterDataRowActions } from '@/pages/employees/components/master-data-row-actions';
+import { ConfirmDeleteDialog } from '@/pages/employees/components/record-ui';
 import { index as employeesIndex } from '@/routes/employees';
 import { index as employmentContractsIndex } from '@/routes/employment-contracts';
-import { index as employmentTypesIndex } from '@/routes/employment-types';
 import type { Auth } from '@/types';
-
-type EmploymentContract = {
-    id: number;
-    name: string;
-    description: string | null;
-    created_at: string;
-};
-
-type EmploymentContractForm = {
-    id: number;
-    name: string;
-    description: string | null;
-};
+import type { EmploymentContractRow } from '@/types/hr';
+import { EmploymentContractFormModal } from './components/employment-contract-form-modal';
 
 type PageProps = {
     auth: Auth;
-    employmentContracts: EmploymentContract[];
-    filters: {
-        search?: string;
-    };
+    employmentContracts: EmploymentContractRow[];
 };
-
-const dateFormatter = new Intl.DateTimeFormat(intlLocale(), {
-    dateStyle: 'medium',
-    timeStyle: 'short',
-});
-
-function can(auth: Auth, ability: string): boolean {
-    return (
-        auth.roles.includes('super-admin') || auth.permissions.includes(ability)
-    );
-}
 
 export default function EmploymentContractIndex({
     employmentContracts,
-    filters,
 }: PageProps) {
     const { auth } = usePage<PageProps>().props;
-    const [isCreating, setIsCreating] = useState<boolean>(false);
-    const [editingContract, setEditingContract] =
-        useState<EmploymentContract | null>(null);
-    const [deletingContract, setDeletingContract] =
-        useState<EmploymentContract | null>(null);
+    const mayManage = can(auth, 'employment.manage');
 
-    const [search, setSearch] = useState(filters.search || '');
-    const debouncedSearch = useDebounce(search, 500);
+    const [search, setSearch] = useState('');
+    const [formOpen, setFormOpen] = useState(false);
+    const [formKey, setFormKey] = useState(0);
+    const [editing, setEditing] = useState<EmploymentContractRow | null>(null);
+    const [deleting, setDeleting] = useState<EmploymentContractRow | null>(
+        null,
+    );
+    const [deleteProcessing, setDeleteProcessing] = useState(false);
 
-    useEffect(() => {
-        if (debouncedSearch !== (filters.search || '')) {
-            router.get(
-                employmentContractsIndex(),
-                { search: debouncedSearch },
-                {
-                    preserveState: true,
-                    preserveScroll: true,
-                    replace: true,
-                },
-            );
-        }
-    }, [debouncedSearch]);
+    const term = search.trim().toLowerCase();
+    const visible = employmentContracts.filter(
+        (contract) =>
+            String(contract.id).includes(term) ||
+            contract.name.toLowerCase().includes(term) ||
+            (contract.description ?? '').toLowerCase().includes(term),
+    );
+    const linkCount = employmentContracts.reduce(
+        (sum, contract) => sum + contract.employment_types_count,
+        0,
+    );
+    const unusedCount = employmentContracts.filter(
+        (contract) => contract.employment_types_count === 0,
+    ).length;
+    const columnCount = mayManage ? 5 : 4;
 
-    const createForm = useForm<EmploymentContractForm>({
-        id: 0,
-        name: '',
-        description: '',
-    });
-
-    const editForm = useForm<EmploymentContractForm>({
-        id: 0,
-        name: '',
-        description: '',
-    });
-
-    const mayCreate = can(auth, 'employment.manage');
-    const mayUpdate = can(auth, 'employment.manage');
-    const mayDelete = can(auth, 'employment.manage');
-
-    function submitCreate(event: FormEvent<HTMLFormElement>): void {
-        event.preventDefault();
-        createForm.post(EmploymentContractController.store.url(), {
-            preserveScroll: true,
-            onSuccess: () => {
-                setIsCreating(false);
-                createForm.reset();
-            },
-        });
-    }
-
-    function openEditDialog(contract: EmploymentContract): void {
-        setEditingContract(contract);
-        editForm.setData({
-            id: contract.id,
-            name: contract.name,
-            description: contract.description || '',
-        });
-        editForm.clearErrors();
-    }
-
-    function submitEdit(event: FormEvent<HTMLFormElement>): void {
-        event.preventDefault();
-
-        if (!editingContract) {
-            return;
-        }
-
-        editForm.patch(
-            EmploymentContractController.update.url(editingContract.id),
-            {
-                preserveScroll: true,
-                onSuccess: () => setEditingContract(null),
-            },
-        );
+    function openForm(contract: EmploymentContractRow | null): void {
+        setEditing(contract);
+        setFormKey((key) => key + 1);
+        setFormOpen(true);
     }
 
     function destroyContract(): void {
-        if (!deletingContract) {
+        if (!deleting) {
             return;
         }
 
-        router.delete(
-            EmploymentContractController.destroy.url(deletingContract.id),
-            {
-                preserveScroll: true,
-                onSuccess: () => setDeletingContract(null),
+        router.delete(EmploymentContractController.destroy.url(deleting.id), {
+            preserveScroll: true,
+            onStart: () => setDeleteProcessing(true),
+            onFinish: () => {
+                setDeleteProcessing(false);
+                setDeleting(null);
             },
-        );
+        });
     }
 
     return (
         <>
             <Head title={__('Employment Contracts')} />
-            <div className="flex h-full flex-1 flex-col gap-6 overflow-x-auto p-4">
-                <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
-                    <div className="flex items-center gap-3">
-                        <Link href={employeesIndex()}>
-                            <Button
-                                variant="ghost"
-                                size="icon"
-                                className="cursor-pointer"
-                                title={__('Back to Employees')}
-                            >
-                                <ArrowLeft className="h-4 w-4" />
-                            </Button>
-                        </Link>
-                        <Heading
-                            title={__('Employment Contracts')}
-                            description={__(
-                                'Manage various employment contract types',
-                            )}
-                        />
-                    </div>
-                    <div className="flex items-center gap-3">
-                        <DropdownMenu>
-                            <DropdownMenuTrigger asChild>
+
+            <div className="container mx-auto max-w-7xl space-y-6 px-4 py-8">
+                <PageHeader
+                    title={__('Employment Contracts')}
+                    description={__(
+                        'Contract statuses an employee can hold, such as civil servant or contract staff.',
+                    )}
+                    actions={
+                        <>
+                            <HrConfigurationMenu current="employment-contracts" />
+                            {mayManage && (
                                 <Button
-                                    variant="outline"
+                                    onClick={() => openForm(null)}
                                     className="cursor-pointer gap-2"
                                 >
-                                    <Settings className="h-4 w-4" />
-                                    {__('Settings')}
-                                    <ChevronDown className="h-4 w-4 opacity-50" />
+                                    <Plus className="size-4" />
+                                    {__('Add Employment Contract')}
                                 </Button>
-                            </DropdownMenuTrigger>
-                            <DropdownMenuContent align="end" className="w-52">
-                                <DropdownMenuLabel className="text-xs font-medium text-muted-foreground">
-                                    {__('HR Configuration')}
-                                </DropdownMenuLabel>
-                                <DropdownMenuSeparator />
-                                <DropdownMenuItem asChild>
-                                    <Link
-                                        href={employeeTypesIndex()}
-                                        className="w-full cursor-pointer"
-                                    >
-                                        {__('Employee Types')}
-                                    </Link>
-                                </DropdownMenuItem>
-                                <DropdownMenuItem asChild>
-                                    <Link
-                                        href={employmentTypesIndex()}
-                                        className="w-full cursor-pointer"
-                                    >
-                                        {__('Employment Types')}
-                                    </Link>
-                                </DropdownMenuItem>
-                                <DropdownMenuItem asChild>
-                                    <Link
-                                        href={employeeRanksIndex()}
-                                        className="w-full cursor-pointer"
-                                    >
-                                        {__('Employee Ranks')}
-                                    </Link>
-                                </DropdownMenuItem>
-                            </DropdownMenuContent>
-                        </DropdownMenu>
-
-                        <div className="relative w-full max-w-sm">
-                            <Search className="absolute top-2.5 left-2.5 size-4 text-muted-foreground" />
-                            <Input
-                                type="search"
-                                placeholder={__('Search...')}
-                                className="pr-10 pl-8"
-                                value={search}
-                                onChange={(e) => setSearch(e.target.value)}
-                            />
-                            {search && (
-                                <button
-                                    type="button"
-                                    onClick={() => setSearch('')}
-                                    className="absolute top-2.5 right-2.5 text-muted-foreground hover:text-foreground"
-                                >
-                                    <X className="size-4" />
-                                </button>
                             )}
-                        </div>
-                        {mayCreate && (
-                            <Button
-                                type="button"
-                                onClick={() => setIsCreating(true)}
-                            >
-                                <Plus /> {__('Add Employment Contract')}
-                            </Button>
-                        )}
-                    </div>
-                </div>
+                        </>
+                    }
+                />
 
-                <div className="overflow-hidden rounded-lg border border-sidebar-border/70 dark:border-sidebar-border">
-                    <div className="grid min-w-[600px] grid-cols-[100px_minmax(200px,1fr)_minmax(200px,1fr)_140px_100px] gap-4 border-b bg-muted/40 px-4 py-3 text-sm font-medium text-muted-foreground">
-                        <span>ID</span>
-                        <span>{__('Name')}</span>
-                        <span>{__('Description')}</span>
-                        <span>{__('Created')}</span>
-                        <span className="text-right">{__('Actions')}</span>
-                    </div>
-                    {employmentContracts.length === 0 ? (
-                        <div className="px-4 py-10 text-center text-sm text-muted-foreground">
-                            {__('No employment contracts found.')}
-                        </div>
-                    ) : (
-                        <div className="min-w-[600px] divide-y">
-                            {employmentContracts.map((contract) => (
-                                <div
-                                    key={contract.id}
-                                    className="grid grid-cols-[100px_minmax(200px,1fr)_minmax(200px,1fr)_140px_100px] items-center gap-4 px-4 py-3"
-                                >
-                                    <span className="font-mono text-xs">
-                                        {contract.id}
-                                    </span>
-                                    <span className="font-medium">
-                                        {contract.name}
-                                    </span>
-                                    <span className="line-clamp-1 text-sm text-muted-foreground">
-                                        {contract.description || '-'}
-                                    </span>
-                                    <span className="text-sm text-muted-foreground">
-                                        {dateFormatter.format(
-                                            new Date(contract.created_at),
-                                        )}
-                                    </span>
-                                    <div className="flex justify-end gap-1">
-                                        {mayUpdate && (
-                                            <Button
-                                                type="button"
-                                                variant="ghost"
-                                                size="icon"
-                                                onClick={() =>
-                                                    openEditDialog(contract)
+                <StatGroup>
+                    <Stat
+                        label={__('Employment Contracts')}
+                        icon={<FileSignature className="size-5" />}
+                        value={employmentContracts.length}
+                    />
+                    <Stat
+                        label={__('Employment Types')}
+                        icon={<Layers className="size-5" />}
+                        value={linkCount}
+                        hint={__('Across all contracts')}
+                    />
+                    <Stat
+                        label={__('Not in Use')}
+                        icon={<CircleOff className="size-5" />}
+                        value={unusedCount}
+                    />
+                </StatGroup>
+
+                <TableCard
+                    toolbar={
+                        <SearchInput
+                            value={search}
+                            onChange={setSearch}
+                            placeholder={__(
+                                'Search code, name or description...',
+                            )}
+                        />
+                    }
+                    footer={
+                        visible.length > 0 &&
+                        __('Showing :count of :total employment contracts', {
+                            count: visible.length,
+                            total: employmentContracts.length,
+                        })
+                    }
+                >
+                    <table className="w-full min-w-[640px] border-collapse text-left">
+                        <thead>
+                            <tr className={tableHeadRowClass}>
+                                <th className="w-24 px-6 py-3">{__('Code')}</th>
+                                <th className="px-6 py-3">{__('Name')}</th>
+                                <th className="px-6 py-3">
+                                    {__('Description')}
+                                </th>
+                                <th className="w-48 px-6 py-3 text-right">
+                                    {__('Employment Types')}
+                                </th>
+                                {mayManage && (
+                                    <th className="w-16 px-6 py-3">
+                                        <span className="sr-only">
+                                            {__('Actions')}
+                                        </span>
+                                    </th>
+                                )}
+                            </tr>
+                        </thead>
+                        <tbody className="divide-y text-sm">
+                            {visible.length === 0 ? (
+                                <tr>
+                                    <td colSpan={columnCount}>
+                                        {employmentContracts.length === 0 ? (
+                                            <EmptyState
+                                                icon={
+                                                    <FileSignature className="size-6" />
                                                 }
-                                            >
-                                                <Pencil />
-                                            </Button>
-                                        )}
-                                        {mayDelete && (
-                                            <Button
-                                                type="button"
-                                                variant="ghost"
-                                                size="icon"
-                                                onClick={() =>
-                                                    setDeletingContract(
-                                                        contract,
+                                                title={__(
+                                                    'No employment contracts yet',
+                                                )}
+                                                description={__(
+                                                    'Add the contract statuses used by the faculty.',
+                                                )}
+                                                action={
+                                                    mayManage && (
+                                                        <Button
+                                                            variant="outline"
+                                                            onClick={() =>
+                                                                openForm(null)
+                                                            }
+                                                            className="cursor-pointer gap-2"
+                                                        >
+                                                            <Plus className="size-4" />
+                                                            {__(
+                                                                'Add Employment Contract',
+                                                            )}
+                                                        </Button>
                                                     )
                                                 }
-                                            >
-                                                <Trash2 />
-                                            </Button>
+                                            />
+                                        ) : (
+                                            <EmptyState
+                                                icon={
+                                                    <FileSignature className="size-6" />
+                                                }
+                                                title={__(
+                                                    'No employment contracts match your search',
+                                                )}
+                                            />
                                         )}
-                                    </div>
-                                </div>
-                            ))}
-                        </div>
-                    )}
-                </div>
+                                    </td>
+                                </tr>
+                            ) : (
+                                visible.map((contract) => (
+                                    <tr
+                                        key={contract.id}
+                                        onClick={
+                                            mayManage
+                                                ? () => openForm(contract)
+                                                : undefined
+                                        }
+                                        className={
+                                            mayManage ? tableRowClass : ''
+                                        }
+                                    >
+                                        <td className="px-6 py-4 font-mono text-xs text-muted-foreground tabular-nums">
+                                            {contract.id}
+                                        </td>
+                                        <td className="px-6 py-4 font-medium text-foreground">
+                                            {contract.name}
+                                        </td>
+                                        <td className="px-6 py-4 text-muted-foreground">
+                                            <span className="line-clamp-2">
+                                                {contract.description || '—'}
+                                            </span>
+                                        </td>
+                                        <td className="px-6 py-4 text-right font-mono text-foreground tabular-nums">
+                                            {contract.employment_types_count}
+                                        </td>
+                                        {mayManage && (
+                                            <td
+                                                className="px-6 py-4"
+                                                onClick={(e) =>
+                                                    e.stopPropagation()
+                                                }
+                                            >
+                                                <MasterDataRowActions
+                                                    onEdit={() =>
+                                                        openForm(contract)
+                                                    }
+                                                    onDelete={() =>
+                                                        setDeleting(contract)
+                                                    }
+                                                    deleteBlockedReason={
+                                                        contract.employment_types_count >
+                                                        0
+                                                            ? __(
+                                                                  'In use by employment types',
+                                                              )
+                                                            : null
+                                                    }
+                                                />
+                                            </td>
+                                        )}
+                                    </tr>
+                                ))
+                            )}
+                        </tbody>
+                    </table>
+                </TableCard>
             </div>
 
-            <Dialog open={isCreating} onOpenChange={setIsCreating}>
-                <DialogContent>
-                    <DialogHeader>
-                        <DialogTitle>
-                            {__('Create Employment Contract')}
-                        </DialogTitle>
-                    </DialogHeader>
-                    <form onSubmit={submitCreate} className="grid gap-4">
-                        <div className="grid gap-2">
-                            <Label htmlFor="id">{__('ID (Integer)')}</Label>
-                            <Input
-                                id="id"
-                                type="number"
-                                value={createForm.data.id}
-                                onChange={(e) =>
-                                    createForm.setData(
-                                        'id',
-                                        parseInt(e.target.value) || 0,
-                                    )
-                                }
-                            />
-                            <InputError message={createForm.errors.id} />
-                        </div>
-                        <div className="grid gap-2">
-                            <Label htmlFor="name">{__('Name')}</Label>
-                            <Input
-                                id="name"
-                                value={createForm.data.name}
-                                onChange={(e) =>
-                                    createForm.setData('name', e.target.value)
-                                }
-                            />
-                            <InputError message={createForm.errors.name} />
-                        </div>
-                        <div className="grid gap-2">
-                            <Label htmlFor="description">
-                                {__('Description')}
-                            </Label>
-                            <textarea
-                                id="description"
-                                className="flex min-h-20 w-full rounded-md border border-input bg-transparent px-3 py-2 text-sm shadow-sm focus-visible:ring-1 focus-visible:ring-ring focus-visible:outline-none"
-                                value={createForm.data.description || ''}
-                                onChange={(e) =>
-                                    createForm.setData(
-                                        'description',
-                                        e.target.value,
-                                    )
-                                }
-                            />
-                            <InputError
-                                message={createForm.errors.description}
-                            />
-                        </div>
-                        <DialogFooter>
-                            <Button
-                                type="button"
-                                variant="outline"
-                                onClick={() => setIsCreating(false)}
-                            >
-                                {__('Cancel')}
-                            </Button>
-                            <Button
-                                type="submit"
-                                disabled={createForm.processing}
-                            >
-                                {__('Save')}
-                            </Button>
-                        </DialogFooter>
-                    </form>
-                </DialogContent>
-            </Dialog>
+            <EmploymentContractFormModal
+                key={formKey}
+                open={formOpen}
+                onOpenChange={setFormOpen}
+                contract={editing}
+            />
 
-            <Dialog
-                open={editingContract !== null}
-                onOpenChange={(open) => !open && setEditingContract(null)}
-            >
-                <DialogContent>
-                    <DialogHeader>
-                        <DialogTitle>
-                            {__('Edit Employment Contract')}
-                        </DialogTitle>
-                    </DialogHeader>
-                    <form onSubmit={submitEdit} className="grid gap-4">
-                        <div className="grid gap-2">
-                            <Label htmlFor="edit_id">
-                                {__('ID (Integer)')}
-                            </Label>
-                            <Input
-                                id="edit_id"
-                                type="number"
-                                value={editForm.data.id}
-                                onChange={(e) =>
-                                    editForm.setData(
-                                        'id',
-                                        parseInt(e.target.value) || 0,
-                                    )
-                                }
-                            />
-                            <InputError message={editForm.errors.id} />
-                        </div>
-                        <div className="grid gap-2">
-                            <Label htmlFor="edit_name">{__('Name')}</Label>
-                            <Input
-                                id="edit_name"
-                                value={editForm.data.name}
-                                onChange={(e) =>
-                                    editForm.setData('name', e.target.value)
-                                }
-                            />
-                            <InputError message={editForm.errors.name} />
-                        </div>
-                        <div className="grid gap-2">
-                            <Label htmlFor="edit_description">
-                                {__('Description')}
-                            </Label>
-                            <textarea
-                                id="edit_description"
-                                className="flex min-h-20 w-full rounded-md border border-input bg-transparent px-3 py-2 text-sm shadow-sm focus-visible:ring-1 focus-visible:ring-ring focus-visible:outline-none"
-                                value={editForm.data.description || ''}
-                                onChange={(e) =>
-                                    editForm.setData(
-                                        'description',
-                                        e.target.value,
-                                    )
-                                }
-                            />
-                            <InputError message={editForm.errors.description} />
-                        </div>
-                        <DialogFooter>
-                            <Button
-                                type="button"
-                                variant="outline"
-                                onClick={() => setEditingContract(null)}
-                            >
-                                {__('Cancel')}
-                            </Button>
-                            <Button
-                                type="submit"
-                                disabled={editForm.processing}
-                            >
-                                {__('Save')}
-                            </Button>
-                        </DialogFooter>
-                    </form>
-                </DialogContent>
-            </Dialog>
-
-            <Dialog
-                open={deletingContract !== null}
-                onOpenChange={(open) => !open && setDeletingContract(null)}
-            >
-                <DialogContent>
-                    <DialogHeader>
-                        <DialogTitle>
-                            {__('Delete Employment Contract')}
-                        </DialogTitle>
-                    </DialogHeader>
-                    <div className="text-sm">
-                        {__('Are you sure you want to delete :name?', {
-                            name: deletingContract?.name ?? '',
-                        })}
-                    </div>
-                    <DialogFooter>
-                        <Button
-                            type="button"
-                            variant="outline"
-                            onClick={() => setDeletingContract(null)}
-                        >
-                            {__('Cancel')}
-                        </Button>
-                        <Button
-                            type="button"
-                            variant="destructive"
-                            onClick={destroyContract}
-                        >
-                            {__('Delete')}
-                        </Button>
-                    </DialogFooter>
-                </DialogContent>
-            </Dialog>
+            <ConfirmDeleteDialog
+                open={deleting !== null}
+                title={__('Delete Employment Contract')}
+                description={__(
+                    'Delete the employment contract ":name"? This cannot be undone.',
+                    { name: deleting?.name ?? '' },
+                )}
+                processing={deleteProcessing}
+                onCancel={() => setDeleting(null)}
+                onConfirm={destroyContract}
+            />
         </>
     );
 }
+
+EmploymentContractIndex.layout = {
+    breadcrumbs: [
+        { title: __('HR'), href: '#' },
+        { title: __('Employees'), href: employeesIndex() },
+        { title: __('Employment Contracts'), href: employmentContractsIndex() },
+    ],
+};

@@ -23,7 +23,6 @@ class EquipmentProcurementApproval extends Model
         'status',
         'notes',
         'approved_at',
-        'approver_id_id',
     ];
 
     /**
@@ -36,7 +35,7 @@ class EquipmentProcurementApproval extends Model
         return [
             'equipment_procurement_id' => 'string',
             'approver_id' => 'string',
-            'approved_at' => 'timestamp',
+            'approved_at' => 'datetime',
         ];
     }
 

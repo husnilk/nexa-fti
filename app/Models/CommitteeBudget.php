@@ -13,6 +13,13 @@ class CommitteeBudget extends Model
     use HasFactory, HasUuids;
 
     /**
+     * Budgets and expenses go through the same approval stages.
+     *
+     * @var list<string>
+     */
+    public const STATUSES = ['draft', 'submitted', 'approved', 'rejected'];
+
+    /**
      * The attributes that are mass assignable.
      *
      * @var array
@@ -39,7 +46,7 @@ class CommitteeBudget extends Model
     {
         return [
             'prepared_at' => 'date',
-            'approved_at' => 'timestamp',
+            'approved_at' => 'datetime',
             'prepared_by_id' => 'string',
             'approved_by_id' => 'string',
         ];
@@ -52,12 +59,12 @@ class CommitteeBudget extends Model
 
     public function preparedBy(): BelongsTo
     {
-        return $this->belongsTo(Employee::class);
+        return $this->belongsTo(Employee::class, 'prepared_by');
     }
 
     public function approvedBy(): BelongsTo
     {
-        return $this->belongsTo(Employee::class);
+        return $this->belongsTo(Employee::class, 'approved_by');
     }
 
     public function committeeBudgetItems(): HasMany

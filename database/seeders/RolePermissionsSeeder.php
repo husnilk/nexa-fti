@@ -3,11 +3,34 @@
 namespace Database\Seeders;
 
 use App\Models\Permission;
+use App\Models\Role;
 use Illuminate\Database\Seeder;
 use Spatie\Permission\PermissionRegistrar;
 
 class RolePermissionsSeeder extends Seeder
 {
+    /**
+     * What the Self-Service menu is gated on: My Leave Requests and My Overtime
+     * Requests need "personal.manage", the two approval pages their own permission.
+     *
+     * @var array<string, string>
+     */
+    public const SELF_SERVICE_PERMISSIONS = [
+        'personal.view' => 'View own leave and overtime requests',
+        'personal.manage' => 'Submit and manage own leave and overtime requests',
+        'leave.approval' => 'Approve or reject leave requests assigned to the employee',
+        'overtime.approval' => 'Approve or reject overtime requests',
+    ];
+
+    /**
+     * Self-service permissions every employee gets through the "user" role.
+     * Leave approvers are picked per request from all employees, so anyone may
+     * need to act on one; overtime approval is granted to chosen roles only.
+     *
+     * @var list<string>
+     */
+    public const EMPLOYEE_SELF_SERVICE_PERMISSIONS = ['personal.view', 'personal.manage', 'leave.approval'];
+
     /**
      * Run the database seeds.
      */
@@ -26,21 +49,10 @@ class RolePermissionsSeeder extends Seeder
         Permission::findOrCreate('equipment.disposal-manage', 'web');
         Permission::findOrCreate('committee.view', 'web');
         Permission::findOrCreate('committee.manage', 'web');
-        Permission::findOrCreate('leave.approval', 'web');
-        Permission::findOrCreate('overtime.approval', 'web');
         Permission::findOrCreate('room.request', 'web');
         Permission::findOrCreate('room.approval', 'web');
         Permission::findOrCreate('certification.manage', 'web');
-        Permission::findOrCreate('period.manage', 'web');
-        Permission::findOrCreate('rubric.view', 'web');
-        Permission::findOrCreate('rubric.manage', 'web');
-        Permission::findOrCreate('attendance.view', 'web');
-        Permission::findOrCreate('attendance.manage', 'web');
-        Permission::findOrCreate('ept.view', 'web');
-        Permission::findOrCreate('ept.manage', 'web');
-        Permission::findOrCreate('activity.view', 'web');
-        Permission::findOrCreate('activity.manage', 'web');
-        Permission::findOrCreate('validator.manage', 'web');
+        Permission::findOrCreate('hr.admin', 'web');
 
         foreach ($modules as $module) {
             foreach ($abilities as $ability) {
@@ -55,5 +67,20 @@ class RolePermissionsSeeder extends Seeder
         foreach ($inventorySpecific as $permission) {
             Permission::findOrCreate("inventory.$permission", 'web');
         }
+
+        foreach (self::SELF_SERVICE_PERMISSIONS as $name => $description) {
+            Permission::updateOrCreate(
+                ['name' => $name, 'guard_name' => 'web'],
+                ['category' => Permission::categoryFor($name), 'description' => $description]
+            );
+        }
+
+        // DatabaseSeeder runs without model events, so creating permissions above
+        // did not reset the registrar's loaded list; reset it before looking them up.
+        app()[PermissionRegistrar::class]->forgetCachedPermissions();
+
+        Role::findOrCreate('user', 'web')->givePermissionTo(self::EMPLOYEE_SELF_SERVICE_PERMISSIONS);
+
+        app()[PermissionRegistrar::class]->forgetCachedPermissions();
     }
 }

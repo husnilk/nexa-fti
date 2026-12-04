@@ -16,7 +16,6 @@ class StoreEmploymentTypeRequest extends FormRequest
         return [
             'employee_type_id' => ['required', 'uuid', 'exists:employee_types,id'],
             'employment_contract_id' => ['required', 'integer', 'exists:employment_contracts,id'],
-            'remun_status' => ['required', 'string', 'max:255'],
         ];
     }
 }

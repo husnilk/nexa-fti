@@ -2,9 +2,8 @@
 
 namespace App\Http\Middleware;
 
-use App\Models\Activity;
-use App\Models\Performance;
 use App\Models\User;
+use App\Support\QuickLogin;
 use Illuminate\Http\Request;
 use Inertia\Middleware;
 
@@ -52,10 +51,6 @@ class HandleInertiaRequests extends Middleware
                 ] : null,
                 'roles' => $user ? $user->getRoleNames()->values()->all() : [],
                 'permissions' => $user ? $user->getAllPermissions()->pluck('name')->values()->all() : [],
-                'is_verifier' => fn () => $user !== null && (
-                    Activity::inActivePeriod()->where('verifier_id', $user->id)->exists()
-                    || Performance::verifiableBy($user->id)->exists()
-                ),
             ],
             'locale' => app()->getLocale(),
             'locales' => config('app.available_locales'),
@@ -66,6 +61,7 @@ class HandleInertiaRequests extends Middleware
                     ->limit(10)
                     ->get(['id', 'name', 'email'])
                 : [],
+            'quickSwitchUsers' => fn () => $user ? QuickLogin::switchUsers() : null,
             'sidebarOpen' => ! $request->hasCookie('sidebar_state') || $request->cookie('sidebar_state') === 'true',
         ];
     }

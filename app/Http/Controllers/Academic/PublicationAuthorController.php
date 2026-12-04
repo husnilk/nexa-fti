@@ -7,7 +7,7 @@ use App\Http\Requests\PublicationAuthorStoreRequest;
 use App\Http\Requests\PublicationAuthorUpdateRequest;
 use App\Models\PublicationAuthor;
 use Illuminate\Http\RedirectResponse;
-use Illuminate\Http\Request;
+use Inertia\Inertia;
 
 class PublicationAuthorController extends Controller
 {
@@ -20,20 +20,29 @@ class PublicationAuthorController extends Controller
     {
         PublicationAuthor::create($request->validated());
 
-        return back()->with('success', __('Author added successfully.'));
+        Inertia::flash('toast', ['type' => 'success', 'message' => __('Author added successfully.')]);
+
+        return back();
     }
 
+    /**
+     * Change an author's position and corresponding flag. Who the author is stays fixed.
+     */
     public function update(PublicationAuthorUpdateRequest $request, PublicationAuthor $publicationAuthor): RedirectResponse
     {
         $publicationAuthor->update($request->validated());
 
-        return back()->with('success', __('Author updated successfully.'));
+        Inertia::flash('toast', ['type' => 'success', 'message' => __('Author updated successfully.')]);
+
+        return back();
     }
 
-    public function destroy(Request $request, PublicationAuthor $publicationAuthor): RedirectResponse
+    public function destroy(PublicationAuthor $publicationAuthor): RedirectResponse
     {
         $publicationAuthor->delete();
 
-        return back()->with('success', __('Author removed successfully.'));
+        Inertia::flash('toast', ['type' => 'success', 'message' => __('Author removed successfully.')]);
+
+        return back();
     }
 }

@@ -5,77 +5,54 @@ namespace App\Http\Controllers;
 use App\Http\Requests\CommitteeTaskStoreRequest;
 use App\Http\Requests\CommitteeTaskUpdateRequest;
 use App\Models\CommitteeTask;
+use App\Models\CommitteeTaskProgress;
 use Illuminate\Http\RedirectResponse;
-use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Inertia\Inertia;
-use Inertia\Response;
 
 class CommitteeTaskController extends Controller
 {
-    public function index(Request $request): Response
-    {
-        $committeeTasks = CommitteeTask::with(['committee', 'parent', 'assignedTo'])->get();
-
-        return Inertia::render('committees/tasks/index', [
-            'committeeTasks' => $committeeTasks,
-        ]);
-    }
-
-    public function create(Request $request): Response
-    {
-        return Inertia::render('committees/tasks/create');
-    }
-
     public function store(CommitteeTaskStoreRequest $request): RedirectResponse
     {
-        $committeeTask = CommitteeTask::create($request->validated());
-
-        $request->session()->flash('committeeTask.id', $committeeTask->id);
-
-        if ($request->header('X-Inertia')) {
-            return redirect()->back()->with('success', __('Committee task created successfully.'));
-        }
-
-        return redirect()->route('committee-tasks.index')->with('success', __('Committee task created successfully.'));
-    }
-
-    public function show(Request $request, CommitteeTask $committeeTask): Response
-    {
-        $committeeTask->load(['committee', 'parent', 'assignedTo', 'committeeTaskProgresses']);
-
-        return Inertia::render('committees/tasks/show', [
-            'committeeTask' => $committeeTask,
+        CommitteeTask::create([
+            ...$request->validated(),
+            'completion_percentage' => $request->input('completion_percentage') ?? 0,
+            // Unused columns left by the scaffolding that cannot be null.
+            'parent_id_id' => 0,
+            'assigned_to_id' => 0,
         ]);
-    }
 
-    public function edit(Request $request, CommitteeTask $committeeTask): Response
-    {
-        return Inertia::render('committees/tasks/edit', [
-            'committeeTask' => $committeeTask,
-        ]);
+        Inertia::flash('toast', ['type' => 'success', 'message' => __('Task created successfully.')]);
+
+        return back();
     }
 
     public function update(CommitteeTaskUpdateRequest $request, CommitteeTask $committeeTask): RedirectResponse
     {
-        $committeeTask->update($request->validated());
+        $committeeTask->update([
+            ...$request->validated(),
+            'completion_percentage' => $request->input('completion_percentage') ?? 0,
+        ]);
 
-        $request->session()->flash('committeeTask.id', $committeeTask->id);
+        Inertia::flash('toast', ['type' => 'success', 'message' => __('Task updated successfully.')]);
 
-        if ($request->header('X-Inertia')) {
-            return redirect()->back()->with('success', __('Committee task updated successfully.'));
-        }
-
-        return redirect()->route('committee-tasks.index')->with('success', __('Committee task updated successfully.'));
+        return back();
     }
 
-    public function destroy(Request $request, CommitteeTask $committeeTask): RedirectResponse
+    /**
+     * Delete a task with its progress updates. Its subtasks are kept as
+     * top-level tasks.
+     */
+    public function destroy(CommitteeTask $committeeTask): RedirectResponse
     {
-        $committeeTask->delete();
+        DB::transaction(function () use ($committeeTask): void {
+            CommitteeTaskProgress::query()->where('committee_task_id', $committeeTask->id)->delete();
+            CommitteeTask::query()->where('parent_id', $committeeTask->id)->update(['parent_id' => null]);
+            $committeeTask->delete();
+        });
 
-        if ($request->header('X-Inertia')) {
-            return redirect()->back()->with('success', __('Committee task deleted successfully.'));
-        }
+        Inertia::flash('toast', ['type' => 'success', 'message' => __('Task deleted successfully.')]);
 
-        return redirect()->route('committee-tasks.index')->with('success', __('Committee task deleted successfully.'));
+        return back();
     }
 }

@@ -1,292 +1,621 @@
-import { Head, Link, router, usePage } from '@inertiajs/react';
+import { Head, router } from '@inertiajs/react';
 import {
+    CircleAlert,
+    CircleCheck,
+    CircleX,
     Eye,
+    Hammer,
+    MoreHorizontal,
+    Pencil,
     Plus,
-    Search,
+    ShieldCheck,
     Trash2,
-    X,
-    AlertCircle,
-    Clock,
-    CheckCircle2,
+    Wrench,
 } from 'lucide-react';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
+import EquipmentMaintenanceRequestController from '@/actions/App/Http/Controllers/EquipmentMaintenanceRequestController';
+import type { Paginated } from '@/components/management-ui';
 import {
-    index as requestIndex,
-    create as requestCreate,
-    show as requestShow,
-    destroy as requestDestroy,
-} from '@/actions/App/Http/Controllers/EquipmentMaintenanceRequestController';
-import Heading from '@/components/heading';
-import { Badge } from '@/components/ui/badge';
+    EmptyState,
+    PageHeader,
+    PaginationFooter,
+    SearchInput,
+    Stat,
+    StatGroup,
+    TableCard,
+    tableHeadRowClass,
+    tableRowClass,
+} from '@/components/management-ui';
 import { Button } from '@/components/ui/button';
 import {
-    Dialog,
-    DialogContent,
-    DialogFooter,
-    DialogHeader,
-    DialogTitle,
-} from '@/components/ui/dialog';
-import { Input } from '@/components/ui/input';
-import { __, intlLocale } from '@/lib/i18n';
-import type { Auth, EquipmentMaintenanceRequest } from '@/types';
+    DropdownMenu,
+    DropdownMenuContent,
+    DropdownMenuItem,
+    DropdownMenuSeparator,
+    DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu';
+import {
+    Select,
+    SelectContent,
+    SelectItem,
+    SelectTrigger,
+    SelectValue,
+} from '@/components/ui/select';
+import { useDebounce } from '@/hooks/use-debounce';
+import { __ } from '@/lib/i18n';
+import { formatAttendanceDate } from '@/pages/employee-attendances/components/attendance-utils';
+import { ConfirmDeleteDialog } from '@/pages/employees/components/record-ui';
+import {
+    index as maintenanceIndex,
+    show as maintenanceShow,
+} from '@/routes/equipment-maintenance-requests';
+import type {
+    EquipmentMaintenance,
+    EquipmentMaintenancePriority,
+    EquipmentMaintenanceStatus,
+    MaintenanceEquipmentOption,
+} from '@/types';
+import {
+    equipmentModelName,
+    MaintenancePriorityBadge,
+    maintenancePriorityLabels,
+    MaintenanceStatusBadge,
+    maintenanceStatusLabels,
+} from './components/maintenance-utils';
+import { ReportIssueModal } from './components/report-issue-modal';
+import type { MaintenanceResponse } from './components/respond-modal';
+import { RespondModal } from './components/respond-modal';
 
-interface PageProps {
-    auth: Auth;
-    equipmentMaintenanceRequests: EquipmentMaintenanceRequest[];
-}
-
-const statusLabels: Record<string, string> = {
-    open: __('Open'),
-    in_progress: __('In Progress'),
-    resolved: __('Resolved'),
-    closed: __('Closed'),
-    rejected: __('Rejected'),
+type PageProps = {
+    requests: Paginated<EquipmentMaintenance>;
+    summary: {
+        open: number;
+        in_progress: number;
+        resolved: number;
+        closed: number;
+    };
+    equipmentOptions: MaintenanceEquipmentOption[];
+    canSeeAll: boolean;
+    canReport: boolean;
+    perPageOptions: number[];
+    filters: {
+        search: string;
+        status: string;
+        priority: string;
+        per_page: number;
+    };
 };
 
-function can(auth: Auth, ability: string): boolean {
-    return (
-        auth.roles.includes('super-admin') || auth.permissions.includes(ability)
-    );
-}
+const statusOptions = Object.keys(
+    maintenanceStatusLabels,
+) as EquipmentMaintenanceStatus[];
 
-const dateFormatter = new Intl.DateTimeFormat(intlLocale(), {
-    dateStyle: 'medium',
-    timeStyle: 'short',
-});
+const priorityOptions = Object.keys(
+    maintenancePriorityLabels,
+) as EquipmentMaintenancePriority[];
 
 export default function EquipmentMaintenanceIndex({
-    equipmentMaintenanceRequests = [],
+    requests,
+    summary,
+    equipmentOptions,
+    canSeeAll,
+    canReport,
+    perPageOptions,
+    filters,
 }: PageProps) {
-    const { auth } = usePage<PageProps>().props;
-    const [search, setSearch] = useState('');
+    const [search, setSearch] = useState(filters.search || '');
+    const debouncedSearch = useDebounce(search, 400);
+    const currentSearch = filters.search || '';
+    const status = filters.status || 'all';
+    const priority = filters.priority || 'all';
 
-    const filteredRequests = equipmentMaintenanceRequests.filter(
-        (req) =>
-            (req.equipment?.equipment_number || '')
-                .toLowerCase()
-                .includes(search.toLowerCase()) ||
-            req.problem_description
-                .toLowerCase()
-                .includes(search.toLowerCase()) ||
-            (req.reported_by_employee?.name || '')
-                .toLowerCase()
-                .includes(search.toLowerCase()),
-    );
+    const [formOpen, setFormOpen] = useState(false);
+    const [formKey, setFormKey] = useState(0);
+    const [editing, setEditing] = useState<EquipmentMaintenance | null>(null);
+    const [responding, setResponding] = useState<{
+        request: EquipmentMaintenance;
+        response: MaintenanceResponse;
+    } | null>(null);
+    const [respondKey, setRespondKey] = useState(0);
+    const [deleting, setDeleting] = useState<EquipmentMaintenance | null>(null);
+    const [isDeleting, setIsDeleting] = useState(false);
 
-    const [deletingRequest, setDeletingRequest] =
-        useState<EquipmentMaintenanceRequest | null>(null);
+    /** Reload the list with changed filters, back on the first page. */
+    function applyFilters(changes: Partial<PageProps['filters']>): void {
+        const next = { ...filters, search: currentSearch, ...changes };
 
-    function destroyRequest(): void {
-        if (!deletingRequest) {
+        router.get(
+            maintenanceIndex(),
+            {
+                search: next.search || undefined,
+                status:
+                    next.status && next.status !== 'all'
+                        ? next.status
+                        : undefined,
+                priority:
+                    next.priority && next.priority !== 'all'
+                        ? next.priority
+                        : undefined,
+                per_page: next.per_page,
+            },
+            { preserveState: true, preserveScroll: true, replace: true },
+        );
+    }
+
+    useEffect(() => {
+        if (debouncedSearch !== currentSearch) {
+            applyFilters({ search: debouncedSearch });
+        }
+        // applyFilters reads the current props; only the search drives this.
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [currentSearch, debouncedSearch]);
+
+    function openForm(request: EquipmentMaintenance | null): void {
+        setEditing(request);
+        setFormKey((key) => key + 1);
+        setFormOpen(true);
+    }
+
+    function openRespond(
+        request: EquipmentMaintenance,
+        response: MaintenanceResponse,
+    ): void {
+        setRespondKey((key) => key + 1);
+        setResponding({ request, response });
+    }
+
+    function verify(request: EquipmentMaintenance): void {
+        router.post(
+            EquipmentMaintenanceRequestController.verify.url(request.id),
+            {},
+            { preserveScroll: true },
+        );
+    }
+
+    function confirmDelete(): void {
+        if (!deleting) {
             return;
         }
 
-        router.delete(requestDestroy.url(deletingRequest.id), {
-            preserveScroll: true,
-            onSuccess: () => setDeletingRequest(null),
-        });
+        router.delete(
+            EquipmentMaintenanceRequestController.destroy.url(deleting.id),
+            {
+                preserveScroll: true,
+                onStart: () => setIsDeleting(true),
+                onFinish: () => {
+                    setIsDeleting(false);
+                    setDeleting(null);
+                },
+            },
+        );
     }
 
-    function getStatusBadgeVariant(status: string) {
-        switch (status) {
-            case 'in_progress':
-                return 'secondary';
-            case 'resolved':
-                return 'outline';
-            case 'closed':
-                return 'default';
-            case 'rejected':
-                return 'destructive';
-            default:
-                return 'outline';
-        }
-    }
-
-    function getStatusIcon(status: string) {
-        switch (status) {
-            case 'open':
-                return <AlertCircle className="size-4" />;
-            case 'in_progress':
-                return <Clock className="size-4" />;
-            case 'closed':
-                return <CheckCircle2 className="size-4" />;
-            default:
-                return null;
-        }
-    }
+    const isFiltered =
+        currentSearch !== '' || status !== 'all' || priority !== 'all';
+    const columnCount = canSeeAll ? 7 : 6;
 
     return (
         <>
             <Head title={__('Equipment Maintenance')} />
-            <div className="flex h-full flex-1 flex-col gap-6 overflow-x-auto p-4">
-                <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
-                    <Heading
-                        title={__('Equipment Maintenance')}
-                        description={__(
-                            'Report and track equipment maintenance issues',
-                        )}
-                    />
-                    <div className="flex items-center gap-4">
-                        <div className="relative w-full max-w-sm">
-                            <Search className="absolute top-2.5 left-2.5 size-4 text-muted-foreground" />
-                            <Input
-                                type="search"
-                                placeholder={__('Search requests...')}
-                                className="pr-10 pl-8"
-                                value={search}
-                                onChange={(e) => setSearch(e.target.value)}
-                            />
-                            {search && (
-                                <button
-                                    type="button"
-                                    onClick={() => setSearch('')}
-                                    className="absolute top-2.5 right-2.5 text-muted-foreground hover:text-foreground"
-                                >
-                                    <X className="size-4" />
-                                </button>
-                            )}
-                        </div>
-                        {can(auth, 'equipment.maintenance-request') && (
-                            <Button asChild>
-                                <Link href={requestCreate.url()}>
-                                    <Plus /> {__('Report Issue')}
-                                </Link>
+
+            <div className="container mx-auto max-w-7xl space-y-6 px-4 py-8">
+                <PageHeader
+                    title={__('Equipment Maintenance')}
+                    description={
+                        canSeeAll
+                            ? __(
+                                  'Problems reported with equipment and the work done to fix them.',
+                              )
+                            : __(
+                                  'Problems you reported with equipment and the work done to fix them.',
+                              )
+                    }
+                    icon={<Wrench />}
+                    actions={
+                        canReport && (
+                            <Button
+                                onClick={() => openForm(null)}
+                                className="cursor-pointer gap-2"
+                            >
+                                <Plus className="size-4" />
+                                {__('Report Issue')}
                             </Button>
-                        )}
-                    </div>
-                </div>
+                        )
+                    }
+                />
 
-                <div className="overflow-hidden rounded-lg border border-sidebar-border/70 dark:border-sidebar-border">
-                    <div className="grid min-w-[900px] grid-cols-[180px_180px_1fr_150px_120px_100px] gap-4 border-b bg-muted/40 px-4 py-3 text-sm font-medium text-muted-foreground">
-                        <span>{__('Equipment')}</span>
-                        <span>{__('Reported By')}</span>
-                        <span>{__('Description')}</span>
-                        <span>{__('Date Reported')}</span>
-                        <span>{__('Status')}</span>
-                        <span className="text-right">{__('Actions')}</span>
-                    </div>
+                <StatGroup columns={4}>
+                    <Stat
+                        label={__('Open')}
+                        icon={<CircleAlert className="size-5" />}
+                        value={summary.open}
+                        hint={__('Waiting for a response')}
+                    />
+                    <Stat
+                        label={__('In Progress')}
+                        icon={<Hammer className="size-5" />}
+                        value={summary.in_progress}
+                        hint={__('Being worked on')}
+                    />
+                    <Stat
+                        label={__('Resolved')}
+                        icon={<CircleCheck className="size-5" />}
+                        value={summary.resolved}
+                        hint={__('Waiting for the reporter to verify')}
+                    />
+                    <Stat
+                        label={__('Closed')}
+                        icon={<ShieldCheck className="size-5" />}
+                        value={summary.closed}
+                        hint={__('Verified by the reporter')}
+                    />
+                </StatGroup>
 
-                    {filteredRequests.length === 0 ? (
-                        <div className="px-4 py-10 text-center text-sm text-muted-foreground">
-                            {__('No maintenance requests found.')}
-                        </div>
-                    ) : (
-                        <div className="min-w-[900px] divide-y">
-                            {filteredRequests.map((req) => (
-                                <div
-                                    key={req.id}
-                                    className="grid grid-cols-[180px_180px_1fr_150px_120px_100px] items-center gap-4 px-4 py-3"
+                <TableCard
+                    toolbar={
+                        <>
+                            <SearchInput
+                                value={search}
+                                onChange={setSearch}
+                                placeholder={__(
+                                    'Search problem, equipment or reporter...',
+                                )}
+                            />
+                            <Select
+                                value={priority}
+                                onValueChange={(value) =>
+                                    applyFilters({ priority: value })
+                                }
+                            >
+                                <SelectTrigger
+                                    className="w-40 bg-background"
+                                    aria-label={__('Priority')}
                                 >
-                                    <span
-                                        className="truncate font-medium"
-                                        title={req.equipment?.equipment_number}
+                                    <SelectValue />
+                                </SelectTrigger>
+                                <SelectContent>
+                                    <SelectItem value="all">
+                                        {__('All Priorities')}
+                                    </SelectItem>
+                                    {priorityOptions.map((option) => (
+                                        <SelectItem key={option} value={option}>
+                                            {__(
+                                                maintenancePriorityLabels[
+                                                    option
+                                                ],
+                                            )}
+                                        </SelectItem>
+                                    ))}
+                                </SelectContent>
+                            </Select>
+                            <Select
+                                value={status}
+                                onValueChange={(value) =>
+                                    applyFilters({ status: value })
+                                }
+                            >
+                                <SelectTrigger
+                                    className="w-40 bg-background"
+                                    aria-label={__('Status')}
+                                >
+                                    <SelectValue />
+                                </SelectTrigger>
+                                <SelectContent>
+                                    <SelectItem value="all">
+                                        {__('All Statuses')}
+                                    </SelectItem>
+                                    {statusOptions.map((option) => (
+                                        <SelectItem key={option} value={option}>
+                                            {__(
+                                                maintenanceStatusLabels[option],
+                                            )}
+                                        </SelectItem>
+                                    ))}
+                                </SelectContent>
+                            </Select>
+                        </>
+                    }
+                    footer={
+                        <PaginationFooter
+                            page={requests}
+                            perPage={filters.per_page}
+                            perPageOptions={perPageOptions}
+                            onPerPageChange={(per_page) =>
+                                applyFilters({ per_page })
+                            }
+                        />
+                    }
+                >
+                    <table className="w-full min-w-[960px] border-collapse text-left">
+                        <thead>
+                            <tr className={tableHeadRowClass}>
+                                <th className="px-6 py-3">{__('Equipment')}</th>
+                                <th className="px-6 py-3">{__('Issue')}</th>
+                                {canSeeAll && (
+                                    <th className="px-6 py-3">
+                                        {__('Reported By')}
+                                    </th>
+                                )}
+                                <th className="px-6 py-3">
+                                    {__('Date Reported')}
+                                </th>
+                                <th className="px-6 py-3">{__('Priority')}</th>
+                                <th className="px-6 py-3">{__('Status')}</th>
+                                <th className="w-16 px-6 py-3">
+                                    <span className="sr-only">
+                                        {__('Actions')}
+                                    </span>
+                                </th>
+                            </tr>
+                        </thead>
+                        <tbody className="divide-y text-sm">
+                            {requests.data.length === 0 ? (
+                                <tr>
+                                    <td colSpan={columnCount}>
+                                        <EmptyState
+                                            icon={<Wrench className="size-6" />}
+                                            title={
+                                                isFiltered
+                                                    ? __(
+                                                          'No maintenance requests match the filters',
+                                                      )
+                                                    : __(
+                                                          'No maintenance requests found.',
+                                                      )
+                                            }
+                                            action={
+                                                !isFiltered &&
+                                                canReport && (
+                                                    <Button
+                                                        variant="outline"
+                                                        onClick={() =>
+                                                            openForm(null)
+                                                        }
+                                                        className="cursor-pointer gap-2"
+                                                    >
+                                                        <Plus className="size-4" />
+                                                        {__('Report Issue')}
+                                                    </Button>
+                                                )
+                                            }
+                                        />
+                                    </td>
+                                </tr>
+                            ) : (
+                                requests.data.map((request) => (
+                                    <tr
+                                        key={request.id}
+                                        onClick={() =>
+                                            router.visit(
+                                                maintenanceShow.url(request.id),
+                                            )
+                                        }
+                                        className={tableRowClass}
                                     >
-                                        {req.equipment?.equipment_number}
-                                    </span>
-                                    <span className="truncate text-sm">
-                                        {req.reported_by_employee?.name ||
-                                            __('Unknown')}
-                                    </span>
-                                    <span className="truncate text-sm text-muted-foreground">
-                                        {req.problem_description}
-                                    </span>
-                                    <span className="text-sm">
-                                        {dateFormatter.format(
-                                            new Date(req.created_at),
+                                        <td className="px-6 py-4">
+                                            <p className="font-medium text-foreground">
+                                                {equipmentModelName(
+                                                    request.equipment,
+                                                ) ??
+                                                    request.equipment
+                                                        ?.equipment_number ??
+                                                    '—'}
+                                            </p>
+                                            <p className="font-mono text-xs text-muted-foreground">
+                                                {
+                                                    request.equipment
+                                                        ?.equipment_number
+                                                }
+                                            </p>
+                                        </td>
+                                        <td className="max-w-96 px-6 py-4">
+                                            <p className="line-clamp-2 text-foreground">
+                                                {request.problem_description}
+                                            </p>
+                                            {(request.equipment_maintenance_activities_count ??
+                                                0) > 0 && (
+                                                <p className="text-xs text-muted-foreground">
+                                                    {__(
+                                                        ':count progress logs',
+                                                        {
+                                                            count:
+                                                                request.equipment_maintenance_activities_count ??
+                                                                0,
+                                                        },
+                                                    )}
+                                                </p>
+                                            )}
+                                        </td>
+                                        {canSeeAll && (
+                                            <td className="px-6 py-4 text-muted-foreground">
+                                                {request.reported_by_employee
+                                                    ?.name ?? '—'}
+                                            </td>
                                         )}
-                                    </span>
-                                    <div>
-                                        <Badge
-                                            variant={getStatusBadgeVariant(
-                                                req.status,
+                                        <td className="px-6 py-4 whitespace-nowrap text-muted-foreground tabular-nums">
+                                            {formatAttendanceDate(
+                                                request.report_date,
                                             )}
-                                            className="flex w-fit items-center gap-1 capitalize"
+                                        </td>
+                                        <td className="px-6 py-4">
+                                            <MaintenancePriorityBadge
+                                                priority={request.priority}
+                                            />
+                                        </td>
+                                        <td className="px-6 py-4">
+                                            <MaintenanceStatusBadge
+                                                status={request.status}
+                                            />
+                                        </td>
+                                        <td
+                                            className="px-6 py-4"
+                                            onClick={(e) => e.stopPropagation()}
                                         >
-                                            {getStatusIcon(req.status)}
-                                            {statusLabels[req.status] ??
-                                                req.status.replace('_', ' ')}
-                                        </Badge>
-                                    </div>
-                                    <div className="flex justify-end gap-1">
-                                        <Button
-                                            asChild
-                                            variant="ghost"
-                                            size="icon"
-                                            title={__('View Detail')}
-                                        >
-                                            <Link
-                                                href={requestShow.url(req.id)}
-                                            >
-                                                <Eye />
-                                            </Link>
-                                        </Button>
-
-                                        {req.status === 'open' &&
-                                            (req.reported_by_id ===
-                                                auth.user.id ||
-                                                can(auth, 'equipment.manage') ||
-                                                can(
-                                                    auth,
-                                                    'maintenance.manage',
-                                                )) && (
-                                                <Button
-                                                    type="button"
-                                                    variant="ghost"
-                                                    size="icon"
-                                                    title={__('Delete Request')}
-                                                    onClick={() =>
-                                                        setDeletingRequest(req)
-                                                    }
-                                                >
-                                                    <Trash2 />
-                                                </Button>
-                                            )}
-                                    </div>
-                                </div>
-                            ))}
-                        </div>
-                    )}
-                </div>
+                                            <div className="flex items-center justify-end gap-1">
+                                                <DropdownMenu>
+                                                    <DropdownMenuTrigger
+                                                        asChild
+                                                    >
+                                                        <Button
+                                                            variant="ghost"
+                                                            size="icon"
+                                                            aria-label={__(
+                                                                'Actions',
+                                                            )}
+                                                            className="size-8 cursor-pointer text-muted-foreground"
+                                                        >
+                                                            <MoreHorizontal className="size-4" />
+                                                        </Button>
+                                                    </DropdownMenuTrigger>
+                                                    <DropdownMenuContent
+                                                        align="end"
+                                                        className="w-52"
+                                                    >
+                                                        <DropdownMenuItem
+                                                            onSelect={() =>
+                                                                router.visit(
+                                                                    maintenanceShow.url(
+                                                                        request.id,
+                                                                    ),
+                                                                )
+                                                            }
+                                                            className="cursor-pointer"
+                                                        >
+                                                            <Eye className="size-4" />
+                                                            {__('View')}
+                                                        </DropdownMenuItem>
+                                                        {request.can
+                                                            ?.update && (
+                                                            <DropdownMenuItem
+                                                                onSelect={() =>
+                                                                    openForm(
+                                                                        request,
+                                                                    )
+                                                                }
+                                                                className="cursor-pointer"
+                                                            >
+                                                                <Pencil className="size-4" />
+                                                                {__('Edit')}
+                                                            </DropdownMenuItem>
+                                                        )}
+                                                        {request.can
+                                                            ?.respond && (
+                                                            <>
+                                                                <DropdownMenuSeparator />
+                                                                <DropdownMenuItem
+                                                                    onSelect={() =>
+                                                                        openRespond(
+                                                                            request,
+                                                                            'in_progress',
+                                                                        )
+                                                                    }
+                                                                    className="cursor-pointer"
+                                                                >
+                                                                    <Hammer className="size-4" />
+                                                                    {__(
+                                                                        'Start Maintenance',
+                                                                    )}
+                                                                </DropdownMenuItem>
+                                                                <DropdownMenuItem
+                                                                    onSelect={() =>
+                                                                        openRespond(
+                                                                            request,
+                                                                            'rejected',
+                                                                        )
+                                                                    }
+                                                                    className="cursor-pointer"
+                                                                >
+                                                                    <CircleX className="size-4" />
+                                                                    {__(
+                                                                        'Reject Request',
+                                                                    )}
+                                                                </DropdownMenuItem>
+                                                            </>
+                                                        )}
+                                                        {request.can
+                                                            ?.verify && (
+                                                            <>
+                                                                <DropdownMenuSeparator />
+                                                                <DropdownMenuItem
+                                                                    onSelect={() =>
+                                                                        verify(
+                                                                            request,
+                                                                        )
+                                                                    }
+                                                                    className="cursor-pointer"
+                                                                >
+                                                                    <ShieldCheck className="size-4" />
+                                                                    {__(
+                                                                        'Verify & Close',
+                                                                    )}
+                                                                </DropdownMenuItem>
+                                                            </>
+                                                        )}
+                                                        {request.can
+                                                            ?.delete && (
+                                                            <>
+                                                                <DropdownMenuSeparator />
+                                                                <DropdownMenuItem
+                                                                    onSelect={() =>
+                                                                        setDeleting(
+                                                                            request,
+                                                                        )
+                                                                    }
+                                                                    className="cursor-pointer text-destructive focus:text-destructive"
+                                                                >
+                                                                    <Trash2 className="size-4" />
+                                                                    {__(
+                                                                        'Delete',
+                                                                    )}
+                                                                </DropdownMenuItem>
+                                                            </>
+                                                        )}
+                                                    </DropdownMenuContent>
+                                                </DropdownMenu>
+                                            </div>
+                                        </td>
+                                    </tr>
+                                ))
+                            )}
+                        </tbody>
+                    </table>
+                </TableCard>
             </div>
 
-            <Dialog
-                open={deletingRequest !== null}
-                onOpenChange={(open) => !open && setDeletingRequest(null)}
-            >
-                <DialogContent>
-                    <DialogHeader>
-                        <DialogTitle>{__('Delete Request')}</DialogTitle>
-                    </DialogHeader>
-                    <div className="text-sm italic">
-                        {__(
-                            'Are you sure you want to delete this maintenance request? This action cannot be undone.',
-                        )}
-                    </div>
-                    <DialogFooter>
-                        <Button
-                            type="button"
-                            variant="outline"
-                            onClick={() => setDeletingRequest(null)}
-                        >
-                            {__('Cancel')}
-                        </Button>
-                        <Button
-                            type="button"
-                            variant="destructive"
-                            onClick={destroyRequest}
-                        >
-                            {__('Delete')}
-                        </Button>
-                    </DialogFooter>
-                </DialogContent>
-            </Dialog>
+            <ReportIssueModal
+                key={formKey}
+                open={formOpen}
+                onOpenChange={setFormOpen}
+                equipmentOptions={equipmentOptions}
+                maintenanceRequest={editing}
+            />
+
+            <RespondModal
+                key={`respond-${respondKey}`}
+                response={responding?.response ?? null}
+                onOpenChange={(open) => !open && setResponding(null)}
+                requestId={responding?.request.id ?? ''}
+            />
+
+            <ConfirmDeleteDialog
+                open={deleting !== null}
+                title={__('Delete Request')}
+                description={__(
+                    'Delete this maintenance request for ":equipment" with its work log and photo? This cannot be undone.',
+                    {
+                        equipment: deleting?.equipment?.equipment_number ?? '',
+                    },
+                )}
+                processing={isDeleting}
+                onCancel={() => setDeleting(null)}
+                onConfirm={confirmDelete}
+            />
         </>
     );
 }
 
 EquipmentMaintenanceIndex.layout = {
     breadcrumbs: [
-        { title: __('Equipment'), href: '#' },
-        { title: __('Equipment Maintenance'), href: requestIndex() },
+        { title: __('Equipment Maintenance'), href: maintenanceIndex() },
     ],
 };

@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Models\LeaveType;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Validation\Rule;
 use Inertia\Inertia;
 use Inertia\Response;
 
@@ -13,66 +14,78 @@ class LeaveTypeController extends Controller
 {
     public function __construct()
     {
-        $this->middleware('permission:leave.view')->only(['index', 'show']);
-        $this->middleware('permission:leave.manage')->only(['create', 'store', 'edit', 'update', 'destroy']);
+        $this->middleware('permission:leave.view')->only(['index']);
+        $this->middleware('permission:leave.manage')->only(['store', 'update', 'destroy']);
     }
 
+    /**
+     * Every leave type with how many requests and balances use it, so the page
+     * can tell which ones are safe to delete.
+     */
     public function index(): Response
     {
         return Inertia::render('leave-types/index', [
-            'leaveTypes' => LeaveType::all(),
+            'leaveTypes' => LeaveType::query()
+                ->withCount(['leaveRequests', 'leaveBalances'])
+                ->orderBy('name')
+                ->get(),
         ]);
-    }
-
-    public function create(): Response
-    {
-        return Inertia::render('leave-types/create');
     }
 
     public function store(Request $request): RedirectResponse
     {
-        $validated = $request->validate([
-            'name' => 'required|string|max:255',
-            'code' => 'required|string|max:50|unique:leave_types,code',
-            'description' => 'nullable|string',
-            'default_quota' => 'required|integer|min:0',
-            'requires_attachment' => 'boolean',
-        ]);
+        LeaveType::create($this->validated($request));
 
-        LeaveType::create($validated);
+        Inertia::flash('toast', ['type' => 'success', 'message' => __('Leave type created successfully.')]);
 
-        return redirect()->route('leave-types.index')
-            ->with('success', __('Leave type created successfully.'));
-    }
-
-    public function edit(LeaveType $leaveType): Response
-    {
-        return Inertia::render('leave-types/edit', [
-            'leaveType' => $leaveType,
-        ]);
+        return back();
     }
 
     public function update(Request $request, LeaveType $leaveType): RedirectResponse
     {
-        $validated = $request->validate([
-            'name' => 'required|string|max:255',
-            'code' => 'required|string|max:50|unique:leave_types,code,'.$leaveType->id,
-            'description' => 'nullable|string',
-            'default_quota' => 'required|integer|min:0',
-            'requires_attachment' => 'boolean',
-        ]);
+        $leaveType->update($this->validated($request, $leaveType));
 
-        $leaveType->update($validated);
+        Inertia::flash('toast', ['type' => 'success', 'message' => __('Leave type updated successfully.')]);
 
-        return redirect()->route('leave-types.index')
-            ->with('success', __('Leave type updated successfully.'));
+        return back();
     }
 
+    /**
+     * Delete a leave type nobody has used yet. Deleting one in use would take its
+     * leave requests with it, so that is refused.
+     */
     public function destroy(LeaveType $leaveType): RedirectResponse
     {
+        if ($leaveType->leaveRequests()->exists() || $leaveType->leaveBalances()->exists()) {
+            Inertia::flash('toast', ['type' => 'error', 'message' => __('This leave type is used by leave requests or balances and cannot be deleted.')]);
+
+            return redirect()->route('leave-types.index');
+        }
+
         $leaveType->delete();
 
-        return redirect()->route('leave-types.index')
-            ->with('success', __('Leave type deleted successfully.'));
+        Inertia::flash('toast', ['type' => 'success', 'message' => __('Leave type deleted successfully.')]);
+
+        return redirect()->route('leave-types.index');
+    }
+
+    /**
+     * @return array{name: string, code: string, description: ?string, default_quota: int, requires_attachment: bool}
+     */
+    private function validated(Request $request, ?LeaveType $leaveType = null): array
+    {
+        $validated = $request->validate([
+            'name' => ['required', 'string', 'max:255'],
+            'code' => ['required', 'string', 'max:50', Rule::unique('leave_types', 'code')->ignore($leaveType)],
+            'description' => ['nullable', 'string'],
+            'default_quota' => ['required', 'integer', 'min:0'],
+            'requires_attachment' => ['boolean'],
+        ]);
+
+        return [
+            ...$validated,
+            'description' => $validated['description'] ?? null,
+            'requires_attachment' => $request->boolean('requires_attachment'),
+        ];
     }
 }

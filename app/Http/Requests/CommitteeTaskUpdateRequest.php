@@ -2,7 +2,10 @@
 
 namespace App\Http\Requests;
 
+use App\Models\CommitteeTask;
+use Illuminate\Contracts\Validation\ValidationRule;
 use Illuminate\Foundation\Http\FormRequest;
+use Illuminate\Validation\Rule;
 
 class CommitteeTaskUpdateRequest extends FormRequest
 {
@@ -16,22 +19,26 @@ class CommitteeTaskUpdateRequest extends FormRequest
 
     /**
      * Get the validation rules that apply to the request.
+     *
+     * @return array<string, ValidationRule|array<mixed>|string>
      */
     public function rules(): array
     {
+        $committeeId = $this->route('committee_task')->committee_id;
+
         return [
-            'committee_id' => ['nullable'],
-            'parent_id' => ['nullable'],
-            'title' => ['required', 'string'],
+            'title' => ['required', 'string', 'max:255'],
             'description' => ['nullable', 'string'],
-            'assigned_to' => ['nullable'],
+            'assigned_to' => [
+                'nullable',
+                'string',
+                Rule::exists('committee_members', 'id')->where('committee_id', $committeeId),
+            ],
             'start_date' => ['nullable', 'date'],
-            'due_date' => ['nullable', 'date'],
-            'priority' => ['required', 'in:low,medium,high'],
-            'status' => ['required', 'in:open,in_progress,completed,cancelled'],
-            'completion_percentage' => ['required', 'numeric', 'between:-999.99,999.99'],
-            'parent_id_id' => ['required', 'string', 'exists:committee_tasks,id'],
-            'assigned_to_id' => ['required', 'string', 'exists:committee_members,id'],
+            'due_date' => ['nullable', 'date', 'after_or_equal:start_date'],
+            'priority' => ['required', Rule::in(CommitteeTask::PRIORITIES)],
+            'status' => ['required', Rule::in(CommitteeTask::STATUSES)],
+            'completion_percentage' => ['nullable', 'numeric', 'between:0,100'],
         ];
     }
 }

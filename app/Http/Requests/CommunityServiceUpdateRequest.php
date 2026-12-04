@@ -20,12 +20,12 @@ class CommunityServiceUpdateRequest extends FormRequest
     public function rules(): array
     {
         return [
-            'title' => ['required', 'string'],
+            'title' => ['required', 'string', 'max:255'],
             'description' => ['nullable', 'string'],
-            'location' => ['required', 'string'],
+            'location' => ['required', 'string', 'max:255'],
             'start_date' => ['required', 'date'],
-            'end_date' => ['nullable', 'date'],
-            'funding_source' => ['nullable', 'string'],
+            'end_date' => ['nullable', 'date', 'after_or_equal:start_date'],
+            'funding_source' => ['nullable', 'string', 'max:255'],
             'status' => ['required', 'in:proposed,ongoing,completed'],
         ];
     }

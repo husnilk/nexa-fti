@@ -35,7 +35,6 @@ class EquipmentMaintenanceActivity extends Model
     protected function casts(): array
     {
         return [
-            'equipment_maintenance_request_id' => 'integer',
             'activity_date' => 'datetime',
             'cost' => 'decimal:2',
         ];

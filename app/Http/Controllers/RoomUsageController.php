@@ -5,44 +5,85 @@ namespace App\Http\Controllers;
 use App\Http\Requests\RoomUsageStoreRequest;
 use App\Models\Room;
 use App\Models\RoomUsage;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Carbon;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Gate;
+use Illuminate\Validation\ValidationException;
 use Inertia\Inertia;
 use Inertia\Response;
 
 class RoomUsageController extends Controller
 {
+    /** The statuses a booking can have, in the order the filter lists them. */
+    private const STATUSES = ['requested', 'approved', 'rejected', 'completed', 'cancelled'];
+
+    /**
+     * Room bookings, soonest first. Users who only hold room.request see their
+     * own; room.view and room.manage see everyone's. Searchable by purpose, room
+     * or requester and filterable by status and room.
+     */
     public function index(Request $request): Response
     {
         Gate::authorize('viewAny', RoomUsage::class);
 
         $user = $request->user();
+        $seesAll = $user->hasAnyPermission(['room.view', 'room.manage']) || $user->hasRole('super-admin');
+        $search = trim((string) $request->query('search', ''));
+        $perPage = $this->perPage($request);
+        $status = in_array($request->query('status'), self::STATUSES, true) ? $request->query('status') : '';
+        $room = (string) $request->query('room', '');
 
-        $query = RoomUsage::with(['room', 'user', 'approvedBy']);
+        $visible = fn (): Builder => RoomUsage::query()
+            ->when(! $seesAll, fn (Builder $query) => $query->where('user_id', $user->id));
 
-        if (! $user->hasAnyPermission(['room.view', 'room.manage'])) {
-            $query->where('user_id', $user->id);
-        }
+        $usages = $visible()
+            ->with(['room:id,name,code', 'user:id,name,email', 'approvedBy:id,name'])
+            ->when($search !== '', fn (Builder $query) => $query->where(fn (Builder $query) => $query
+                ->where('purpose', 'like', "%{$search}%")
+                ->orWhereHas('room', fn (Builder $query) => $query
+                    ->where('name', 'like', "%{$search}%")
+                    ->orWhere('code', 'like', "%{$search}%"))
+                ->orWhereHas('user', fn (Builder $query) => $query->where('name', 'like', "%{$search}%"))))
+            ->when($status !== '', fn (Builder $query) => $query->where('status', $status))
+            ->when($room !== '', fn (Builder $query) => $query->where('room_id', $room))
+            ->orderByDesc('start_time')
+            ->paginate($perPage)
+            ->withQueryString();
+
+        $now = now();
 
         return Inertia::render('room-usages/index', [
-            'roomUsages' => $query->latest()->get(),
-            'filters' => $request->all('search'),
+            'roomUsages' => $usages,
+            'summary' => [
+                'pending' => $visible()->where('status', 'requested')->count(),
+                'upcoming' => $visible()->where('status', 'approved')->where('start_time', '>=', $now)->count(),
+                'today' => $visible()
+                    ->where('status', 'approved')
+                    ->where('start_time', '<=', $now->copy()->endOfDay())
+                    ->where('end_time', '>=', $now->copy()->startOfDay())
+                    ->count(),
+                'rejected' => $visible()->where('status', 'rejected')->count(),
+            ],
+            'rooms' => $this->bookableRooms(),
+            'canSeeAll' => $seesAll,
+            'canApprove' => $user->can('approve', RoomUsage::class),
+            'perPageOptions' => self::PER_PAGE_OPTIONS,
+            'filters' => ['search' => $search, 'status' => $status, 'room' => $room, 'per_page' => $perPage],
         ]);
     }
 
-    public function create(): Response
-    {
-        Gate::authorize('create', RoomUsage::class);
-
-        return Inertia::render('room-usages/create', [
-            'rooms' => Room::where('is_public', true)->get(['id', 'name', 'code', 'capacity']),
-        ]);
-    }
-
+    /**
+     * Request a booking. It is refused when it overlaps a booking already
+     * approved for the same room.
+     */
     public function store(RoomUsageStoreRequest $request): RedirectResponse
     {
         Gate::authorize('create', RoomUsage::class);
+
+        $this->ensureNoApprovedOverlap($request->room_id, $request->start_time, $request->end_time);
 
         RoomUsage::create([
             'room_id' => $request->room_id,
@@ -53,15 +94,36 @@ class RoomUsageController extends Controller
             'status' => 'requested',
         ]);
 
-        return redirect()->route('room-usages.index')->with('success', __('Room usage proposed successfully.'));
+        Inertia::flash('toast', ['type' => 'success', 'message' => __('Room usage proposed successfully.')]);
+
+        return back();
     }
 
-    public function show(RoomUsage $room_usage): Response
+    /**
+     * A booking with its room and requester, the other approved bookings that
+     * overlap it, and what the signed-in user may do with it.
+     */
+    public function show(Request $request, RoomUsage $room_usage): Response
     {
         Gate::authorize('view', $room_usage);
 
+        $user = $request->user();
+
         return Inertia::render('room-usages/show', [
-            'roomUsage' => $room_usage->load(['room', 'user', 'approvedBy']),
+            'roomUsage' => $room_usage->load([
+                'room' => fn ($query) => $query->with('building:id,name'),
+                'user:id,name,email',
+                'approvedBy:id,name',
+            ]),
+            'conflicts' => $this->overlapping($room_usage->room_id, $room_usage->start_time, $room_usage->end_time)
+                ->whereKeyNot($room_usage->id)
+                ->with('user:id,name')
+                ->orderBy('start_time')
+                ->get(),
+            'can' => [
+                'approve' => $room_usage->status === 'requested' && $user->can('approve', RoomUsage::class),
+                'delete' => $room_usage->status === 'requested' && $user->can('delete', $room_usage),
+            ],
         ]);
     }
 
@@ -70,46 +132,80 @@ class RoomUsageController extends Controller
         Gate::authorize('delete', $room_usage);
 
         if ($room_usage->status !== 'requested') {
-            return back()->with('error', __('Only pending requests can be deleted.'));
+            Inertia::flash('toast', ['type' => 'error', 'message' => __('Only pending requests can be deleted.')]);
+
+            return back();
         }
 
         $room_usage->delete();
 
-        return redirect()->route('room-usages.index')->with('success', __('Room usage proposal deleted successfully.'));
+        Inertia::flash('toast', ['type' => 'success', 'message' => __('Room usage proposal deleted successfully.')]);
+
+        return redirect()->route('room-usages.index');
     }
 
+    /**
+     * Approve a pending booking, unless another approved booking already holds
+     * the room for any part of that time.
+     */
     public function approve(Request $request, RoomUsage $room_usage): RedirectResponse
     {
         Gate::authorize('approve', RoomUsage::class);
+
+        if ($room_usage->status !== 'requested') {
+            Inertia::flash('toast', ['type' => 'error', 'message' => __('Only pending requests can be approved or rejected.')]);
+
+            return back();
+        }
+
+        $clash = $this->overlapping($room_usage->room_id, $room_usage->start_time, $room_usage->end_time)
+            ->whereKeyNot($room_usage->id)
+            ->exists();
+
+        if ($clash) {
+            Inertia::flash('toast', ['type' => 'error', 'message' => __('The room is already booked for part of this time. Reject this request or the other booking first.')]);
+
+            return back();
+        }
 
         $room_usage->update([
             'status' => 'approved',
             'approved_by_id' => $request->user()->id,
         ]);
 
-        return back()->with('success', __('Room usage approved.'));
+        Inertia::flash('toast', ['type' => 'success', 'message' => __('Room usage approved.')]);
+
+        return back();
     }
 
     public function reject(Request $request, RoomUsage $room_usage): RedirectResponse
     {
         Gate::authorize('approve', RoomUsage::class);
 
+        if ($room_usage->status !== 'requested') {
+            Inertia::flash('toast', ['type' => 'error', 'message' => __('Only pending requests can be approved or rejected.')]);
+
+            return back();
+        }
+
         $room_usage->update([
             'status' => 'rejected',
             'approved_by_id' => $request->user()->id,
         ]);
 
-        return back()->with('success', __('Room usage rejected.'));
+        Inertia::flash('toast', ['type' => 'success', 'message' => __('Room usage rejected.')]);
+
+        return back();
     }
 
     public function report(Request $request): Response
     {
-        $rooms = Room::where('is_public', true)->get(['id', 'name', 'code', 'capacity']);
+        $rooms = $this->bookableRooms();
         $selectedRoomId = $request->query('room_id', $rooms->first()?->id);
-
         $usages = [];
+
         if ($selectedRoomId) {
-            $usages = RoomUsage::with(['user'])
+            $usages = RoomUsage::with(['user:id,name'])
                 ->where('room_id', $selectedRoomId)
                 ->whereIn('status', ['approved', 'completed'])
                 ->get();
@@ -120,5 +216,42 @@ class RoomUsageController extends Controller
             'selectedRoomId' => $selectedRoomId,
             'usages' => $usages,
         ]);
+    }
+
+    /**
+     * Public rooms, which are the ones that can be booked.
+     *
+     * @return Collection<int, Room>
+     */
+    private function bookableRooms(): Collection
+    {
+        return Room::query()
+            ->where('is_public', true)
+            ->with('building:id,name')
+            ->orderBy('name')
+            ->get(['id', 'name', 'code', 'capacity', 'building_id']);
+    }
+
+    /**
+     * Approved bookings of a room that overlap the given time.
+     *
+     * @return Builder<RoomUsage>
+     */
+    private function overlapping(string $roomId, mixed $start, mixed $end): Builder
+    {
+        return RoomUsage::query()
+            ->where('room_id', $roomId)
+            ->where('status', 'approved')
+            ->where('start_time', '<', Carbon::parse($end)->toDateTimeString())
+            ->where('end_time', '>', Carbon::parse($start)->toDateTimeString());
+    }
+
+    private function ensureNoApprovedOverlap(string $roomId, mixed $start, mixed $end): void
+    {
+        if ($this->overlapping($roomId, $start, $end)->exists()) {
+            throw ValidationException::withMessages([
+                'start_time' => __('The room is already booked for part of this time.'),
+            ]);
+        }
     }
 }

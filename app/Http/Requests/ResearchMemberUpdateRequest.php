@@ -20,9 +20,7 @@ class ResearchMemberUpdateRequest extends FormRequest
     public function rules(): array
     {
         return [
-            'research_id' => ['required', 'string', 'exists:research,id'],
-            'user_id' => ['required', 'string', 'exists:users,id'],
-            'role' => ['nullable', 'string'],
+            'role' => ['nullable', 'string', 'max:255'],
         ];
     }
 }

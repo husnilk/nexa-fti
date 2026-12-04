@@ -14,4 +14,26 @@ class Role extends SpatieRole
     protected $primaryKey = 'uuid';
 
     public $incrementing = false;
+
+    /**
+     * Built-in roles the application relies on; they cannot be deleted or renamed.
+     *
+     * @var list<string>
+     */
+    public const PROTECTED = ['super-admin', 'administrator', 'user'];
+
+    /**
+     * @var list<string>
+     */
+    protected $appends = ['is_protected'];
+
+    public function isProtected(): bool
+    {
+        return in_array($this->getOriginal('name') ?? $this->name, self::PROTECTED, true);
+    }
+
+    public function getIsProtectedAttribute(): bool
+    {
+        return $this->isProtected();
+    }
 }

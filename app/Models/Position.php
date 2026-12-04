@@ -49,4 +49,12 @@ class Position extends Model
     {
         return $this->hasMany(OrganizationPosition::class);
     }
+
+    /**
+     * Get the employee position histories that record this position.
+     */
+    public function employeePositionHistories(): HasMany
+    {
+        return $this->hasMany(EmployeePositionHistory::class);
+    }
 }

@@ -5,11 +5,18 @@
             "type": "local",
             "enabled": true,
             "command": [
-                "wsl.exe",
-                "/home/husnilk/.config/herd-lite/bin/php",
-                "/home/husnilk/Projects/centra-fti/artisan",
+                "php",
+                "artisan",
                 "boost:mcp"
             ]
+        },
+        "lerd": {
+            "command": [
+                "lerd",
+                "mcp"
+            ],
+            "enabled": true,
+            "type": "local"
         }
     }
 }

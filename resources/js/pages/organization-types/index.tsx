@@ -1,9 +1,16 @@
 import { Head, Link, router, useForm, usePage } from '@inertiajs/react';
-import { Pencil, Plus, Search, Trash2, X } from 'lucide-react';
+import { ArrowLeft, Layers, Pencil, Plus, Trash2 } from 'lucide-react';
 import type { FormEvent } from 'react';
 import { useEffect, useState } from 'react';
 import OrganizationTypeController from '@/actions/App/Http/Controllers/Acl/OrganizationTypeController';
 import InputError from '@/components/input-error';
+import {
+    EmptyState,
+    PageHeader,
+    SearchInput,
+    TableCard,
+    tableHeadRowClass,
+} from '@/components/management-ui';
 import { Button } from '@/components/ui/button';
 import {
     Dialog,
@@ -18,7 +25,7 @@ import { Label } from '@/components/ui/label';
 import { useDebounce } from '@/hooks/use-debounce';
 import { __, intlLocale } from '@/lib/i18n';
 import { index as organizationTypesIndex } from '@/routes/organization-types';
-import { index as organizationsIndex } from '@/routes/organizations';
+import { structure as organizationsStructure } from '@/routes/organizations';
 import type { Auth } from '@/types';
 
 type OrganizationType = {
@@ -61,10 +68,7 @@ export default function OrganizationTypesIndex({
     const [search, setSearch] = useState(filters.search || '');
     const debouncedSearch = useDebounce(search, 500);
     const currentSearchFilter = filters.search || '';
-    const canManage =
-        auth.roles.includes('super-admin') ||
-        auth.permissions.includes('organization.manage') ||
-        auth.permissions.includes('organizations.manage');
+    const canManage = auth.permissions.includes('organization.manage');
 
     useEffect(() => {
         if (debouncedSearch !== currentSearchFilter) {
@@ -93,19 +97,18 @@ export default function OrganizationTypesIndex({
     function submitCreate(event: FormEvent<HTMLFormElement>): void {
         event.preventDefault();
 
-        createForm
-            .transform((data) => ({
-                ...data,
-                level: Number(data.level),
-            }))
-            .post(OrganizationTypeController.store.url(), {
-                preserveScroll: true,
-                onSuccess: () => {
-                    setIsCreating(false);
-                    createForm.reset();
-                    createForm.setData('level', '1');
-                },
-            });
+        createForm.transform((data) => ({
+            ...data,
+            level: Number(data.level),
+        }));
+        createForm.post(OrganizationTypeController.store.url(), {
+            preserveScroll: true,
+            onSuccess: () => {
+                setIsCreating(false);
+                createForm.reset();
+                createForm.setData('level', '1');
+            },
+        });
     }
 
     function openEditDialog(organizationType: OrganizationType): void {
@@ -124,15 +127,14 @@ export default function OrganizationTypesIndex({
             return;
         }
 
-        editForm
-            .transform((data) => ({
-                ...data,
-                level: Number(data.level),
-            }))
-            .patch(OrganizationTypeController.update.url(editingType.id), {
-                preserveScroll: true,
-                onSuccess: () => setEditingType(null),
-            });
+        editForm.transform((data) => ({
+            ...data,
+            level: Number(data.level),
+        }));
+        editForm.patch(OrganizationTypeController.update.url(editingType.id), {
+            preserveScroll: true,
+            onSuccess: () => setEditingType(null),
+        });
     }
 
     function destroyType(): void {
@@ -150,155 +152,146 @@ export default function OrganizationTypesIndex({
         <>
             <Head title={__('Organization Types')} />
 
-            <div className="container mx-auto space-y-6 px-4 py-8">
-                <div className="flex flex-col gap-4 border-b pb-5 sm:flex-row sm:items-center sm:justify-between dark:border-zinc-800">
-                    <div>
-                        <h1 className="text-3xl font-bold tracking-tight text-foreground">
-                            {__('Organization Types')}
-                        </h1>
-                        <p className="mt-1 text-muted-foreground">
-                            {__(
-                                'Manage organization type names and hierarchy levels.',
-                            )}
-                        </p>
-                    </div>
-
-                    <div className="flex flex-wrap items-center gap-3">
-                        <Button asChild variant="outline">
-                            <Link href={organizationsIndex()}>
-                                {__('Back to Organizations')}
-                            </Link>
-                        </Button>
-                        {canManage && (
+            <div className="container mx-auto max-w-7xl space-y-6 px-4 py-8">
+                <PageHeader
+                    title={__('Organization Types')}
+                    description={__(
+                        'Manage organization type names and hierarchy levels.',
+                    )}
+                    actions={
+                        canManage && (
                             <Button
                                 type="button"
                                 onClick={() => setIsCreating(true)}
                                 className="cursor-pointer gap-2"
                             >
-                                <Plus className="h-4 w-4" />
+                                <Plus className="size-4" />
                                 {__('Add Type')}
                             </Button>
-                        )}
-                    </div>
-                </div>
+                        )
+                    }
+                >
+                    <Link
+                        href={organizationsStructure()}
+                        className="mb-3 inline-flex items-center gap-2 text-sm text-muted-foreground transition-colors hover:text-foreground"
+                    >
+                        <ArrowLeft className="size-4" />
+                        {__('Back to Organizations')}
+                    </Link>
+                </PageHeader>
 
-                <div className="flex flex-col items-center justify-between gap-4 rounded-2xl border bg-zinc-50 p-4 md:flex-row dark:border-zinc-800 dark:bg-zinc-900/50">
-                    <div className="relative w-full md:max-w-sm">
-                        <Search className="absolute top-3 left-3 h-4 w-4 text-muted-foreground" />
-                        <Input
-                            type="search"
-                            placeholder={__('Search organization types...')}
-                            className="bg-white pl-9 dark:bg-zinc-900"
+                <TableCard
+                    toolbar={
+                        <SearchInput
                             value={search}
-                            onChange={(event) => setSearch(event.target.value)}
+                            onChange={setSearch}
+                            placeholder={__('Search organization types...')}
                         />
-                        {search && (
-                            <button
-                                type="button"
-                                onClick={() => setSearch('')}
-                                className="absolute top-3 right-3 text-muted-foreground transition-colors hover:text-foreground"
-                            >
-                                <X className="h-4 w-4" />
-                            </button>
-                        )}
-                    </div>
-
-                    <span className="rounded-full border px-4 py-2 text-xs font-semibold tracking-wide text-muted-foreground uppercase">
-                        {__(':count records', {
+                    }
+                    footer={
+                        organizationTypes.length > 0 &&
+                        __(':count records', {
                             count: organizationTypes.length,
-                        })}
-                    </span>
-                </div>
-
-                <div className="overflow-hidden rounded-2xl border bg-white shadow-xs dark:border-zinc-800 dark:bg-zinc-900">
-                    <div className="overflow-x-auto">
-                        <table className="w-full min-w-[720px] border-collapse text-left">
-                            <thead>
-                                <tr className="border-b bg-zinc-50 text-xs font-semibold tracking-wider text-muted-foreground uppercase dark:border-zinc-800 dark:bg-zinc-900">
-                                    <th className="px-6 py-4">{__('Name')}</th>
-                                    <th className="px-6 py-4">{__('Level')}</th>
-                                    <th className="px-6 py-4">
-                                        {__('Created')}
-                                    </th>
-                                    <th className="px-6 py-4 text-right">
+                        })
+                    }
+                >
+                    <table className="w-full min-w-[720px] border-collapse text-left">
+                        <thead>
+                            <tr className={tableHeadRowClass}>
+                                <th className="px-6 py-3">{__('Name')}</th>
+                                <th className="px-6 py-3">{__('Level')}</th>
+                                <th className="px-6 py-3">{__('Created')}</th>
+                                <th className="px-6 py-3">
+                                    <span className="sr-only">
                                         {__('Actions')}
-                                    </th>
+                                    </span>
+                                </th>
+                            </tr>
+                        </thead>
+                        <tbody className="divide-y text-sm">
+                            {organizationTypes.length === 0 ? (
+                                <tr>
+                                    <td colSpan={4}>
+                                        <EmptyState
+                                            icon={<Layers className="size-6" />}
+                                            title={__(
+                                                'No organization types found.',
+                                            )}
+                                        />
+                                    </td>
                                 </tr>
-                            </thead>
-                            <tbody className="divide-y divide-zinc-200 text-sm dark:divide-zinc-800">
-                                {organizationTypes.length === 0 ? (
-                                    <tr>
-                                        <td
-                                            colSpan={4}
-                                            className="px-6 py-10 text-center text-muted-foreground"
-                                        >
-                                            {__('No organization types found.')}
+                            ) : (
+                                organizationTypes.map((organizationType) => (
+                                    <tr
+                                        key={organizationType.id}
+                                        className="group transition-colors hover:bg-muted/50"
+                                    >
+                                        <td className="px-6 py-4">
+                                            <div className="flex items-center gap-3">
+                                                <span className="flex size-9 shrink-0 items-center justify-center rounded-md border border-primary/20 bg-primary/10 text-primary">
+                                                    <Layers className="size-4" />
+                                                </span>
+                                                <span className="font-medium text-foreground">
+                                                    {organizationType.name}
+                                                </span>
+                                            </div>
+                                        </td>
+                                        <td className="px-6 py-4">
+                                            <span className="inline-flex items-center rounded-sm border bg-muted px-2 py-0.5 text-xs font-medium text-foreground tabular-nums">
+                                                {__('Level :level', {
+                                                    level: organizationType.level,
+                                                })}
+                                            </span>
+                                        </td>
+                                        <td className="px-6 py-4 whitespace-nowrap text-muted-foreground tabular-nums">
+                                            {dateFormatter.format(
+                                                new Date(
+                                                    organizationType.created_at,
+                                                ),
+                                            )}
+                                        </td>
+                                        <td className="px-6 py-4">
+                                            {canManage && (
+                                                <div className="flex items-center justify-end gap-0.5">
+                                                    <Button
+                                                        type="button"
+                                                        variant="ghost"
+                                                        size="icon"
+                                                        aria-label={__('Edit')}
+                                                        onClick={() =>
+                                                            openEditDialog(
+                                                                organizationType,
+                                                            )
+                                                        }
+                                                        className="size-8 cursor-pointer text-muted-foreground hover:text-primary"
+                                                    >
+                                                        <Pencil className="size-4" />
+                                                    </Button>
+                                                    <Button
+                                                        type="button"
+                                                        variant="ghost"
+                                                        size="icon"
+                                                        aria-label={__(
+                                                            'Delete',
+                                                        )}
+                                                        onClick={() =>
+                                                            setDeletingType(
+                                                                organizationType,
+                                                            )
+                                                        }
+                                                        className="size-8 cursor-pointer text-muted-foreground hover:text-destructive"
+                                                    >
+                                                        <Trash2 className="size-4" />
+                                                    </Button>
+                                                </div>
+                                            )}
                                         </td>
                                     </tr>
-                                ) : (
-                                    organizationTypes.map(
-                                        (organizationType) => (
-                                            <tr
-                                                key={organizationType.id}
-                                                className="transition-colors hover:bg-zinc-50/70 dark:hover:bg-zinc-900/50"
-                                            >
-                                                <td className="px-6 py-4 font-semibold text-zinc-900 dark:text-zinc-50">
-                                                    {organizationType.name}
-                                                </td>
-                                                <td className="px-6 py-4 text-zinc-700 dark:text-zinc-300">
-                                                    {__('Level :level', {
-                                                        level: organizationType.level,
-                                                    })}
-                                                </td>
-                                                <td className="px-6 py-4 text-zinc-700 dark:text-zinc-300">
-                                                    {dateFormatter.format(
-                                                        new Date(
-                                                            organizationType.created_at,
-                                                        ),
-                                                    )}
-                                                </td>
-                                                <td className="px-6 py-4">
-                                                    <div className="flex items-center justify-end gap-2">
-                                                        {canManage && (
-                                                            <Button
-                                                                type="button"
-                                                                variant="ghost"
-                                                                size="icon"
-                                                                onClick={() =>
-                                                                    openEditDialog(
-                                                                        organizationType,
-                                                                    )
-                                                                }
-                                                                className="h-8 w-8 cursor-pointer text-indigo-600 hover:text-indigo-900 dark:text-indigo-400 dark:hover:text-indigo-300"
-                                                            >
-                                                                <Pencil className="h-4 w-4" />
-                                                            </Button>
-                                                        )}
-                                                        {canManage && (
-                                                            <Button
-                                                                type="button"
-                                                                variant="ghost"
-                                                                size="icon"
-                                                                onClick={() =>
-                                                                    setDeletingType(
-                                                                        organizationType,
-                                                                    )
-                                                                }
-                                                                className="h-8 w-8 cursor-pointer text-rose-600 hover:text-rose-900 dark:text-rose-400 dark:hover:text-rose-300"
-                                                            >
-                                                                <Trash2 className="h-4 w-4" />
-                                                            </Button>
-                                                        )}
-                                                    </div>
-                                                </td>
-                                            </tr>
-                                        ),
-                                    )
-                                )}
-                            </tbody>
-                        </table>
-                    </div>
-                </div>
+                                ))
+                            )}
+                        </tbody>
+                    </table>
+                </TableCard>
             </div>
 
             <Dialog open={isCreating} onOpenChange={setIsCreating}>
@@ -333,7 +326,7 @@ export default function OrganizationTypesIndex({
                             <Input
                                 id="create-level"
                                 type="number"
-                                min={1}
+                                min={0}
                                 value={createForm.data.level}
                                 onChange={(event) =>
                                     createForm.setData(
@@ -342,6 +335,11 @@ export default function OrganizationTypesIndex({
                                     )
                                 }
                             />
+                            <p className="text-xs text-muted-foreground">
+                                {__(
+                                    'Level 0 is the university, level 1 its units (faculties, directorates), and higher levels the units below them.',
+                                )}
+                            </p>
                             <InputError message={createForm.errors.level} />
                         </div>
                         <DialogFooter>
@@ -395,7 +393,7 @@ export default function OrganizationTypesIndex({
                             <Input
                                 id="edit-level"
                                 type="number"
-                                min={1}
+                                min={0}
                                 value={editForm.data.level}
                                 onChange={(event) =>
                                     editForm.setData(
@@ -404,6 +402,11 @@ export default function OrganizationTypesIndex({
                                     )
                                 }
                             />
+                            <p className="text-xs text-muted-foreground">
+                                {__(
+                                    'Level 0 is the university, level 1 its units (faculties, directorates), and higher levels the units below them.',
+                                )}
+                            </p>
                             <InputError message={editForm.errors.level} />
                         </div>
                         <DialogFooter>
@@ -467,7 +470,7 @@ OrganizationTypesIndex.layout = {
     breadcrumbs: [
         {
             title: __('Organizations'),
-            href: organizationsIndex(),
+            href: organizationsStructure(),
         },
         {
             title: __('Organization Types'),

@@ -1,373 +1,186 @@
-import { Head, Link, useForm, usePage } from '@inertiajs/react';
+import { Head, Link, router, usePage } from '@inertiajs/react';
 import {
-    CheckCircle,
     ArrowLeft,
-    Clock,
-    FileText,
-    History,
-    MapPin,
-    Phone,
-    User,
-    XCircle,
-    Calendar,
+    CircleCheck,
+    CircleX,
     ClipboardList,
+    Hash,
+    Trash2,
 } from 'lucide-react';
+import { useState } from 'react';
 import LeaveRequestController from '@/actions/App/Http/Controllers/Hr/LeaveRequestController';
-import { Badge } from '@/components/ui/badge';
+import type { ApprovalDecision } from '@/components/approval-decision-dialog';
+import { ApprovalDecisionDialog } from '@/components/approval-decision-dialog';
+import { RequestStatusBadge } from '@/components/request-status-badge';
+import { Avatar, AvatarFallback } from '@/components/ui/avatar';
 import { Button } from '@/components/ui/button';
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
-import { Separator } from '@/components/ui/separator';
-import { Textarea } from '@/components/ui/textarea';
+import { useInitials } from '@/hooks/use-initials';
 import { __ } from '@/lib/i18n';
-import type { Auth, LeaveRequest, LeaveStatus } from '@/types';
+import { can } from '@/pages/employees/components/employee-utils';
+import { ConfirmDeleteDialog } from '@/pages/employees/components/record-ui';
+import { index as leaveRequestsIndex } from '@/routes/leave-requests';
+import type { Auth, LeaveRequest } from '@/types';
+import {
+    formatDateTime,
+    LeaveRequestDetails,
+    nextPendingApproval,
+} from './components/leave-request-details';
 
-interface PageProps {
+type PageProps = {
     auth: Auth;
     leaveRequest: LeaveRequest;
-}
-
-const statusColors: Record<LeaveStatus, string> = {
-    pending:
-        'bg-yellow-50 text-yellow-700 dark:bg-yellow-900/35 dark:text-yellow-400 border-yellow-200 dark:border-yellow-900',
-    approved:
-        'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/35 dark:text-emerald-400 border-emerald-200 dark:border-emerald-900',
-    rejected:
-        'bg-rose-50 text-rose-700 dark:bg-rose-950/35 dark:text-rose-400 border-rose-200 dark:border-rose-900',
-    cancelled:
-        'bg-zinc-100 text-zinc-700 dark:bg-zinc-800 dark:text-zinc-400 border-zinc-200 dark:border-zinc-800',
-};
-
-const statusLabels: Record<string, string> = {
-    pending: __('Pending'),
-    approved: __('Approved'),
-    rejected: __('Rejected'),
-    cancelled: __('Cancelled'),
 };
 
 export default function LeaveRequestShow({ leaveRequest }: PageProps) {
     const { auth } = usePage<PageProps>().props;
-    const approveForm = useForm({ notes: '' });
-    const rejectForm = useForm({ notes: '' });
+    const getInitials = useInitials();
+    const canManage = can(auth, 'leave.manage');
 
-    const handleApprove = (e: React.FormEvent) => {
-        e.preventDefault();
-        approveForm.post(LeaveRequestController.approve.url(leaveRequest.id));
-    };
+    const [decision, setDecision] = useState<ApprovalDecision | null>(null);
+    const [decisionKey, setDecisionKey] = useState(0);
+    const [deleteOpen, setDeleteOpen] = useState(false);
+    const [isDeleting, setIsDeleting] = useState(false);
 
-    const handleReject = (e: React.FormEvent) => {
-        e.preventDefault();
+    const nextApproval = nextPendingApproval(leaveRequest);
+    const canDecide = canManage && nextApproval !== undefined;
+    const employee = leaveRequest.employee;
 
-        if (!rejectForm.data.notes) {
-            alert(__('Please provide a reason for rejection.'));
+    function decide(next: ApprovalDecision): void {
+        setDecisionKey((key) => key + 1);
+        setDecision(next);
+    }
 
-            return;
-        }
-
-        rejectForm.post(LeaveRequestController.reject.url(leaveRequest.id));
-    };
-
-    const nextPendingApproval = leaveRequest.leave_approvals?.find(
-        (a) => a.status === 'pending',
-    );
-    const canApprove =
-        nextPendingApproval &&
-        (auth.roles.includes('super-admin') ||
-            auth.permissions.includes('leave.manage'));
+    function destroyRequest(): void {
+        router.delete(LeaveRequestController.destroy.url(leaveRequest.id), {
+            onStart: () => setIsDeleting(true),
+            onFinish: () => setIsDeleting(false),
+        });
+    }
 
     return (
-        <div className="container mx-auto space-y-6 px-4 py-8">
+        <>
             <Head
                 title={__('Leave Request - :name', {
-                    name: leaveRequest.employee?.name,
+                    name: employee?.name ?? '',
                 })}
             />
 
-            <div className="flex flex-col gap-4 border-b pb-5 sm:flex-row sm:items-center sm:justify-between dark:border-zinc-800">
-                <div className="flex items-center gap-4">
-                    <Link href={LeaveRequestController.index.url()}>
-                        <Button
-                            variant="outline"
-                            size="icon"
-                            className="cursor-pointer"
-                        >
-                            <ArrowLeft className="h-4 w-4" />
-                        </Button>
-                    </Link>
-                    <div>
-                        <h1 className="text-3xl font-bold tracking-tight text-zinc-900 dark:text-zinc-50">
-                            {__('Leave Request Details')}
-                        </h1>
-                        <p className="mt-1 text-muted-foreground">
-                            {__('Request from :name submitted on :date', {
-                                name: leaveRequest.employee?.name,
-                                date: leaveRequest.submitted_at,
-                            })}
-                        </p>
-                    </div>
-                </div>
-                <Badge
-                    variant="outline"
-                    className={`${statusColors[leaveRequest.status]} rounded-full px-4 py-1.5 text-sm font-semibold capitalize`}
+            <div className="mx-auto flex w-full max-w-6xl flex-1 flex-col gap-6 px-4 py-6">
+                <Link
+                    href={leaveRequestsIndex()}
+                    className="inline-flex w-fit items-center gap-1.5 text-sm text-muted-foreground transition-colors hover:text-foreground"
                 >
-                    {statusLabels[leaveRequest.status] ?? leaveRequest.status}
-                </Badge>
-            </div>
+                    <ArrowLeft className="size-4" />
+                    {__('Back to Leave Requests')}
+                </Link>
 
-            <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
-                <div className="space-y-6 lg:col-span-2">
-                    <Card>
-                        <CardHeader>
-                            <CardTitle className="flex items-center gap-2">
-                                <ClipboardList className="size-5 text-primary" />
-                                {__('Information')}
-                            </CardTitle>
-                        </CardHeader>
-                        <CardContent className="grid gap-4">
-                            <div className="flex items-center justify-between">
-                                <span className="text-sm font-medium text-muted-foreground">
-                                    {__('Employee')}
-                                </span>
-                                <div className="flex items-center gap-2 font-medium">
-                                    <User className="size-4" />
-                                    {leaveRequest.employee?.name}
-                                </div>
-                            </div>
-                            <Separator />
-                            <div className="flex items-center justify-between">
-                                <span className="text-sm font-medium text-muted-foreground">
-                                    {__('Leave Type')}
-                                </span>
-                                <Badge variant="secondary">
-                                    {leaveRequest.leave_type?.name}
-                                </Badge>
-                            </div>
-                            <Separator />
-                            <div className="flex items-center justify-between">
-                                <span className="text-sm font-medium text-muted-foreground">
-                                    {__('Period')}
-                                </span>
-                                <div className="flex flex-col items-end gap-1">
-                                    <div className="flex items-center gap-2 font-medium">
-                                        <Calendar className="size-4 text-muted-foreground" />
-                                        {__(':start to :end', {
-                                            start: leaveRequest.start_date,
-                                            end: leaveRequest.end_date,
-                                        })}
-                                    </div>
-                                    <span className="text-xs text-muted-foreground">
-                                        {__('Total: :count days', {
-                                            count: leaveRequest.total_days,
-                                        })}
+                <div className="flex flex-col gap-5 sm:flex-row sm:items-center">
+                    <Avatar className="size-16 text-lg">
+                        <AvatarFallback className="bg-muted font-semibold text-muted-foreground">
+                            {getInitials(employee?.name ?? '')}
+                        </AvatarFallback>
+                    </Avatar>
+                    <div className="min-w-0 flex-1 space-y-2">
+                        <div className="flex flex-wrap items-center gap-2">
+                            <h1 className="text-2xl font-semibold tracking-tight">
+                                {employee?.name}
+                            </h1>
+                            <RequestStatusBadge status={leaveRequest.status} />
+                        </div>
+                        <div className="flex flex-wrap items-center gap-x-5 gap-y-1 text-sm text-muted-foreground">
+                            <span className="inline-flex items-center gap-1.5">
+                                <ClipboardList className="size-3.5" />
+                                {leaveRequest.leave_type?.name}
+                            </span>
+                            {employee?.emp_number && (
+                                <span className="inline-flex items-center gap-1.5">
+                                    <Hash className="size-3.5" />
+                                    <span className="font-mono">
+                                        {employee.emp_number}
                                     </span>
-                                </div>
-                            </div>
-                            <Separator />
-                            <div className="space-y-2 pt-2">
-                                <div className="flex items-center gap-2 text-sm text-[10px] font-bold font-medium tracking-wider text-muted-foreground uppercase">
-                                    <FileText className="size-3" />
-                                    {__('Reason')}
-                                </div>
-                                <p className="rounded-lg border bg-zinc-50 p-4 text-sm whitespace-pre-wrap text-zinc-700 italic dark:border-zinc-800 dark:bg-zinc-950/50 dark:text-zinc-300">
-                                    "
-                                    {leaveRequest.reason ||
-                                        __('No reason provided.')}
-                                    "
-                                </p>
-                            </div>
-
-                            {(leaveRequest.address_leave ||
-                                leaveRequest.contact_leave) && (
-                                <>
-                                    <Separator />
-                                    <div className="grid grid-cols-1 gap-6 pt-2 md:grid-cols-2">
-                                        {leaveRequest.address_leave && (
-                                            <div className="space-y-2">
-                                                <div className="flex items-center gap-2 text-[10px] font-bold tracking-wider text-muted-foreground uppercase">
-                                                    <MapPin className="size-3" />
-                                                    {__('Leave Address')}
-                                                </div>
-                                                <p className="pl-5 text-sm font-medium text-zinc-700 dark:text-zinc-300">
-                                                    {leaveRequest.address_leave}
-                                                </p>
-                                            </div>
-                                        )}
-                                        {leaveRequest.contact_leave && (
-                                            <div className="space-y-2">
-                                                <div className="flex items-center gap-2 text-[10px] font-bold tracking-wider text-muted-foreground uppercase">
-                                                    <Phone className="size-3" />
-                                                    {__('Contact Number')}
-                                                </div>
-                                                <p className="pl-5 text-sm font-medium text-zinc-700 dark:text-zinc-300">
-                                                    {leaveRequest.contact_leave}
-                                                </p>
-                                            </div>
-                                        )}
-                                    </div>
-                                </>
+                                </span>
                             )}
-                        </CardContent>
-                    </Card>
-                </div>
-
-                <div className="space-y-6">
-                    <Card>
-                        <CardHeader>
-                            <CardTitle className="flex items-center gap-2">
-                                <History className="size-5 text-primary" />
-                                {__('Approval Workflow')}
-                            </CardTitle>
-                        </CardHeader>
-                        <CardContent>
-                            {leaveRequest.leave_approvals &&
-                            leaveRequest.leave_approvals.length > 0 ? (
-                                <div className="space-y-6">
-                                    {leaveRequest.leave_approvals.map(
-                                        (approval) => (
-                                            <div
-                                                key={approval.id}
-                                                className="relative border-l-2 border-primary/30 py-1 pl-4 before:absolute before:top-2 before:-left-[5px] before:h-2 before:w-2 before:rounded-full before:bg-primary"
-                                            >
-                                                <div className="flex items-center justify-between gap-2">
-                                                    <div className="min-w-0 flex-1">
-                                                        <p className="text-[10px] font-bold tracking-wider text-muted-foreground uppercase">
-                                                            {__(
-                                                                'Level :level',
-                                                                {
-                                                                    level: approval.level,
-                                                                },
-                                                            )}
-                                                        </p>
-                                                        <p className="truncate font-semibold text-zinc-900 dark:text-zinc-100">
-                                                            {approval.approver
-                                                                ?.name ||
-                                                                __(
-                                                                    'Assigned Approver',
-                                                                )}
-                                                        </p>
-                                                    </div>
-                                                    <Badge
-                                                        variant={
-                                                            approval.status ===
-                                                            'approved'
-                                                                ? 'default'
-                                                                : approval.status ===
-                                                                    'rejected'
-                                                                  ? 'destructive'
-                                                                  : 'outline'
-                                                        }
-                                                        className={`h-5 text-[10px] font-bold uppercase ${
-                                                            approval.status ===
-                                                            'pending'
-                                                                ? 'border-yellow-200 bg-yellow-50 text-yellow-700'
-                                                                : ''
-                                                        }`}
-                                                    >
-                                                        {statusLabels[
-                                                            approval.status
-                                                        ] ?? approval.status}
-                                                    </Badge>
-                                                </div>
-                                                {approval.action_date && (
-                                                    <p className="mt-1 flex items-center gap-1.5 text-xs text-muted-foreground">
-                                                        <Clock className="h-3 w-3" />
-                                                        {approval.action_date}
-                                                    </p>
-                                                )}
-                                                {approval.notes && (
-                                                    <p className="mt-2 rounded-md border bg-zinc-50 p-2 text-xs text-zinc-600 italic dark:border-zinc-800 dark:bg-zinc-950/50 dark:text-zinc-400">
-                                                        "{approval.notes}"
-                                                    </p>
-                                                )}
-                                            </div>
+                            {leaveRequest.submitted_at && (
+                                <span>
+                                    {__('Submitted :date', {
+                                        date: formatDateTime(
+                                            leaveRequest.submitted_at,
                                         ),
-                                    )}
-                                </div>
-                            ) : (
-                                <div className="py-8 text-center">
-                                    <p className="text-sm text-muted-foreground italic">
-                                        {__('No approval workflow defined.')}
-                                    </p>
-                                </div>
-                            )}
-                        </CardContent>
-                    </Card>
-
-                    {canApprove && (
-                        <Card className="border-primary/20 bg-primary/5 shadow-md">
-                            <CardHeader>
-                                <CardTitle className="text-lg">
-                                    {__('Process Approval')}
-                                </CardTitle>
-                            </CardHeader>
-                            <CardContent className="grid gap-4">
-                                <div className="rounded border border-yellow-200 bg-yellow-100/50 p-2.5 text-[11px] font-bold tracking-wide text-yellow-800 uppercase">
-                                    {__('Acting as Level :level Approver', {
-                                        level: nextPendingApproval.level,
                                     })}
-                                </div>
-                                <div className="space-y-2">
-                                    <Textarea
-                                        placeholder={__(
-                                            'Add notes for this action...',
-                                        )}
-                                        className="min-h-[100px] bg-white dark:bg-zinc-900"
-                                        value={
-                                            approveForm.data.notes ||
-                                            rejectForm.data.notes
-                                        }
-                                        onChange={(e) => {
-                                            approveForm.setData(
-                                                'notes',
-                                                e.target.value,
-                                            );
-                                            rejectForm.setData(
-                                                'notes',
-                                                e.target.value,
-                                            );
-                                        }}
-                                    />
-                                    <p className="text-[10px] text-muted-foreground">
-                                        {__(
-                                            'Notes are required for rejection.',
-                                        )}
-                                    </p>
-                                </div>
-                                <div className="grid grid-cols-2 gap-3 pt-2">
+                                </span>
+                            )}
+                        </div>
+                    </div>
+                    {canManage && (
+                        <div className="flex shrink-0 flex-wrap items-center gap-2">
+                            {canDecide && (
+                                <>
                                     <Button
                                         variant="outline"
-                                        className="cursor-pointer border-rose-200 text-rose-600 hover:bg-rose-50 hover:text-rose-700"
-                                        onClick={handleReject}
-                                        disabled={rejectForm.processing}
+                                        onClick={() => decide('reject')}
+                                        className="cursor-pointer gap-2 text-destructive hover:text-destructive"
                                     >
-                                        <XCircle className="mr-2 h-4 w-4" />{' '}
+                                        <CircleX className="size-4" />
                                         {__('Reject')}
                                     </Button>
                                     <Button
-                                        variant="default"
-                                        className="cursor-pointer"
-                                        onClick={handleApprove}
-                                        disabled={approveForm.processing}
+                                        onClick={() => decide('approve')}
+                                        className="cursor-pointer gap-2"
                                     >
-                                        <CheckCircle className="mr-2 h-4 w-4" />{' '}
+                                        <CircleCheck className="size-4" />
                                         {__('Approve')}
                                     </Button>
-                                </div>
-                            </CardContent>
-                        </Card>
+                                </>
+                            )}
+                            <Button
+                                variant="outline"
+                                size="icon"
+                                onClick={() => setDeleteOpen(true)}
+                                aria-label={__('Delete')}
+                                className="cursor-pointer text-destructive hover:text-destructive"
+                            >
+                                <Trash2 className="size-4" />
+                            </Button>
+                        </div>
                     )}
                 </div>
+
+                <LeaveRequestDetails leaveRequest={leaveRequest} />
             </div>
-        </div>
+
+            <ApprovalDecisionDialog
+                key={decisionKey}
+                decision={decision}
+                onOpenChange={(open) => !open && setDecision(null)}
+                url={
+                    decision === 'reject'
+                        ? LeaveRequestController.reject.url(leaveRequest.id)
+                        : LeaveRequestController.approve.url(leaveRequest.id)
+                }
+                description={__('Acting as Level :level Approver', {
+                    level: nextApproval?.level ?? '',
+                })}
+            />
+
+            <ConfirmDeleteDialog
+                open={deleteOpen}
+                title={__('Delete Leave Request')}
+                description={__(
+                    'Are you sure you want to delete this leave request for ":name"? This action cannot be undone.',
+                    { name: employee?.name ?? '' },
+                )}
+                processing={isDeleting}
+                onCancel={() => setDeleteOpen(false)}
+                onConfirm={destroyRequest}
+            />
+        </>
     );
 }
 
 LeaveRequestShow.layout = {
     breadcrumbs: [
         { title: __('HR'), href: '#' },
-        {
-            title: __('Leave Requests'),
-            href: LeaveRequestController.index.url(),
-        },
-        { title: __('Request Details'), href: '#' },
+        { title: __('Leave Requests'), href: leaveRequestsIndex() },
+        { title: __('Request Details'), href: '' },
     ],
 };

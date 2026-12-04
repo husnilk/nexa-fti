@@ -1,18 +1,30 @@
 import { Head, Link, router, usePage } from '@inertiajs/react';
 import {
     ArrowLeft,
+    ChevronRight,
     Key,
+    Lock,
+    MoreHorizontal,
     Pencil,
     Plus,
-    Search,
     Shield,
     ShieldCheck,
     Trash2,
-    X,
 } from 'lucide-react';
-import { useMemo, useState } from 'react';
+import { useState } from 'react';
+import { toast } from 'sonner';
 import RoleController from '@/actions/App/Http/Controllers/Acl/RoleController';
-import { Badge } from '@/components/ui/badge';
+import {
+    EmptyState,
+    PageHeader,
+    SearchInput,
+    SegmentedControl,
+    Stat,
+    StatGroup,
+    TableCard,
+    tableHeadRowClass,
+    tableRowClass,
+} from '@/components/management-ui';
 import { Button } from '@/components/ui/button';
 import {
     Dialog,
@@ -22,19 +34,19 @@ import {
     DialogHeader,
     DialogTitle,
 } from '@/components/ui/dialog';
-import { Input } from '@/components/ui/input';
+import {
+    DropdownMenu,
+    DropdownMenuContent,
+    DropdownMenuItem,
+    DropdownMenuSeparator,
+    DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu';
 import { __, intlLocale } from '@/lib/i18n';
 import { index as permissionsIndex } from '@/routes/permissions';
-import { index as rolesIndex } from '@/routes/roles';
+import { index as rolesIndex, show as roleShow } from '@/routes/roles';
 import { index as usersIndex } from '@/routes/users';
 import type { Auth, Permission } from '@/types';
-
-type Role = {
-    uuid: string;
-    name: string;
-    permissions: Permission[];
-    created_at: string;
-};
+import type { Role } from '@/types/role';
 
 type PageProps = {
     auth: Auth;
@@ -42,52 +54,69 @@ type PageProps = {
     permissions: Permission[];
 };
 
+type KindFilter = 'all' | 'built-in' | 'custom';
+
+const VISIBLE_PERMISSIONS = 3;
+
 const dateFormatter = new Intl.DateTimeFormat(intlLocale(), {
     dateStyle: 'medium',
-    timeStyle: 'short',
 });
 
 function can(auth: Auth, ability: string): boolean {
-    return (
-        auth.roles.includes('super-admin') || auth.permissions.includes(ability)
-    );
+    return auth.permissions.includes(ability);
 }
 
 export default function RolesIndex({ roles, permissions }: PageProps) {
     const { auth } = usePage<PageProps>().props;
-    const [deletingRole, setDeletingRole] = useState<Role | null>(null);
-    const [search, setSearch] = useState<string>('');
+    const mayManage = can(auth, 'account.manage');
+    const canViewPermissions =
+        can(auth, 'account.view') || can(auth, 'account.manage');
 
-    const filteredRoles = useMemo(() => {
-        if (!search.trim()) {
-            return roles;
-        }
+    const [deleting, setDeleting] = useState<Role | null>(null);
+    const [search, setSearch] = useState('');
+    const [kindFilter, setKindFilter] = useState<KindFilter>('all');
 
-        const query = search.toLowerCase();
-
-        return roles.filter((role) => {
-            return (
-                role.name.toLowerCase().includes(query) ||
-                role.permissions.some((p) =>
-                    p.name.toLowerCase().includes(query),
-                )
+    const builtInCount = roles.filter((role) => role.is_protected).length;
+    const term = search.trim().toLowerCase();
+    const visibleRoles = roles.filter((role) => {
+        const matchesSearch =
+            term === '' ||
+            role.name.toLowerCase().includes(term) ||
+            role.permissions.some((permission) =>
+                permission.name.toLowerCase().includes(term),
             );
-        });
-    }, [roles, search]);
+        const matchesKind =
+            kindFilter === 'all' ||
+            (kindFilter === 'built-in') === role.is_protected;
 
-    const mayCreate = can(auth, 'account.manage');
-    const mayUpdate = can(auth, 'account.manage');
-    const mayDelete = can(auth, 'account.manage');
-    const canViewPermissions = can(auth, 'account.view');
+        return matchesSearch && matchesKind;
+    });
+
+    const kindTabs: { value: KindFilter; label: string; count: number }[] = [
+        { value: 'all', label: __('All'), count: roles.length },
+        { value: 'built-in', label: __('Built-in'), count: builtInCount },
+        {
+            value: 'custom',
+            label: __('Custom'),
+            count: roles.length - builtInCount,
+        },
+    ];
 
     function destroyRole(): void {
-        if (!deletingRole) {
+        if (!deleting) {
             return;
         }
 
-        router.delete(RoleController.destroy.url(deletingRole.uuid), {
+        router.delete(RoleController.destroy.url(deleting.uuid), {
             preserveScroll: true,
-            onSuccess: () => setDeletingRole(null),
+            onSuccess: () => {
+                setDeleting(null);
+                toast.success(__('Role deleted successfully.'));
+            },
+            onError: (errors) => {
+                setDeleting(null);
+                toast.error(Object.values(errors)[0]);
+            },
         });
     }
 
@@ -95,195 +124,192 @@ export default function RolesIndex({ roles, permissions }: PageProps) {
         <>
             <Head title={__('Roles')} />
 
-            <div className="container mx-auto space-y-6 px-4 py-8">
-                <div className="flex flex-col gap-4 border-b pb-5 sm:flex-row sm:items-center sm:justify-between dark:border-zinc-800">
-                    <div className="flex items-center gap-3">
-                        <Link href={usersIndex()}>
-                            <Button
-                                variant="ghost"
-                                size="icon"
-                                className="cursor-pointer"
-                            >
-                                <ArrowLeft className="h-4 w-4" />
-                            </Button>
-                        </Link>
-                        <div className="min-w-0 flex-1">
-                            <h1 className="text-3xl font-bold tracking-tight text-foreground">
-                                {__('Roles')}
-                            </h1>
-                            <p className="mt-1 text-sm text-muted-foreground">
-                                {__(
-                                    'Manage user roles and their assigned permissions.',
-                                )}
-                            </p>
-                        </div>
-                    </div>
-
-                    <div className="flex flex-wrap items-center gap-3">
-                        {canViewPermissions && (
-                            <Button variant="outline" asChild>
-                                <Link
-                                    href={permissionsIndex()}
-                                    className="gap-2"
-                                >
-                                    <ShieldCheck className="h-4 w-4" />
-                                    {__('Permissions')}
-                                </Link>
-                            </Button>
-                        )}
-                        {mayCreate && (
-                            <Button asChild className="cursor-pointer gap-2">
-                                <Link href={RoleController.create.url()}>
-                                    <Plus className="h-4 w-4" />
-                                    {__('Add Role')}
-                                </Link>
-                            </Button>
-                        )}
-                    </div>
-                </div>
-
-                <div className="grid gap-4 lg:grid-cols-3">
-                    <div className="rounded-2xl border bg-white p-5 shadow-xs dark:border-zinc-800 dark:bg-zinc-900">
-                        <div className="flex items-center gap-3">
-                            <div className="rounded-xl bg-violet-50 p-2.5 text-violet-600 dark:bg-violet-950/35 dark:text-violet-400">
-                                <Shield className="h-5 w-5" />
-                            </div>
-                            <div>
-                                <p className="text-sm text-muted-foreground">
-                                    {__('Total roles')}
-                                </p>
-                                <p className="text-2xl font-semibold text-zinc-900 dark:text-zinc-50">
-                                    {roles.length}
-                                </p>
-                            </div>
-                        </div>
-                    </div>
-
-                    <div className="rounded-2xl border bg-white p-5 shadow-xs dark:border-zinc-800 dark:bg-zinc-900">
-                        <div className="flex items-center gap-3">
-                            <div className="rounded-xl bg-emerald-50 p-2.5 text-emerald-600 dark:bg-emerald-950/35 dark:text-emerald-400">
-                                <Key className="h-5 w-5" />
-                            </div>
-                            <div>
-                                <p className="text-sm text-muted-foreground">
-                                    {__('Total permissions')}
-                                </p>
-                                <p className="text-2xl font-semibold text-zinc-900 dark:text-zinc-50">
-                                    {permissions.length}
-                                </p>
-                            </div>
-                        </div>
-                    </div>
-
-                    <div className="rounded-2xl border bg-white p-5 shadow-xs dark:border-zinc-800 dark:bg-zinc-900">
-                        <div className="flex items-center gap-3">
-                            <div className="rounded-xl bg-indigo-50 p-2.5 text-indigo-600 dark:bg-indigo-950/35 dark:text-indigo-400">
-                                <ShieldCheck className="h-5 w-5" />
-                            </div>
-                            <div>
-                                <p className="text-sm text-muted-foreground">
-                                    {__('Roles with permissions')}
-                                </p>
-                                <p className="text-2xl font-semibold text-zinc-900 dark:text-zinc-50">
-                                    {
-                                        roles.filter(
-                                            (r) => r.permissions.length > 0,
-                                        ).length
-                                    }
-                                </p>
-                            </div>
-                        </div>
-                    </div>
-                </div>
-
-                <div className="flex flex-col items-center justify-between gap-4 rounded-2xl border bg-zinc-50 p-4 md:flex-row dark:border-zinc-800 dark:bg-zinc-900/50">
-                    <div className="relative w-full md:max-w-sm">
-                        <Search className="absolute top-3 left-3 h-4 w-4 text-muted-foreground" />
-                        <Input
-                            type="search"
-                            placeholder={__('Search roles...')}
-                            className="bg-white pl-9 dark:bg-zinc-900"
-                            value={search}
-                            onChange={(event) => setSearch(event.target.value)}
-                        />
-                        {search && (
-                            <button
-                                type="button"
-                                onClick={() => setSearch('')}
-                                className="absolute top-3 right-3 text-muted-foreground transition-colors hover:text-foreground"
-                            >
-                                <X className="h-4 w-4" />
-                            </button>
-                        )}
-                    </div>
-
-                    <Badge
-                        variant="outline"
-                        className="h-10 rounded-full px-4 text-xs tracking-wide uppercase"
-                    >
-                        {__(':count records', { count: filteredRoles.length })}
-                    </Badge>
-                </div>
-
-                <div className="overflow-hidden rounded-2xl border bg-white shadow-xs dark:border-zinc-800 dark:bg-zinc-900">
-                    <div className="overflow-x-auto">
-                        <table className="w-full min-w-[800px] border-collapse text-left">
-                            <thead>
-                                <tr className="border-b bg-zinc-50 text-xs font-semibold tracking-wider text-muted-foreground uppercase dark:border-zinc-800 dark:bg-zinc-900">
-                                    <th className="px-6 py-4">{__('Role')}</th>
-                                    <th className="px-6 py-4">
+            <div className="container mx-auto max-w-7xl space-y-6 px-4 py-8">
+                <PageHeader
+                    title={__('Roles')}
+                    description={__(
+                        'Manage user roles and their assigned permissions.',
+                    )}
+                    actions={
+                        <>
+                            {canViewPermissions && (
+                                <Button asChild variant="outline">
+                                    <Link
+                                        href={permissionsIndex()}
+                                        className="gap-2"
+                                    >
+                                        <Key className="size-4" />
                                         {__('Permissions')}
-                                    </th>
-                                    <th className="px-6 py-4">
-                                        {__('Created')}
-                                    </th>
-                                    <th className="px-6 py-4 text-right">
+                                    </Link>
+                                </Button>
+                            )}
+                            {mayManage && (
+                                <Button asChild>
+                                    <Link
+                                        href={RoleController.create.url()}
+                                        className="gap-2"
+                                    >
+                                        <Plus className="size-4" />
+                                        {__('Add Role')}
+                                    </Link>
+                                </Button>
+                            )}
+                        </>
+                    }
+                >
+                    <Link
+                        href={usersIndex()}
+                        className="mb-3 inline-flex items-center gap-2 text-sm text-muted-foreground transition-colors hover:text-foreground"
+                    >
+                        <ArrowLeft className="size-4" />
+                        {__('Back to Users')}
+                    </Link>
+                </PageHeader>
+
+                <StatGroup>
+                    <Stat
+                        label={__('Total roles')}
+                        icon={<Shield className="size-5" />}
+                        value={roles.length}
+                        hint={__(':count built-in', { count: builtInCount })}
+                    />
+                    <Stat
+                        label={__('Total permissions')}
+                        icon={<Key className="size-5" />}
+                        value={permissions.length}
+                        hint={__('Available to assign')}
+                    />
+                    <Stat
+                        label={__('Roles with permissions')}
+                        icon={<ShieldCheck className="size-5" />}
+                        value={
+                            roles.filter((role) => role.permissions.length > 0)
+                                .length
+                        }
+                        hint={__(':count without permissions', {
+                            count: roles.filter(
+                                (role) => role.permissions.length === 0,
+                            ).length,
+                        })}
+                    />
+                </StatGroup>
+
+                <TableCard
+                    toolbar={
+                        <>
+                            <SearchInput
+                                value={search}
+                                onChange={setSearch}
+                                placeholder={__('Search roles...')}
+                            />
+                            <SegmentedControl
+                                value={kindFilter}
+                                onChange={setKindFilter}
+                                options={kindTabs}
+                            />
+                        </>
+                    }
+                    footer={
+                        visibleRoles.length > 0 &&
+                        __('Showing :count of :total roles', {
+                            count: visibleRoles.length,
+                            total: roles.length,
+                        })
+                    }
+                >
+                    <table className="w-full min-w-[820px] border-collapse text-left">
+                        <thead>
+                            <tr className={tableHeadRowClass}>
+                                <th className="px-6 py-3">{__('Role')}</th>
+                                <th className="px-6 py-3">
+                                    {__('Permissions')}
+                                </th>
+                                <th className="px-4 py-3 text-right">
+                                    {__('Users')}
+                                </th>
+                                <th className="px-6 py-3">{__('Created')}</th>
+                                <th className="w-16 px-6 py-3">
+                                    <span className="sr-only">
                                         {__('Actions')}
-                                    </th>
+                                    </span>
+                                </th>
+                            </tr>
+                        </thead>
+                        <tbody className="divide-y text-sm">
+                            {visibleRoles.length === 0 ? (
+                                <tr>
+                                    <td colSpan={5}>
+                                        <EmptyState
+                                            icon={<Shield className="size-6" />}
+                                            title={__('No roles found.')}
+                                            description={__(
+                                                'Try another search or filter.',
+                                            )}
+                                        />
+                                    </td>
                                 </tr>
-                            </thead>
-                            <tbody className="divide-y divide-zinc-200 text-sm dark:divide-zinc-800">
-                                {filteredRoles.length === 0 ? (
-                                    <tr>
-                                        <td
-                                            colSpan={4}
-                                            className="px-6 py-10 text-center text-muted-foreground"
-                                        >
-                                            {__('No roles found.')}
+                            ) : (
+                                visibleRoles.map((role) => (
+                                    <tr
+                                        key={role.uuid}
+                                        onClick={() =>
+                                            router.visit(
+                                                roleShow.url(role.uuid),
+                                            )
+                                        }
+                                        className={tableRowClass}
+                                    >
+                                        <td className="px-6 py-4">
+                                            <div className="flex items-center gap-3">
+                                                <span
+                                                    className={`flex size-9 shrink-0 items-center justify-center rounded-md border ${
+                                                        role.is_protected
+                                                            ? 'border-primary bg-primary text-primary-foreground'
+                                                            : 'border-primary/20 bg-primary/10 text-primary'
+                                                    }`}
+                                                >
+                                                    <Shield className="size-4" />
+                                                </span>
+                                                <div className="min-w-0">
+                                                    <p className="truncate font-medium text-foreground">
+                                                        {role.name}
+                                                    </p>
+                                                    {role.is_protected && (
+                                                        <p className="flex items-center gap-1 text-xs text-muted-foreground">
+                                                            <Lock className="size-3" />
+                                                            {__('Built-in')}
+                                                        </p>
+                                                    )}
+                                                </div>
+                                            </div>
                                         </td>
-                                    </tr>
-                                ) : (
-                                    filteredRoles.map((role) => (
-                                        <tr
-                                            key={role.uuid}
-                                            className="transition-colors hover:bg-zinc-50/70 dark:hover:bg-zinc-900/50"
-                                        >
-                                            <td className="px-6 py-4 font-semibold text-nowrap text-zinc-900 dark:text-zinc-50">
-                                                {role.name}
-                                            </td>
-                                            <td className="px-6 py-4">
-                                                <div className="flex max-w-md flex-wrap gap-1.5">
+                                        <td className="px-6 py-4">
+                                            {role.permissions.length === 0 ? (
+                                                <span className="text-xs text-muted-foreground italic">
+                                                    {__('No permissions')}
+                                                </span>
+                                            ) : (
+                                                <div className="flex max-w-lg flex-wrap gap-1.5">
                                                     {role.permissions
-                                                        .slice(0, 3)
+                                                        .slice(
+                                                            0,
+                                                            VISIBLE_PERMISSIONS,
+                                                        )
                                                         .map((permission) => (
-                                                            <Badge
+                                                            <code
                                                                 key={
                                                                     permission.uuid
                                                                 }
-                                                                variant="secondary"
-                                                                className="bg-zinc-100 text-zinc-800 hover:bg-zinc-100 dark:bg-zinc-800 dark:text-zinc-200 dark:hover:bg-zinc-800"
+                                                                className="rounded-sm border bg-muted px-1.5 py-0.5 text-xs text-foreground"
                                                             >
                                                                 {
                                                                     permission.name
                                                                 }
-                                                            </Badge>
+                                                            </code>
                                                         ))}
                                                     {role.permissions.length >
-                                                        3 && (
-                                                        <Badge
-                                                            variant="outline"
-                                                            className="text-muted-foreground"
-                                                        >
+                                                        VISIBLE_PERMISSIONS && (
+                                                        <span className="rounded-sm border border-primary/20 bg-primary/10 px-1.5 py-0.5 text-xs font-medium text-primary">
                                                             {__(
                                                                 '+:count more',
                                                                 {
@@ -291,109 +317,122 @@ export default function RolesIndex({ roles, permissions }: PageProps) {
                                                                         role
                                                                             .permissions
                                                                             .length -
-                                                                        3,
+                                                                        VISIBLE_PERMISSIONS,
                                                                 },
-                                                            )}
-                                                        </Badge>
-                                                    )}
-                                                    {role.permissions.length ===
-                                                        0 && (
-                                                        <span className="text-xs text-muted-foreground italic">
-                                                            {__(
-                                                                'No permissions',
                                                             )}
                                                         </span>
                                                     )}
                                                 </div>
-                                            </td>
-                                            <td className="px-6 py-4 text-nowrap text-zinc-700 dark:text-zinc-300">
-                                                {dateFormatter.format(
-                                                    new Date(role.created_at),
-                                                )}
-                                            </td>
-                                            <td className="px-6 py-4">
-                                                <div className="flex items-center justify-end gap-2">
-                                                    {mayUpdate && (
-                                                        <Button
+                                            )}
+                                        </td>
+                                        <td className="px-4 py-4 text-right font-semibold text-foreground tabular-nums">
+                                            {role.users_count ?? 0}
+                                        </td>
+                                        <td className="px-6 py-4 whitespace-nowrap text-muted-foreground tabular-nums">
+                                            {dateFormatter.format(
+                                                new Date(role.created_at),
+                                            )}
+                                        </td>
+                                        <td
+                                            className="px-6 py-4"
+                                            onClick={(e) => e.stopPropagation()}
+                                        >
+                                            <div className="flex items-center justify-end gap-1">
+                                                {mayManage && (
+                                                    <DropdownMenu>
+                                                        <DropdownMenuTrigger
                                                             asChild
-                                                            variant="ghost"
-                                                            size="icon"
-                                                            className="h-8 w-8 cursor-pointer text-indigo-600 hover:text-indigo-900 dark:text-indigo-400 dark:hover:text-indigo-300"
                                                         >
-                                                            <Link
-                                                                href={RoleController.edit.url(
-                                                                    role.uuid,
-                                                                )}
+                                                            <Button
+                                                                variant="ghost"
+                                                                size="icon"
                                                                 aria-label={__(
-                                                                    'Edit :name',
+                                                                    'Actions for :name',
                                                                     {
                                                                         name: role.name,
                                                                     },
                                                                 )}
+                                                                className="size-8 cursor-pointer text-muted-foreground"
                                                             >
-                                                                <Pencil className="h-4 w-4" />
-                                                            </Link>
-                                                        </Button>
-                                                    )}
-                                                    {mayDelete && (
-                                                        <Button
-                                                            type="button"
-                                                            variant="ghost"
-                                                            size="icon"
-                                                            onClick={() =>
-                                                                setDeletingRole(
-                                                                    role,
-                                                                )
-                                                            }
-                                                            aria-label={__(
-                                                                'Delete :name',
-                                                                {
-                                                                    name: role.name,
-                                                                },
-                                                            )}
-                                                            className="h-8 w-8 cursor-pointer text-rose-600 hover:text-rose-900 dark:text-rose-400 dark:hover:text-rose-300"
+                                                                <MoreHorizontal className="size-4" />
+                                                            </Button>
+                                                        </DropdownMenuTrigger>
+                                                        <DropdownMenuContent
+                                                            align="end"
+                                                            className="w-48"
                                                         >
-                                                            <Trash2 className="h-4 w-4" />
-                                                        </Button>
-                                                    )}
-                                                </div>
-                                            </td>
-                                        </tr>
-                                    ))
-                                )}
-                            </tbody>
-                        </table>
-                    </div>
-                </div>
+                                                            <DropdownMenuItem
+                                                                asChild
+                                                                className="cursor-pointer"
+                                                            >
+                                                                <Link
+                                                                    href={RoleController.edit.url(
+                                                                        role.uuid,
+                                                                    )}
+                                                                >
+                                                                    <Pencil className="size-4" />
+                                                                    {__('Edit')}
+                                                                </Link>
+                                                            </DropdownMenuItem>
+                                                            <DropdownMenuSeparator />
+                                                            {role.is_protected ? (
+                                                                <DropdownMenuItem
+                                                                    disabled
+                                                                >
+                                                                    <Lock className="size-4" />
+                                                                    {__(
+                                                                        'Built-in, cannot delete',
+                                                                    )}
+                                                                </DropdownMenuItem>
+                                                            ) : (
+                                                                <DropdownMenuItem
+                                                                    onSelect={() =>
+                                                                        setDeleting(
+                                                                            role,
+                                                                        )
+                                                                    }
+                                                                    className="cursor-pointer text-destructive focus:text-destructive"
+                                                                >
+                                                                    <Trash2 className="size-4" />
+                                                                    {__(
+                                                                        'Delete',
+                                                                    )}
+                                                                </DropdownMenuItem>
+                                                            )}
+                                                        </DropdownMenuContent>
+                                                    </DropdownMenu>
+                                                )}
+                                                <ChevronRight className="size-4 text-muted-foreground transition-transform group-hover:translate-x-0.5" />
+                                            </div>
+                                        </td>
+                                    </tr>
+                                ))
+                            )}
+                        </tbody>
+                    </table>
+                </TableCard>
             </div>
 
             <Dialog
-                open={deletingRole !== null}
-                onOpenChange={(open) => {
-                    if (!open) {
-                        setDeletingRole(null);
-                    }
-                }}
+                open={deleting !== null}
+                onOpenChange={(open) => !open && setDeleting(null)}
             >
-                <DialogContent className="rounded-2xl border bg-white p-0 shadow-lg sm:max-w-md dark:border-zinc-800 dark:bg-zinc-900">
+                <DialogContent className="sm:max-w-md">
                     <DialogHeader>
-                        <div className="rounded-t-2xl border-b px-6 py-5 dark:border-zinc-800">
-                            <DialogTitle className="text-xl font-bold text-zinc-900 dark:text-zinc-50">
-                                {__('Delete Role')}
-                            </DialogTitle>
-                            <DialogDescription className="mt-1">
-                                {__(
-                                    'This removes :name from every assigned user.',
-                                    { name: deletingRole?.name ?? '' },
-                                )}
-                            </DialogDescription>
-                        </div>
+                        <DialogTitle>{__('Delete Role')}</DialogTitle>
+                        <DialogDescription>
+                            {__(
+                                'This removes :name from every assigned user.',
+                                { name: deleting?.name ?? '' },
+                            )}
+                        </DialogDescription>
                     </DialogHeader>
-                    <DialogFooter className="px-6 py-5">
+                    <DialogFooter>
                         <Button
                             type="button"
                             variant="outline"
-                            onClick={() => setDeletingRole(null)}
+                            onClick={() => setDeleting(null)}
+                            className="cursor-pointer"
                         >
                             {__('Cancel')}
                         </Button>
@@ -401,6 +440,7 @@ export default function RolesIndex({ roles, permissions }: PageProps) {
                             type="button"
                             variant="destructive"
                             onClick={destroyRole}
+                            className="cursor-pointer"
                         >
                             {__('Delete')}
                         </Button>
@@ -413,9 +453,8 @@ export default function RolesIndex({ roles, permissions }: PageProps) {
 
 RolesIndex.layout = {
     breadcrumbs: [
-        {
-            title: __('Roles'),
-            href: rolesIndex(),
-        },
+        { title: __('System'), href: '#' },
+        { title: __('Users'), href: usersIndex() },
+        { title: __('Roles'), href: rolesIndex() },
     ],
 };

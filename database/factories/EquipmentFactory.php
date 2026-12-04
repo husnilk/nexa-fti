@@ -14,8 +14,8 @@ class EquipmentFactory extends Factory
     {
         return [
             'equipment_model_id' => EquipmentModel::factory(),
-            'equipment_number' => fake()->word(),
-            'serial_number' => fake()->word(),
+            'equipment_number' => fake()->unique()->bothify('EQ-#####'),
+            'serial_number' => fake()->unique()->bothify('SN-########'),
             'acquisition_date' => fake()->date(),
             'acquisition_cost' => fake()->randomFloat(2, 0, 999999999999.99),
             'residual_value' => fake()->randomFloat(2, 0, 999999999999.99),

@@ -6,12 +6,13 @@ use App\Http\Controllers\Controller;
 use App\Models\PositionNomenclatureClassification;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Inertia\Inertia;
 
 class PositionNomenclatureClassificationController extends Controller
 {
     public function __construct()
     {
-        $this->middleware('permission:organizations.manage')->only(['store', 'update', 'destroy']);
+        $this->middleware('permission:organization.manage')->only(['store', 'update', 'destroy']);
     }
 
     /**
@@ -27,7 +28,9 @@ class PositionNomenclatureClassificationController extends Controller
 
         PositionNomenclatureClassification::create($validated);
 
-        return redirect()->back();
+        Inertia::flash('toast', ['type' => 'success', 'message' => __('Classification added.')]);
+
+        return back();
     }
 
     /**
@@ -42,7 +45,9 @@ class PositionNomenclatureClassificationController extends Controller
 
         $classification->update($validated);
 
-        return redirect()->back();
+        Inertia::flash('toast', ['type' => 'success', 'message' => __('Classification updated.')]);
+
+        return back();
     }
 
     /**
@@ -50,8 +55,16 @@ class PositionNomenclatureClassificationController extends Controller
      */
     public function destroy(PositionNomenclatureClassification $classification): RedirectResponse
     {
+        if ($classification->histories()->exists()) {
+            Inertia::flash('toast', ['type' => 'error', 'message' => __('This classification is recorded in staff classification histories and cannot be deleted.')]);
+
+            return back();
+        }
+
         $classification->delete();
 
-        return redirect()->back();
+        Inertia::flash('toast', ['type' => 'success', 'message' => __('Classification removed.')]);
+
+        return back();
     }
 }

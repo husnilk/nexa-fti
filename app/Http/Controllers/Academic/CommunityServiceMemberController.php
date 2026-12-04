@@ -7,7 +7,7 @@ use App\Http\Requests\CommunityServiceMemberStoreRequest;
 use App\Http\Requests\CommunityServiceMemberUpdateRequest;
 use App\Models\CommunityServiceMember;
 use Illuminate\Http\RedirectResponse;
-use Illuminate\Http\Request;
+use Inertia\Inertia;
 
 class CommunityServiceMemberController extends Controller
 {
@@ -20,20 +20,29 @@ class CommunityServiceMemberController extends Controller
     {
         CommunityServiceMember::create($request->validated());
 
-        return back()->with('success', __('Member added successfully.'));
+        Inertia::flash('toast', ['type' => 'success', 'message' => __('Member added successfully.')]);
+
+        return back();
     }
 
+    /**
+     * Change a member's role. Who the member is stays fixed.
+     */
     public function update(CommunityServiceMemberUpdateRequest $request, CommunityServiceMember $communityServiceMember): RedirectResponse
     {
         $communityServiceMember->update($request->validated());
 
-        return back()->with('success', __('Member updated successfully.'));
+        Inertia::flash('toast', ['type' => 'success', 'message' => __('Member updated successfully.')]);
+
+        return back();
     }
 
-    public function destroy(Request $request, CommunityServiceMember $communityServiceMember): RedirectResponse
+    public function destroy(CommunityServiceMember $communityServiceMember): RedirectResponse
     {
         $communityServiceMember->delete();
 
-        return back()->with('success', __('Member removed successfully.'));
+        Inertia::flash('toast', ['type' => 'success', 'message' => __('Member removed successfully.')]);
+
+        return back();
     }
 }

@@ -1,4 +1,4 @@
-import type { User } from './auth';
+import type { AcademicUser } from './research';
 
 export type CommunityServiceStatus = 'proposed' | 'ongoing' | 'completed';
 
@@ -22,7 +22,7 @@ export interface CommunityServiceMember {
     community_service_id: string;
     user_id: string;
     role: string | null;
-    user?: User;
+    user?: AcademicUser | null;
     created_at: string;
     updated_at: string;
 }

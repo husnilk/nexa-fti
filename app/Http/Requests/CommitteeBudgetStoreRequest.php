@@ -2,7 +2,10 @@
 
 namespace App\Http\Requests;
 
+use App\Models\CommitteeBudget;
+use Illuminate\Contracts\Validation\ValidationRule;
 use Illuminate\Foundation\Http\FormRequest;
+use Illuminate\Validation\Rule;
 
 class CommitteeBudgetStoreRequest extends FormRequest
 {
@@ -16,20 +19,17 @@ class CommitteeBudgetStoreRequest extends FormRequest
 
     /**
      * Get the validation rules that apply to the request.
+     *
+     * @return array<string, ValidationRule|array<mixed>|string>
      */
     public function rules(): array
     {
         return [
-            'committee_id' => ['required'],
-            'budget_number' => ['required', 'string', 'unique:committee_budgets,budget_number'],
-            'title' => ['required', 'string'],
-            'prepared_by' => ['nullable'],
+            'committee_id' => ['required', 'string', 'exists:committees,id'],
+            'budget_number' => ['required', 'string', 'max:50', 'unique:committee_budgets,budget_number'],
+            'title' => ['required', 'string', 'max:255'],
             'prepared_at' => ['required', 'date'],
-            'status' => ['required', 'in:draft,submitted,approved,rejected'],
-            'approved_by' => ['nullable'],
-            'approved_at' => ['nullable'],
-            'prepared_by_id' => ['required', 'string', 'exists:employees,id'],
-            'approved_by_id' => ['required', 'string', 'exists:employees,id'],
+            'status' => ['required', Rule::in(CommitteeBudget::STATUSES)],
         ];
     }
 }

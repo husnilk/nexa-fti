@@ -34,11 +34,7 @@ class InventoryReceipt extends Model
     protected function casts(): array
     {
         return [
-            'inventory_procurement_id' => 'integer',
-            'warehouse_id' => 'integer',
             'receipt_date' => 'date',
-            'received_by' => 'integer',
-            'received_by_id' => 'integer',
         ];
     }
 

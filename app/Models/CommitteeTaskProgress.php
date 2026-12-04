@@ -12,6 +12,13 @@ class CommitteeTaskProgress extends Model
     use HasFactory, HasUuids;
 
     /**
+     * The migration names the table in the singular.
+     *
+     * @var string
+     */
+    protected $table = 'committee_task_progress';
+
+    /**
      * The attributes that are mass assignable.
      *
      * @var array
@@ -47,6 +54,6 @@ class CommitteeTaskProgress extends Model
 
     public function createdBy(): BelongsTo
     {
-        return $this->belongsTo(Employee::class);
+        return $this->belongsTo(Employee::class, 'created_by');
     }
 }

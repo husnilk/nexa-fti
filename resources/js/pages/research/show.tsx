@@ -1,384 +1,286 @@
-import { Head, Link, router, useForm, usePage } from '@inertiajs/react';
+import { Head, Link, router, usePage } from '@inertiajs/react';
 import {
     ArrowLeft,
-    Trash2,
-    UserPlus,
-    Users as UsersIcon,
-    Calendar,
-    DollarSign,
     BookOpen,
-    UserCheck,
+    CalendarRange,
+    FileText,
+    Landmark,
+    Microscope,
+    Pencil,
+    Trash2,
+    Wallet,
 } from 'lucide-react';
 import { useState } from 'react';
+import ResearchController from '@/actions/App/Http/Controllers/Academic/ResearchController';
 import {
-    store as memberStore,
     destroy as memberDestroy,
+    store as memberStore,
+    update as memberUpdate,
 } from '@/actions/App/Http/Controllers/Academic/ResearchMemberController';
+import { Metric, SectionCard } from '@/components/management-ui';
 import { Button } from '@/components/ui/button';
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import { __ } from '@/lib/i18n';
+import { formatAttendanceDate } from '@/pages/employee-attendances/components/attendance-utils';
+import { can } from '@/pages/employees/components/employee-utils';
+import { ConfirmDeleteDialog } from '@/pages/employees/components/record-ui';
 import {
-    Dialog,
-    DialogContent,
-    DialogDescription,
-    DialogFooter,
-    DialogHeader,
-    DialogTitle,
-} from '@/components/ui/dialog';
-import { Input } from '@/components/ui/input';
-import { Label } from '@/components/ui/label';
+    PublicationTypeBadge,
+    publicationTypeOf,
+    publicationVenue,
+} from '@/pages/publications/components/publication-utils';
+import { show as publicationShow } from '@/routes/publications';
+import { index as researchIndex } from '@/routes/research';
+import type { AcademicPerson, Auth, Research } from '@/types';
 import {
-    Select,
-    SelectContent,
-    SelectItem,
-    SelectTrigger,
-    SelectValue,
-} from '@/components/ui/select';
-import { Separator } from '@/components/ui/separator';
-import { __, intlLocale } from '@/lib/i18n';
-import type { Auth, Research, User } from '@/types';
+    formatPeriod,
+    formatRupiah,
+    ProjectStatusBadge,
+} from './components/academic-utils';
+import { ResearchFormModal } from './components/research-form-modal';
+import { TeamMembersCard } from './components/team-members-card';
 
-interface PageProps {
+type PageProps = {
     auth: Auth;
     research: Research;
-    users: User[];
-}
-
-const STATUS_LABELS: Record<string, string> = {
-    proposed: __('Proposed'),
-    ongoing: __('Ongoing'),
-    completed: __('Completed'),
+    people: AcademicPerson[];
 };
 
-const formatDate = (dateString: string | null | undefined) => {
-    if (!dateString) {
-        return __('N/A');
-    }
-
-    return new Date(dateString).toLocaleDateString(intlLocale(), {
-        year: 'numeric',
-        month: 'long',
-        day: 'numeric',
-    });
-};
-
-const formatCurrency = (amount: string | number | null | undefined) => {
-    if (!amount) {
-        return __('N/A');
-    }
-
-    return new Intl.NumberFormat(intlLocale(), {
-        style: 'currency',
-        currency: 'USD',
-    }).format(Number(amount));
-};
-
-export default function ResearchShow({ research, users = [] }: PageProps) {
-    if (!research) {
-        return null;
-    }
-
+export default function ResearchShow({ research, people }: PageProps) {
     const { auth } = usePage<PageProps>().props;
-    const [isAddingMember, setIsAddingMember] = useState(false);
+    const mayManage = can(auth, 'research.manage');
 
-    const memberForm = useForm({
-        research_id: research.id,
-        user_id: '',
-        role: '',
-    });
+    const [formOpen, setFormOpen] = useState(false);
+    const [formKey, setFormKey] = useState(0);
+    const [deleteOpen, setDeleteOpen] = useState(false);
+    const [isDeleting, setIsDeleting] = useState(false);
 
-    const handleAddMember = (e: React.FormEvent) => {
-        e.preventDefault();
-        memberForm.post(memberStore.url(), {
-            onSuccess: () => {
-                setIsAddingMember(false);
-                memberForm.reset('user_id', 'role');
+    const members = research.research_members ?? [];
+    const publications = research.publications ?? [];
+    const hasPublications = publications.length > 0;
+
+    function destroyResearch(): void {
+        router.delete(ResearchController.destroy.url(research.id), {
+            onStart: () => setIsDeleting(true),
+            onFinish: () => {
+                setIsDeleting(false);
+                setDeleteOpen(false);
             },
         });
-    };
-
-    const handleRemoveMember = (memberId: string) => {
-        if (
-            confirm(
-                __(
-                    'Are you sure you want to remove this member from the research project?',
-                ),
-            )
-        ) {
-            router.delete(memberDestroy.url(memberId));
-        }
-    };
-
-    const mayManage =
-        auth.roles.includes('super-admin') ||
-        auth.permissions.includes('research.manage');
+    }
 
     return (
-        <div className="container mx-auto space-y-6 px-4 py-8">
-            <Head title={__('Research: :title', { title: research.title })} />
+        <>
+            <Head
+                title={__('Research Detail: :title', { title: research.title })}
+            />
 
-            <div className="flex flex-col gap-4 border-b pb-5 sm:flex-row sm:items-center sm:justify-between dark:border-zinc-800">
-                <div className="flex items-center gap-4">
-                    <Link href="/research">
-                        <Button
-                            variant="outline"
-                            size="icon"
-                            className="cursor-pointer"
-                        >
-                            <ArrowLeft className="h-4 w-4" />
-                        </Button>
-                    </Link>
-                    <div>
-                        <h1
-                            className="max-w-xl truncate text-3xl font-bold tracking-tight text-zinc-900 dark:text-zinc-50"
-                            title={research.title}
-                        >
-                            {research.title}
-                        </h1>
-                        <p className="mt-1 text-muted-foreground">
-                            {__('Academic Research Project Details')}
-                        </p>
-                    </div>
-                </div>
-                <div>
-                    <span
-                        className={`inline-flex items-center rounded-full border px-3 py-1 text-xs font-semibold capitalize ${research.status === 'proposed' ? 'border-amber-200 bg-amber-50 text-amber-700 dark:border-amber-900 dark:bg-amber-950/35 dark:text-amber-400' : ''} ${research.status === 'ongoing' ? 'border-indigo-200 bg-indigo-50 text-indigo-700 dark:border-indigo-900 dark:bg-indigo-950/35 dark:text-indigo-400' : ''} ${research.status === 'completed' ? 'border-emerald-200 bg-emerald-50 text-emerald-700 dark:border-emerald-900 dark:bg-emerald-950/35 dark:text-emerald-400' : ''} `}
-                    >
-                        {STATUS_LABELS[research.status] ?? research.status}
+            <div className="mx-auto flex w-full max-w-6xl flex-1 flex-col gap-6 px-4 py-6">
+                <Link
+                    href={researchIndex()}
+                    className="inline-flex w-fit items-center gap-1.5 text-sm text-muted-foreground transition-colors hover:text-foreground"
+                >
+                    <ArrowLeft className="size-4" />
+                    {__('Back to Research')}
+                </Link>
+
+                <div className="flex flex-col gap-5 sm:flex-row sm:items-center">
+                    <span className="flex size-16 shrink-0 items-center justify-center rounded-full bg-primary/10 text-primary">
+                        <Microscope className="size-7" />
                     </span>
-                </div>
-            </div>
-
-            <div className="grid gap-6 md:grid-cols-3">
-                {/* Research Information */}
-                <div className="space-y-6 md:col-span-2">
-                    <Card className="border shadow-sm dark:border-zinc-800">
-                        <CardHeader>
-                            <CardTitle className="flex items-center gap-2 text-xl font-semibold">
-                                <BookOpen className="size-5 text-primary" />
-                                {__('Project Information')}
-                            </CardTitle>
-                        </CardHeader>
-                        <CardContent className="grid gap-4">
-                            <div>
-                                <span className="mb-1 block text-sm font-semibold text-muted-foreground">
-                                    {__('Description')}
+                    <div className="min-w-0 flex-1 space-y-2">
+                        <div className="flex flex-wrap items-center gap-2">
+                            <h1 className="text-2xl font-semibold tracking-tight">
+                                {research.title}
+                            </h1>
+                            <ProjectStatusBadge status={research.status} />
+                        </div>
+                        <div className="flex flex-wrap items-center gap-x-5 gap-y-1 text-sm text-muted-foreground">
+                            <span className="inline-flex items-center gap-1.5 tabular-nums">
+                                <CalendarRange className="size-3.5" />
+                                {formatPeriod(
+                                    research.start_date,
+                                    research.end_date,
+                                )}
+                            </span>
+                            {research.funding_source && (
+                                <span className="inline-flex items-center gap-1.5">
+                                    <Landmark className="size-3.5" />
+                                    {research.funding_source}
                                 </span>
-                                <p className="rounded-lg border bg-zinc-50/50 p-3 text-sm leading-relaxed text-zinc-800 dark:border-zinc-800 dark:bg-zinc-900/30 dark:text-zinc-200">
-                                    {research.description ||
-                                        __(
-                                            'No description provided for this research project.',
-                                        )}
-                                </p>
-                            </div>
-                            <Separator className="dark:bg-zinc-800" />
-                            <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-                                <div className="flex items-center justify-between py-1.5">
-                                    <span className="text-sm font-medium text-muted-foreground">
-                                        {__('Start Date')}
-                                    </span>
-                                    <span className="flex items-center gap-1.5 font-semibold text-zinc-900 dark:text-zinc-100">
-                                        <Calendar className="h-4 w-4 text-zinc-400" />
-                                        {formatDate(research.start_date)}
-                                    </span>
-                                </div>
-                                <div className="flex items-center justify-between py-1.5">
-                                    <span className="text-sm font-medium text-muted-foreground">
-                                        {__('End Date')}
-                                    </span>
-                                    <span className="flex items-center gap-1.5 font-semibold text-zinc-900 dark:text-zinc-100">
-                                        <Calendar className="h-4 w-4 text-zinc-400" />
-                                        {formatDate(research.end_date)}
-                                    </span>
-                                </div>
-                                <div className="flex items-center justify-between py-1.5">
-                                    <span className="text-sm font-medium text-muted-foreground">
-                                        {__('Funding Source')}
-                                    </span>
-                                    <span className="font-semibold text-zinc-900 dark:text-zinc-100">
-                                        {research.funding_source ||
-                                            __('Unspecified')}
-                                    </span>
-                                </div>
-                                <div className="flex items-center justify-between py-1.5">
-                                    <span className="text-sm font-medium text-muted-foreground">
-                                        {__('Allocated Budget')}
-                                    </span>
-                                    <span className="flex items-center gap-0.5 font-semibold text-zinc-900 dark:text-zinc-100">
-                                        <DollarSign className="h-4 w-4 text-zinc-400" />
-                                        {formatCurrency(research.budget)}
-                                    </span>
-                                </div>
-                            </div>
-                        </CardContent>
-                    </Card>
+                            )}
+                        </div>
+                    </div>
+                    {mayManage && (
+                        <div className="flex shrink-0 items-center gap-2">
+                            <Button
+                                variant="outline"
+                                onClick={() => {
+                                    setFormKey((key) => key + 1);
+                                    setFormOpen(true);
+                                }}
+                                className="cursor-pointer gap-2"
+                            >
+                                <Pencil className="size-4" />
+                                {__('Edit')}
+                            </Button>
+                            <Button
+                                variant="outline"
+                                onClick={() => setDeleteOpen(true)}
+                                disabled={hasPublications}
+                                title={
+                                    hasPublications
+                                        ? __('Still has publications')
+                                        : undefined
+                                }
+                                className="cursor-pointer gap-2 text-destructive hover:text-destructive"
+                            >
+                                <Trash2 className="size-4" />
+                                {__('Delete')}
+                            </Button>
+                        </div>
+                    )}
                 </div>
 
-                {/* Research Members */}
-                <div className="space-y-6">
-                    <Card className="border shadow-sm dark:border-zinc-800">
-                        <CardHeader className="flex flex-row items-center justify-between pb-4">
-                            <CardTitle className="flex items-center gap-2 text-lg font-semibold">
-                                <UsersIcon className="size-5 text-primary" />{' '}
-                                {__('Members')}
-                            </CardTitle>
-                            {mayManage && (
-                                <Button
-                                    variant="outline"
-                                    size="icon"
-                                    onClick={() => setIsAddingMember(true)}
-                                    className="h-8 w-8 cursor-pointer"
-                                    title={__('Add Member')}
-                                >
-                                    <UserPlus className="h-4.5 w-4.5" />
-                                </Button>
-                            )}
-                        </CardHeader>
-                        <CardContent>
-                            <div className="space-y-4">
-                                {research.research_members &&
-                                research.research_members.length > 0 ? (
-                                    research.research_members.map((member) => (
-                                        <div
-                                            key={member.id}
-                                            className="flex items-center justify-between gap-3 rounded-lg border bg-zinc-50/50 p-3 transition-colors hover:bg-zinc-50 dark:border-zinc-800/80 dark:bg-zinc-900/40 dark:hover:bg-zinc-900/60"
-                                        >
-                                            <div className="flex items-center gap-2.5 overflow-hidden">
-                                                <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full border bg-zinc-100 text-zinc-600 dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-300">
-                                                    <UserCheck className="h-4 w-4" />
-                                                </div>
-                                                <div className="overflow-hidden">
-                                                    <p className="truncate text-sm font-semibold text-zinc-950 dark:text-zinc-50">
-                                                        {member.user?.name ||
-                                                            __('Unknown User')}
-                                                    </p>
-                                                    <p className="truncate text-xs text-muted-foreground">
-                                                        {member.role ||
-                                                            __('Member')}
-                                                    </p>
-                                                </div>
-                                            </div>
-                                            {mayManage && (
-                                                <Button
-                                                    variant="ghost"
-                                                    size="icon"
-                                                    className="h-8 w-8 cursor-pointer text-rose-600 hover:bg-rose-50 hover:text-rose-700 dark:hover:bg-rose-950/20"
-                                                    onClick={() =>
-                                                        handleRemoveMember(
-                                                            member.id,
-                                                        )
-                                                    }
-                                                    title={__('Remove Member')}
-                                                >
-                                                    <Trash2 className="h-4 w-4" />
-                                                </Button>
-                                            )}
-                                        </div>
-                                    ))
-                                ) : (
-                                    <div className="rounded-lg border border-dashed py-8 text-center text-sm text-muted-foreground dark:border-zinc-800">
-                                        {__(
-                                            'No active members registered in this project.',
-                                        )}
-                                    </div>
-                                )}
-                            </div>
-                        </CardContent>
-                    </Card>
-                </div>
-            </div>
-
-            {/* Add Member Dialog */}
-            <Dialog open={isAddingMember} onOpenChange={setIsAddingMember}>
-                <DialogContent className="max-w-md">
-                    <DialogHeader>
-                        <DialogTitle>{__('Add Research Member')}</DialogTitle>
-                        <DialogDescription>
-                            {__(
-                                'Select a user and specify their role to add them to this research project.',
-                            )}
-                        </DialogDescription>
-                    </DialogHeader>
-                    <form onSubmit={handleAddMember}>
-                        <div className="grid gap-4 py-4">
-                            <div className="grid gap-2">
-                                <Label htmlFor="user_id">{__('User')}</Label>
-                                <Select
-                                    value={memberForm.data.user_id}
-                                    onValueChange={(val) =>
-                                        memberForm.setData('user_id', val)
-                                    }
-                                >
-                                    <SelectTrigger id="user_id">
-                                        <SelectValue
-                                            placeholder={__('Select a user')}
-                                        />
-                                    </SelectTrigger>
-                                    <SelectContent>
-                                        {users.map((user) => (
-                                            <SelectItem
-                                                key={user.id}
-                                                value={user.id}
-                                            >
-                                                {user.name}
-                                            </SelectItem>
-                                        ))}
-                                    </SelectContent>
-                                </Select>
-                                {memberForm.errors.user_id && (
-                                    <p className="text-xs font-medium text-destructive">
-                                        {memberForm.errors.user_id}
-                                    </p>
-                                )}
-                            </div>
-                            <div className="grid gap-2">
-                                <Label htmlFor="role">{__('Role')}</Label>
-                                <Input
-                                    id="role"
-                                    value={memberForm.data.role}
-                                    onChange={(e) =>
-                                        memberForm.setData(
-                                            'role',
-                                            e.target.value,
-                                        )
-                                    }
-                                    placeholder={__(
-                                        'e.g. Lead Researcher, Assistant',
+                <div className="grid gap-6 lg:grid-cols-3">
+                    <div className="space-y-6 lg:col-span-2">
+                        <SectionCard
+                            title={__('Funding & Timeline')}
+                            icon={<Wallet className="size-4" />}
+                            flush
+                        >
+                            <div className="grid grid-cols-2 gap-px bg-border sm:grid-cols-4">
+                                <Metric
+                                    label={__('Budget')}
+                                    value={formatRupiah(research.budget)}
+                                />
+                                <Metric
+                                    label={__('Start Date')}
+                                    value={formatAttendanceDate(
+                                        research.start_date,
                                     )}
                                 />
-                                {memberForm.errors.role && (
-                                    <p className="text-xs font-medium text-destructive">
-                                        {memberForm.errors.role}
-                                    </p>
-                                )}
+                                <Metric
+                                    label={__('End Date')}
+                                    value={
+                                        research.end_date
+                                            ? formatAttendanceDate(
+                                                  research.end_date,
+                                              )
+                                            : '—'
+                                    }
+                                />
+                                <Metric
+                                    label={__('Publications')}
+                                    value={publications.length}
+                                />
                             </div>
-                        </div>
-                        <DialogFooter className="gap-2">
-                            <Button
-                                type="button"
-                                variant="outline"
-                                onClick={() => setIsAddingMember(false)}
-                                className="cursor-pointer"
-                            >
-                                {__('Cancel')}
-                            </Button>
-                            <Button
-                                type="submit"
-                                disabled={memberForm.processing}
-                                className="cursor-pointer"
-                            >
-                                {__('Add Member')}
-                            </Button>
-                        </DialogFooter>
-                    </form>
-                </DialogContent>
-            </Dialog>
-        </div>
+                        </SectionCard>
+
+                        <SectionCard
+                            title={__('Description')}
+                            icon={<FileText className="size-4" />}
+                        >
+                            <p className="text-sm leading-relaxed whitespace-pre-line text-foreground">
+                                {research.description ||
+                                    __('No description provided.')}
+                            </p>
+                        </SectionCard>
+
+                        <SectionCard
+                            title={__('Publications (:count)', {
+                                count: publications.length,
+                            })}
+                            icon={<BookOpen className="size-4" />}
+                            flush
+                        >
+                            {publications.length === 0 ? (
+                                <p className="px-6 py-8 text-center text-sm text-muted-foreground">
+                                    {__(
+                                        'No publications come from this research yet.',
+                                    )}
+                                </p>
+                            ) : (
+                                <ul className="divide-y">
+                                    {publications.map((publication) => (
+                                        <li key={publication.id}>
+                                            <Link
+                                                href={publicationShow(
+                                                    publication.id,
+                                                )}
+                                                className="flex items-start justify-between gap-4 px-6 py-4 transition-colors hover:bg-muted/40"
+                                            >
+                                                <div className="min-w-0 space-y-0.5">
+                                                    <p className="line-clamp-2 text-sm font-medium text-foreground">
+                                                        {publication.title}
+                                                    </p>
+                                                    <p className="truncate text-xs text-muted-foreground">
+                                                        {[
+                                                            publicationVenue(
+                                                                publication,
+                                                            ),
+                                                            formatAttendanceDate(
+                                                                publication.publication_date,
+                                                            ),
+                                                        ]
+                                                            .filter(Boolean)
+                                                            .join(' · ')}
+                                                    </p>
+                                                </div>
+                                                <PublicationTypeBadge
+                                                    type={publicationTypeOf(
+                                                        publication,
+                                                    )}
+                                                />
+                                            </Link>
+                                        </li>
+                                    ))}
+                                </ul>
+                            )}
+                        </SectionCard>
+                    </div>
+
+                    <div className="space-y-6">
+                        <TeamMembersCard
+                            members={members}
+                            people={people}
+                            mayManage={mayManage}
+                            endpoints={{
+                                parentField: 'research_id',
+                                parentId: research.id,
+                                storeUrl: memberStore.url(),
+                                updateUrl: (id) => memberUpdate.url(id),
+                                destroyUrl: (id) => memberDestroy.url(id),
+                            }}
+                        />
+                    </div>
+                </div>
+            </div>
+
+            <ResearchFormModal
+                key={formKey}
+                open={formOpen}
+                onOpenChange={setFormOpen}
+                research={research}
+            />
+
+            <ConfirmDeleteDialog
+                open={deleteOpen}
+                title={__('Delete Research')}
+                description={__(
+                    'Delete the research ":title" and its member list? This cannot be undone.',
+                    { title: research.title },
+                )}
+                processing={isDeleting}
+                onCancel={() => setDeleteOpen(false)}
+                onConfirm={destroyResearch}
+            />
+        </>
     );
 }
 
 ResearchShow.layout = {
     breadcrumbs: [
-        { title: __('Research'), href: '/research' },
-        { title: __('Project Details'), href: '#' },
+        { title: __('Research'), href: researchIndex() },
+        { title: __('Detail'), href: '' },
     ],
 };

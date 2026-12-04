@@ -10,6 +10,7 @@ use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
+use Inertia\Inertia;
 
 class DocumentRevisionController extends Controller
 {
@@ -57,7 +58,9 @@ class DocumentRevisionController extends Controller
             ]);
         });
 
-        return back()->with('success', __('Document revision uploaded successfully.'));
+        Inertia::flash('toast', ['type' => 'success', 'message' => __('Document revision uploaded successfully.')]);
+
+        return back();
     }
 
     public function update(DocumentRevisionUpdateRequest $request, DocumentRevision $documentRevision): RedirectResponse
@@ -76,7 +79,9 @@ class DocumentRevisionController extends Controller
 
         $documentRevision->update($data);
 
-        return back()->with('success', __('Document revision updated successfully.'));
+        Inertia::flash('toast', ['type' => 'success', 'message' => __('Document revision updated successfully.')]);
+
+        return back();
     }
 
     public function destroy(Request $request, DocumentRevision $documentRevision): RedirectResponse
@@ -106,6 +111,8 @@ class DocumentRevisionController extends Controller
             }
         });
 
-        return back()->with('success', __('Document revision deleted successfully.'));
+        Inertia::flash('toast', ['type' => 'success', 'message' => __('Document revision deleted successfully.')]);
+
+        return back();
     }
 }

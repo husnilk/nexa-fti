@@ -16,7 +16,7 @@ class HolidayController extends Controller
     public function __construct()
     {
         $this->middleware('permission:hr.view')->only(['index', 'show']);
-        $this->middleware('permission:hr.manage')->only(['create', 'store', 'edit', 'update', 'destroy']);
+        $this->middleware('permission:hr.manage')->only(['store', 'update', 'destroy']);
     }
 
     public function index(Request $request): Response
@@ -47,8 +47,9 @@ class HolidayController extends Controller
     {
         Holiday::create($request->validated());
 
-        return redirect()->route('holidays.index')
-            ->with('success', __('Holiday created successfully.'));
+        Inertia::flash('toast', ['type' => 'success', 'message' => __('Holiday created successfully.')]);
+
+        return back();
     }
 
     public function show(Holiday $holiday): Response
@@ -62,15 +63,17 @@ class HolidayController extends Controller
     {
         $holiday->update($request->validated());
 
-        return redirect()->route('holidays.index')
-            ->with('success', __('Holiday updated successfully.'));
+        Inertia::flash('toast', ['type' => 'success', 'message' => __('Holiday updated successfully.')]);
+
+        return back();
     }
 
     public function destroy(Holiday $holiday): RedirectResponse
     {
         $holiday->delete();
 
-        return redirect()->route('holidays.index')
-            ->with('success', __('Holiday deleted successfully.'));
+        Inertia::flash('toast', ['type' => 'success', 'message' => __('Holiday deleted successfully.')]);
+
+        return redirect()->route('holidays.index');
     }
 }

@@ -1,243 +1,253 @@
-import { Head, Link } from '@inertiajs/react';
+import { Head, Link, router, usePage } from '@inertiajs/react';
 import {
     ArrowLeft,
-    Pencil,
-    Calendar,
+    Building2,
+    CalendarDays,
+    FileText,
+    GraduationCap,
     MapPin,
-    Award,
-    BookOpen,
-    Download,
+    NotebookText,
+    Pencil,
+    Trash2,
     Users,
 } from 'lucide-react';
+import { useState } from 'react';
+import TrainingController from '@/actions/App/Http/Controllers/Hr/TrainingController';
+import { Metric, SectionCard } from '@/components/management-ui';
+import { Avatar, AvatarFallback } from '@/components/ui/avatar';
 import { Button } from '@/components/ui/button';
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
-import { __, intlLocale } from '@/lib/i18n';
-import {
-    index as trainingsIndex,
-    edit as trainingEdit,
-} from '@/routes/trainings';
+import { useInitials } from '@/hooks/use-initials';
+import { __ } from '@/lib/i18n';
+import { formatAttendanceDate } from '@/pages/employee-attendances/components/attendance-utils';
+import { can } from '@/pages/employees/components/employee-utils';
+import { ConfirmDeleteDialog } from '@/pages/employees/components/record-ui';
+import { show as employeeShow } from '@/routes/employees';
+import { index as trainingsIndex } from '@/routes/trainings';
 import type { Auth } from '@/types';
-
-interface Employee {
-    id: string;
-    name: string;
-}
-
-interface Training {
-    id: string;
-    title: string;
-    description?: string;
-    provider: string;
-    location?: string;
-    start_date: string;
-    end_date: string;
-    hours?: number;
-    certificate_file?: string;
-    employees?: Employee[];
-}
+import type { Training } from '@/types/hr';
+import type { EmployeeOption } from './components/training-form-modal';
+import { TrainingFormModal } from './components/training-form-modal';
 
 type PageProps = {
     auth: Auth;
     training: Training;
+    employees: EmployeeOption[];
 };
 
-const shortDateFormatter = new Intl.DateTimeFormat(intlLocale(), {
-    dateStyle: 'medium',
-});
+export default function TrainingShow({ training, employees }: PageProps) {
+    const { auth } = usePage<PageProps>().props;
+    const getInitials = useInitials();
+    const canManage = can(auth, 'training.manage');
+    const canOpenEmployees = can(auth, 'hr.view');
+    const participants = training.employees ?? [];
 
-function can(auth: Auth, ability: string): boolean {
+    const [formOpen, setFormOpen] = useState(false);
+    const [formKey, setFormKey] = useState(0);
+    const [deleteOpen, setDeleteOpen] = useState(false);
+    const [isDeleting, setIsDeleting] = useState(false);
+
+    function destroyTraining(): void {
+        router.delete(TrainingController.destroy.url(training.id), {
+            onStart: () => setIsDeleting(true),
+            onFinish: () => setIsDeleting(false),
+        });
+    }
+
     return (
-        auth.roles.includes('super-admin') || auth.permissions.includes(ability)
-    );
-}
+        <>
+            <Head title={training.title} />
 
-export default function TrainingShow({ auth, training }: PageProps) {
-    const mayUpdate = can(auth, 'training.manage');
+            <div className="mx-auto flex w-full max-w-6xl flex-1 flex-col gap-6 px-4 py-6">
+                <Link
+                    href={trainingsIndex()}
+                    className="inline-flex w-fit items-center gap-1.5 text-sm text-muted-foreground transition-colors hover:text-foreground"
+                >
+                    <ArrowLeft className="size-4" />
+                    {__('Back to Trainings')}
+                </Link>
 
-    return (
-        <div className="container mx-auto space-y-6 px-4 py-8">
-            <Head title={__('Training: :title', { title: training.title })} />
-
-            <div className="flex flex-col gap-4 border-b pb-5 sm:flex-row sm:items-center sm:justify-between dark:border-zinc-800">
-                <div className="flex items-center gap-4">
-                    <Link href={trainingsIndex()}>
-                        <Button
-                            variant="outline"
-                            size="icon"
-                            className="cursor-pointer"
-                        >
-                            <ArrowLeft className="h-4 w-4" />
-                        </Button>
-                    </Link>
-                    <div>
-                        <h1 className="text-3xl font-bold tracking-tight text-zinc-900 dark:text-zinc-50">
+                <div className="flex flex-col gap-5 sm:flex-row sm:items-center">
+                    <span className="flex size-16 shrink-0 items-center justify-center rounded-full bg-muted text-muted-foreground">
+                        <GraduationCap className="size-7" />
+                    </span>
+                    <div className="min-w-0 flex-1 space-y-2">
+                        <h1 className="text-2xl font-semibold tracking-tight">
                             {training.title}
                         </h1>
-                        <p className="mt-1 text-muted-foreground">
-                            {__(
-                                'Detailed information about this training session.',
+                        <div className="flex flex-wrap items-center gap-x-5 gap-y-1 text-sm text-muted-foreground">
+                            <span className="inline-flex items-center gap-1.5">
+                                <Building2 className="size-3.5" />
+                                {training.provider}
+                            </span>
+                            {training.location && (
+                                <span className="inline-flex items-center gap-1.5">
+                                    <MapPin className="size-3.5" />
+                                    {training.location}
+                                </span>
                             )}
-                        </p>
+                            {training.certificate_url && (
+                                <a
+                                    href={training.certificate_url}
+                                    target="_blank"
+                                    rel="noreferrer"
+                                    className="inline-flex items-center gap-1.5 text-primary hover:underline"
+                                >
+                                    <FileText className="size-3.5" />
+                                    {__('View certificate')}
+                                </a>
+                            )}
+                        </div>
                     </div>
+                    {canManage && (
+                        <div className="flex shrink-0 items-center gap-2">
+                            <Button
+                                variant="outline"
+                                onClick={() => {
+                                    setFormKey((key) => key + 1);
+                                    setFormOpen(true);
+                                }}
+                                className="cursor-pointer gap-2"
+                            >
+                                <Pencil className="size-4" />
+                                {__('Edit')}
+                            </Button>
+                            <Button
+                                variant="outline"
+                                onClick={() => setDeleteOpen(true)}
+                                className="cursor-pointer gap-2 text-destructive hover:text-destructive"
+                            >
+                                <Trash2 className="size-4" />
+                                {__('Delete')}
+                            </Button>
+                        </div>
+                    )}
                 </div>
-                {mayUpdate && (
-                    <Link href={trainingEdit.url(training.id)}>
-                        <Button className="cursor-pointer gap-2 bg-indigo-600 font-medium text-white shadow-md hover:bg-indigo-700">
-                            <Pencil className="h-4 w-4" /> {__('Edit Training')}
-                        </Button>
-                    </Link>
-                )}
-            </div>
 
-            <div className="grid gap-6 md:grid-cols-3">
-                <Card className="md:col-span-2">
-                    <CardHeader>
-                        <CardTitle className="flex items-center gap-2">
-                            <BookOpen className="h-5 w-5 text-primary" />
-                            {__('Training Details')}
-                        </CardTitle>
-                    </CardHeader>
-                    <CardContent className="space-y-6">
-                        <div>
-                            <h4 className="mb-2 text-sm font-semibold tracking-wider text-muted-foreground uppercase">
-                                {__('Description')}
-                            </h4>
-                            <p className="leading-relaxed whitespace-pre-wrap text-zinc-700 dark:text-zinc-300">
-                                {training.description ||
-                                    __(
-                                        'No description provided for this training.',
+                <div className="grid gap-6 lg:grid-cols-3">
+                    <div className="min-w-0 space-y-6 lg:col-span-2">
+                        <SectionCard
+                            title={__('Schedule')}
+                            icon={<CalendarDays className="size-4" />}
+                            flush
+                        >
+                            <div className="grid grid-cols-3 gap-px bg-border">
+                                <Metric
+                                    label={__('Start Date')}
+                                    value={formatAttendanceDate(
+                                        training.start_date,
                                     )}
-                            </p>
-                        </div>
-
-                        <div className="grid gap-6 sm:grid-cols-2">
-                            <div className="space-y-4">
-                                <div className="flex items-start gap-3">
-                                    <div className="mt-1 rounded-full bg-primary/10 p-2 text-primary">
-                                        <MapPin className="h-4 w-4" />
-                                    </div>
-                                    <div>
-                                        <p className="text-sm font-semibold">
-                                            {__('Provider & Location')}
-                                        </p>
-                                        <p className="text-sm text-muted-foreground">
-                                            {training.provider}
-                                        </p>
-                                        {training.location && (
-                                            <p className="text-xs text-muted-foreground italic">
-                                                {training.location}
-                                            </p>
-                                        )}
-                                    </div>
-                                </div>
-
-                                <div className="flex items-start gap-3">
-                                    <div className="mt-1 rounded-full bg-primary/10 p-2 text-primary">
-                                        <Award className="h-4 w-4" />
-                                    </div>
-                                    <div>
-                                        <p className="text-sm font-semibold">
-                                            {__('Duration')}
-                                        </p>
-                                        <p className="text-sm text-muted-foreground">
-                                            {__(':count Hours', {
-                                                count: training.hours || 0,
-                                            })}
-                                        </p>
-                                    </div>
-                                </div>
+                                />
+                                <Metric
+                                    label={__('End Date')}
+                                    value={formatAttendanceDate(
+                                        training.end_date,
+                                    )}
+                                />
+                                <Metric
+                                    label={__('Hours')}
+                                    value={training.hours ?? '—'}
+                                />
                             </div>
+                        </SectionCard>
 
-                            <div className="space-y-4">
-                                <div className="flex items-start gap-3">
-                                    <div className="mt-1 rounded-full bg-primary/10 p-2 text-primary">
-                                        <Calendar className="h-4 w-4" />
-                                    </div>
-                                    <div>
-                                        <p className="text-sm font-semibold">
-                                            {__('Training Period')}
-                                        </p>
-                                        <p className="text-sm text-muted-foreground">
-                                            {training.start_date
-                                                ? shortDateFormatter.format(
-                                                      new Date(
-                                                          training.start_date,
-                                                      ),
-                                                  )
-                                                : '-'}{' '}
-                                            —{' '}
-                                            {training.end_date
-                                                ? shortDateFormatter.format(
-                                                      new Date(
-                                                          training.end_date,
-                                                      ),
-                                                  )
-                                                : '-'}
-                                        </p>
-                                    </div>
-                                </div>
-
-                                {training.certificate_file && (
-                                    <div className="flex items-start gap-3">
-                                        <div className="mt-1 rounded-full bg-indigo-100 p-2 text-indigo-600 dark:bg-indigo-900/30 dark:text-indigo-400">
-                                            <Download className="h-4 w-4" />
-                                        </div>
-                                        <div>
-                                            <p className="text-sm font-semibold">
-                                                {__('Certificate')}
-                                            </p>
-                                            <a
-                                                href={`/storage/${training.certificate_file}`}
-                                                target="_blank"
-                                                className="text-xs text-indigo-600 hover:underline dark:text-indigo-400"
-                                            >
-                                                {__(
-                                                    'View Completion Certificate',
-                                                )}
-                                            </a>
-                                        </div>
-                                    </div>
+                        <SectionCard
+                            title={__('Description')}
+                            icon={<NotebookText className="size-4" />}
+                        >
+                            <p className="text-sm leading-relaxed whitespace-pre-line text-foreground">
+                                {training.description || (
+                                    <span className="text-muted-foreground">
+                                        {__('No description.')}
+                                    </span>
                                 )}
-                            </div>
-                        </div>
-                    </CardContent>
-                </Card>
+                            </p>
+                        </SectionCard>
+                    </div>
 
-                <Card>
-                    <CardHeader>
-                        <CardTitle className="flex items-center gap-2">
-                            <Users className="h-5 w-5 text-primary" />
-                            {__('Participants (:count)', {
-                                count: training.employees?.length || 0,
-                            })}
-                        </CardTitle>
-                    </CardHeader>
-                    <CardContent>
-                        {training.employees && training.employees.length > 0 ? (
-                            <ul className="space-y-3">
-                                {training.employees.map((emp) => (
-                                    <li
-                                        key={emp.id}
-                                        className="flex items-center gap-3 rounded-lg border bg-zinc-50 p-2 dark:border-zinc-800 dark:bg-zinc-900/50"
-                                    >
-                                        <div className="flex h-8 w-8 items-center justify-center rounded-full bg-primary/10 text-xs font-bold text-primary">
-                                            {emp.name.charAt(0)}
-                                        </div>
-                                        <span className="text-sm font-medium">
-                                            {emp.name}
-                                        </span>
-                                    </li>
-                                ))}
-                            </ul>
+                    <SectionCard
+                        title={__('Participants')}
+                        icon={<Users className="size-4" />}
+                        action={
+                            <span className="rounded-sm bg-muted px-2 py-0.5 text-xs text-muted-foreground tabular-nums">
+                                {participants.length}
+                            </span>
+                        }
+                        flush
+                    >
+                        {participants.length === 0 ? (
+                            <p className="px-6 py-8 text-center text-sm text-muted-foreground">
+                                {__('No participants yet.')}
+                            </p>
                         ) : (
-                            <div className="py-8 text-center text-sm text-muted-foreground italic">
-                                {__('No employees enrolled in this training.')}
-                            </div>
+                            <ul className="divide-y">
+                                {participants.map((employee) => {
+                                    const content = (
+                                        <div className="flex items-center gap-3">
+                                            <Avatar className="size-8">
+                                                <AvatarFallback className="bg-primary/10 text-xs font-medium text-primary">
+                                                    {getInitials(employee.name)}
+                                                </AvatarFallback>
+                                            </Avatar>
+                                            <div className="min-w-0">
+                                                <p className="truncate text-sm font-medium text-foreground">
+                                                    {employee.name}
+                                                </p>
+                                                {employee.emp_number && (
+                                                    <p className="truncate font-mono text-xs text-muted-foreground">
+                                                        {employee.emp_number}
+                                                    </p>
+                                                )}
+                                            </div>
+                                        </div>
+                                    );
+
+                                    return (
+                                        <li key={employee.id}>
+                                            {canOpenEmployees ? (
+                                                <Link
+                                                    href={employeeShow(
+                                                        employee.id,
+                                                    )}
+                                                    className="block px-6 py-3 transition-colors hover:bg-muted/50"
+                                                >
+                                                    {content}
+                                                </Link>
+                                            ) : (
+                                                <div className="px-6 py-3">
+                                                    {content}
+                                                </div>
+                                            )}
+                                        </li>
+                                    );
+                                })}
+                            </ul>
                         )}
-                    </CardContent>
-                </Card>
+                    </SectionCard>
+                </div>
             </div>
-        </div>
+
+            <TrainingFormModal
+                key={formKey}
+                open={formOpen}
+                onOpenChange={setFormOpen}
+                training={training}
+                employees={employees}
+            />
+
+            <ConfirmDeleteDialog
+                open={deleteOpen}
+                title={__('Delete Training')}
+                description={__(
+                    'Delete the training ":title"? Its participant list and certificate file are removed too. This cannot be undone.',
+                    {
+                        title: training.title,
+                    },
+                )}
+                processing={isDeleting}
+                onCancel={() => setDeleteOpen(false)}
+                onConfirm={destroyTraining}
+            />
+        </>
     );
 }
 
@@ -245,6 +255,6 @@ TrainingShow.layout = {
     breadcrumbs: [
         { title: __('HR'), href: '#' },
         { title: __('Trainings'), href: trainingsIndex() },
-        { title: __('Training Detail'), href: '#' },
+        { title: __('Detail'), href: '' },
     ],
 };

@@ -19,12 +19,12 @@ class EquipmentMaintenanceRequestFactory extends Factory
             'report_date' => fake()->date(),
             'problem_description' => fake()->text(),
             'priority' => fake()->randomElement(['low', 'medium', 'high']),
-            'status' => fake()->randomElement(['open', 'in_progress', 'resolved', 'rejected']),
+            'status' => 'open',
             'notes' => fake()->text(),
-            'photo' => fake()->word(),
-            'estimated_cost' => fake()->randomFloat(2, 0, 999999999999.99),
-            'actual_cost' => fake()->randomFloat(2, 0, 999999999999.99),
-            'reported_by_id' => Employee::factory(),
+            'photo' => null,
+            'estimated_cost' => null,
+            'actual_cost' => null,
+            'reported_by_id' => fn (array $attributes) => $attributes['reported_by'],
         ];
     }
 }

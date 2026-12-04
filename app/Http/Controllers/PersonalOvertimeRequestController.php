@@ -4,6 +4,8 @@ namespace App\Http\Controllers;
 
 use App\Models\Employee;
 use App\Models\OvertimeRequest;
+use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -17,40 +19,59 @@ class PersonalOvertimeRequestController extends Controller
         $this->middleware('permission:personal.manage');
     }
 
-    public function index(): Response
+    /** The statuses an overtime request can have, in the order the filter lists them. */
+    private const STATUSES = ['pending', 'approved', 'rejected', 'completed', 'cancelled'];
+
+    /**
+     * Overtime requests the signed-in employee submitted or is a member of,
+     * newest first, searchable by number, title or description and filterable
+     * by status.
+     */
+    public function index(Request $request): Response
     {
-        $employee = auth()->user()->employee;
+        $employee = $this->currentEmployee();
 
-        if (! $employee) {
-            abort(403, __('You do not have an employee profile associated with your user account.'));
-        }
+        $search = trim((string) $request->query('search', ''));
+        $perPage = $this->perPage($request);
+        $status = in_array($request->query('status'), self::STATUSES, true) ? $request->query('status') : '';
 
-        $overtimeRequests = OvertimeRequest::with(['requester', 'approver'])
+        $overtimeRequests = $this->involving($employee)
+            ->with(['requester:id,name,emp_number'])
             ->withCount('members')
-            ->where(function ($query) use ($employee) {
-                $query->where('submitted_by', $employee->id)
-                    ->orWhereHas('members', function ($q) use ($employee) {
-                        $q->where('employee_id', $employee->id);
-                    });
-            })
+            ->when($search !== '', fn (Builder $query) => $query->where(fn (Builder $query) => $query
+                ->where('request_number', 'like', "%{$search}%")
+                ->orWhere('title', 'like', "%{$search}%")
+                ->orWhere('description', 'like', "%{$search}%")))
+            ->when($status !== '', fn (Builder $query) => $query->where('status', $status))
             ->latest()
-            ->paginate(10);
+            ->paginate($perPage)
+            ->withQueryString();
+
+        $counts = $this->involving($employee)
+            ->selectRaw('status, count(*) as total')
+            ->groupBy('status')
+            ->pluck('total', 'status');
 
         return Inertia::render('personal-overtime-requests/index', [
             'overtimeRequests' => $overtimeRequests,
+            'summary' => [
+                'pending' => (int) $counts->get('pending', 0),
+                'approved' => (int) $counts->get('approved', 0),
+                'completed' => (int) $counts->get('completed', 0),
+                'rejected' => (int) $counts->get('rejected', 0),
+            ],
+            'currentEmployeeId' => $employee->id,
+            'perPageOptions' => self::PER_PAGE_OPTIONS,
+            'filters' => ['search' => $search, 'status' => $status, 'per_page' => $perPage],
         ]);
     }
 
     public function create(): Response
     {
-        $employee = auth()->user()->employee;
-
-        if (! $employee) {
-            abort(403, __('You do not have an employee profile associated with your user account.'));
-        }
+        $employee = $this->currentEmployee();
 
         return Inertia::render('personal-overtime-requests/create', [
-            'employees' => Employee::all(['id', 'name']),
+            'employees' => $this->memberOptions(),
             'currentEmployeeId' => $employee->id,
         ]);
     }
@@ -101,8 +122,9 @@ class PersonalOvertimeRequestController extends Controller
             }
         });
 
-        return redirect()->route('personal-overtime-requests.index')
-            ->with('success', __('Overtime request submitted successfully.'));
+        Inertia::flash('toast', ['type' => 'success', 'message' => __('Overtime request submitted successfully.')]);
+
+        return redirect()->route('personal-overtime-requests.index');
     }
 
     public function show(OvertimeRequest $personalOvertimeRequest): Response
@@ -148,7 +170,7 @@ class PersonalOvertimeRequestController extends Controller
 
         return Inertia::render('personal-overtime-requests/edit', [
             'overtimeRequest' => $personalOvertimeRequest,
-            'employees' => Employee::all(['id', 'name']),
+            'employees' => $this->memberOptions(),
             'currentEmployeeId' => $employee->id,
         ]);
     }
@@ -203,8 +225,9 @@ class PersonalOvertimeRequestController extends Controller
             }
         });
 
-        return redirect()->route('personal-overtime-requests.show', $personalOvertimeRequest->id)
-            ->with('success', __('Overtime request updated successfully.'));
+        Inertia::flash('toast', ['type' => 'success', 'message' => __('Overtime request updated successfully.')]);
+
+        return redirect()->route('personal-overtime-requests.show', $personalOvertimeRequest->id);
     }
 
     public function destroy(OvertimeRequest $personalOvertimeRequest): RedirectResponse
@@ -225,8 +248,9 @@ class PersonalOvertimeRequestController extends Controller
 
         $personalOvertimeRequest->delete();
 
-        return redirect()->route('personal-overtime-requests.index')
-            ->with('success', __('Overtime request cancelled and deleted successfully.'));
+        Inertia::flash('toast', ['type' => 'success', 'message' => __('Overtime request cancelled and deleted successfully.')]);
+
+        return redirect()->route('personal-overtime-requests.index');
     }
 
     public function report(OvertimeRequest $personalOvertimeRequest): RedirectResponse
@@ -291,7 +315,45 @@ class PersonalOvertimeRequestController extends Controller
             }
         });
 
-        return redirect()->route('personal-overtime-requests.show', $personalOvertimeRequest->id)
-            ->with('success', __('Your overtime report submitted successfully.'));
+        Inertia::flash('toast', ['type' => 'success', 'message' => __('Your overtime report submitted successfully.')]);
+
+        return redirect()->route('personal-overtime-requests.show', $personalOvertimeRequest->id);
+    }
+
+    /** The signed-in user's employee profile; requests are always made as that employee. */
+    private function currentEmployee(): Employee
+    {
+        $employee = auth()->user()->employee;
+
+        if (! $employee) {
+            abort(403, __('You do not have an employee profile associated with your user account.'));
+        }
+
+        return $employee;
+    }
+
+    /**
+     * Overtime requests the employee submitted or is a member of.
+     *
+     * @return Builder<OvertimeRequest>
+     */
+    private function involving(Employee $employee): Builder
+    {
+        return OvertimeRequest::query()->where(fn (Builder $query) => $query
+            ->where('submitted_by', $employee->id)
+            ->orWhereHas('members', fn (Builder $query) => $query->where('employee_id', $employee->id)));
+    }
+
+    /**
+     * Active employees who can be picked as team members.
+     *
+     * @return Collection<int, Employee>
+     */
+    private function memberOptions(): Collection
+    {
+        return Employee::query()
+            ->where('status', Employee::STATUS_ACTIVE)
+            ->orderBy('name')
+            ->get(['id', 'name', 'emp_number']);
     }
 }

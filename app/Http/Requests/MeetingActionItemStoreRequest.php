@@ -3,6 +3,7 @@
 namespace App\Http\Requests;
 
 use Illuminate\Foundation\Http\FormRequest;
+use Illuminate\Validation\Rule;
 
 class MeetingActionItemStoreRequest extends FormRequest
 {
@@ -16,17 +17,39 @@ class MeetingActionItemStoreRequest extends FormRequest
 
     /**
      * Get the validation rules that apply to the request.
+     *
+     * @return array<string, mixed>
      */
     public function rules(): array
     {
         return [
-            'meeting_id' => ['required'],
-            'title' => ['required', 'string'],
-            'description' => ['nullable', 'string'],
-            'assigned_to' => ['nullable'],
-            'due_date' => ['nullable', 'date'],
-            'status' => ['required', 'in:open,in_progress,completed,cancelled'],
-            'assigned_to_id' => ['required', 'string', 'exists:employees,id'],
+            'meeting_id' => ['required', 'string', 'exists:meetings,id'],
+            ...$this->actionRules(),
         ];
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    protected function actionRules(): array
+    {
+        return [
+            'title' => ['required', 'string', 'max:255'],
+            'description' => ['nullable', 'string'],
+            'assigned_to' => ['nullable', 'string', 'exists:employees,id'],
+            'due_date' => ['nullable', 'date'],
+            'status' => ['required', Rule::in(['open', 'in_progress', 'completed', 'cancelled'])],
+        ];
+    }
+
+    /**
+     * Prepare the data for validation.
+     */
+    protected function prepareForValidation(): void
+    {
+        $this->merge([
+            'assigned_to' => $this->input('assigned_to') ?: null,
+            'due_date' => $this->input('due_date') ?: null,
+        ]);
     }
 }

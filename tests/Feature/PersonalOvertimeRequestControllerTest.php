@@ -343,3 +343,55 @@ test('member of overtime request can submit their overtime report', function () 
         'status' => 'completed',
     ]);
 });
+
+test('index lists only requests the employee is involved in, filtered by status, with a summary', function () {
+    $this->user->givePermissionTo('personal.manage');
+
+    $pending = OvertimeRequest::factory()->create([
+        'submitted_by' => $this->employee->id,
+        'status' => 'pending',
+    ]);
+    $asMember = OvertimeRequest::factory()->create(['status' => 'approved']);
+    OvertimeRequestMember::factory()->create([
+        'overtime_request_id' => $asMember->id,
+        'employee_id' => $this->employee->id,
+    ]);
+    OvertimeRequest::factory()->create(['status' => 'pending']);
+
+    $this->actingAs($this->user)
+        ->get(route('personal-overtime-requests.index'))
+        ->assertInertia(fn ($page) => $page
+            ->component('personal-overtime-requests/index')
+            ->has('overtimeRequests.data', 2)
+            ->where('summary.pending', 1)
+            ->where('summary.approved', 1)
+            ->where('currentEmployeeId', $this->employee->id));
+
+    $this->actingAs($this->user)
+        ->get(route('personal-overtime-requests.index', ['status' => 'pending']))
+        ->assertInertia(fn ($page) => $page
+            ->has('overtimeRequests.data', 1)
+            ->where('overtimeRequests.data.0.id', $pending->id)
+            ->where('filters.status', 'pending'));
+});
+
+test('index can be searched by title or request number', function () {
+    $this->user->givePermissionTo('personal.manage');
+
+    $match = OvertimeRequest::factory()->create([
+        'submitted_by' => $this->employee->id,
+        'title' => 'Server migration',
+        'description' => null,
+    ]);
+    OvertimeRequest::factory()->create([
+        'submitted_by' => $this->employee->id,
+        'title' => 'Stock opname',
+        'description' => null,
+    ]);
+
+    $this->actingAs($this->user)
+        ->get(route('personal-overtime-requests.index', ['search' => 'migration']))
+        ->assertInertia(fn ($page) => $page
+            ->has('overtimeRequests.data', 1)
+            ->where('overtimeRequests.data.0.id', $match->id));
+});

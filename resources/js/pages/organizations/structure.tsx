@@ -1,35 +1,45 @@
 import { Head, Link, usePage } from '@inertiajs/react';
 import {
-    ArrowLeft,
     Building2,
+    ChevronDown,
     ChevronRight,
-    Edit,
+    ChevronsDownUp,
+    ChevronsUpDown,
+    Eye,
     GitBranch,
+    List,
     Network,
+    Pencil,
+    Plus,
+    ShieldCheck,
 } from 'lucide-react';
+import type { ReactNode } from 'react';
+import { useState } from 'react';
+import {
+    EmptyState,
+    PageHeader,
+    Stat,
+    StatGroup,
+} from '@/components/management-ui';
 import { Button } from '@/components/ui/button';
+import {
+    Tooltip,
+    TooltipContent,
+    TooltipTrigger,
+} from '@/components/ui/tooltip';
 import { __ } from '@/lib/i18n';
+import { cn } from '@/lib/utils';
+import { OrganizationFormModal } from '@/pages/organizations/components/organization-form-modal';
 import {
     index as organizationsIndex,
     show as organizationShow,
     structure as organizationsStructure,
 } from '@/routes/organizations';
 import type { Auth } from '@/types';
-
-type Organization = {
-    id: string;
-    parent_id: string | null;
-    name: string;
-    code: string;
-    is_active: boolean;
-    description: string | null;
-    organization_type?: {
-        id: string;
-        name: string;
-        level: number;
-    } | null;
-    created_at: string;
-};
+import type {
+    Organization,
+    OrganizationTypeOption,
+} from '@/types/organization';
 
 type OrganizationNode = Organization & {
     children: OrganizationNode[];
@@ -38,7 +48,67 @@ type OrganizationNode = Organization & {
 type PageProps = {
     auth: Auth;
     organizations: Organization[];
+    organizationTypes: OrganizationTypeOption[];
 };
+
+type FormState = {
+    organization: Organization | null;
+    defaultParentId: string | null;
+};
+
+/** Depths below this start collapsed so large trees stay scannable. */
+const EXPANDED_DEPTH = 2;
+
+/**
+ * Visual tier per depth. The top level is a solid primary bar; each level
+ * below steps down in weight (accent, size, padding) so levels read apart.
+ */
+const TIERS = [
+    {
+        row: 'border-primary bg-primary px-4 py-3 text-primary-foreground shadow-sm',
+        icon: 'size-9 bg-primary-foreground/15 text-primary-foreground',
+        iconSize: 'size-5',
+        name: 'text-base font-semibold',
+        chip: 'border-primary-foreground/25 bg-primary-foreground/10 text-primary-foreground',
+        muted: 'text-primary-foreground/75',
+        action: 'text-primary-foreground hover:bg-primary-foreground/15 hover:text-primary-foreground',
+        gap: 'space-y-2',
+    },
+    {
+        row: 'border-l-4 border-l-primary bg-card px-4 py-2.5 shadow-xs',
+        icon: 'size-8 border border-primary/20 bg-primary/10 text-primary',
+        iconSize: 'size-4',
+        name: 'text-sm font-semibold text-foreground',
+        chip: 'bg-muted text-muted-foreground',
+        muted: 'text-muted-foreground',
+        action: 'text-muted-foreground hover:text-primary',
+        gap: 'space-y-1.5',
+    },
+    {
+        row: 'border-l-4 border-l-primary/40 bg-primary/5 px-3 py-2',
+        icon: 'size-7 bg-card text-primary',
+        iconSize: 'size-3.5',
+        name: 'text-sm font-medium text-foreground',
+        chip: 'bg-card text-muted-foreground',
+        muted: 'text-muted-foreground',
+        action: 'text-muted-foreground hover:text-primary',
+        gap: 'space-y-1',
+    },
+    {
+        row: 'border-l-2 border-l-border bg-muted/40 px-3 py-1.5',
+        icon: 'size-6 bg-card text-muted-foreground',
+        iconSize: 'size-3',
+        name: 'text-sm text-foreground',
+        chip: 'bg-card text-muted-foreground',
+        muted: 'text-muted-foreground',
+        action: 'text-muted-foreground hover:text-primary',
+        gap: 'space-y-1',
+    },
+];
+
+function tierFor(depth: number) {
+    return TIERS[Math.min(depth, TIERS.length - 1)];
+}
 
 function buildOrganizationTree(
     organizations: Organization[],
@@ -71,196 +141,399 @@ function buildOrganizationTree(
     return roots;
 }
 
-function OrganizationTreeBranch({
-    node,
+/** Ids of every node at or below the given depth that has children. */
+function collectBranchIds(
+    nodes: OrganizationNode[],
+    fromDepth: number,
     depth = 0,
-    mayManage,
+): string[] {
+    return nodes.flatMap((node) => [
+        ...(depth >= fromDepth && node.children.length > 0 ? [node.id] : []),
+        ...collectBranchIds(node.children, fromDepth, depth + 1),
+    ]);
+}
+
+function RowAction({
+    label,
+    className,
+    children,
+    ...props
 }: {
-    node: OrganizationNode;
-    depth?: number;
-    mayManage: boolean;
-}) {
+    label: string;
+    className: string;
+    children: ReactNode;
+} & (
+    | { href: string; onClick?: never }
+    | { onClick: () => void; href?: never }
+)) {
     return (
-        <div className="space-y-3">
-            <div className="rounded-2xl border bg-white p-4 shadow-xs dark:border-zinc-800 dark:bg-zinc-900">
-                <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
-                    <div className="min-w-0 space-y-1">
-                        <div className="flex flex-wrap items-center gap-2">
-                            <h3 className="font-semibold text-zinc-900 dark:text-zinc-50">
-                                {node.name}
-                            </h3>
-                            <span
-                                className={`rounded-full px-2.5 py-1 text-[11px] font-semibold tracking-wide uppercase ${
-                                    node.is_active
-                                        ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/35 dark:text-emerald-400'
-                                        : 'bg-zinc-100 text-zinc-700 dark:bg-zinc-800 dark:text-zinc-400'
-                                }`}
-                            >
-                                {node.is_active ? __('Active') : __('Inactive')}
-                            </span>
-                            <span className="rounded-full bg-zinc-100 px-2.5 py-1 text-[11px] font-medium text-zinc-700 dark:bg-zinc-800 dark:text-zinc-300">
-                                {node.organization_type?.name || '-'}
-                            </span>
-                        </div>
-                        <p className="text-sm text-muted-foreground">
-                            {node.code}
-                            {node.description ? ` • ${node.description}` : ''}
-                        </p>
-                    </div>
-
-                    <div className="flex items-center gap-2">
-                        <Button asChild variant="outline" size="sm">
-                            <Link href={organizationShow(node.id)}>
-                                {__('View')}
-                            </Link>
-                        </Button>
-                        {mayManage && (
-                            <Button asChild size="sm">
-                                <Link
-                                    href={organizationsIndex.url({
-                                        query: { edit: node.id },
-                                    })}
-                                >
-                                    <Edit className="h-4 w-4" />
-                                    {__('Edit')}
-                                </Link>
-                            </Button>
-                        )}
-                    </div>
-                </div>
-            </div>
-
-            {node.children.length > 0 && (
-                <div
-                    className="space-y-3 border-l border-dashed border-zinc-300 pl-4 dark:border-zinc-700"
-                    style={{ marginLeft: depth === 0 ? 0 : 8 }}
+        <Tooltip>
+            <TooltipTrigger asChild>
+                <Button
+                    asChild={'href' in props && props.href !== undefined}
+                    type="button"
+                    variant="ghost"
+                    size="icon"
+                    aria-label={label}
+                    onClick={props.onClick}
+                    className={cn('size-7 cursor-pointer', className)}
                 >
-                    {node.children.map((child) => (
-                        <div
-                            key={child.id}
-                            className="relative before:absolute before:top-6 before:right-full before:h-px before:w-4 before:bg-zinc-300 before:content-[''] dark:before:bg-zinc-700"
-                        >
-                            <OrganizationTreeBranch
-                                node={child}
-                                depth={depth + 1}
-                                mayManage={mayManage}
-                            />
-                        </div>
-                    ))}
-                </div>
-            )}
-        </div>
+                    {props.href !== undefined ? (
+                        <Link href={props.href}>{children}</Link>
+                    ) : (
+                        children
+                    )}
+                </Button>
+            </TooltipTrigger>
+            <TooltipContent>{label}</TooltipContent>
+        </Tooltip>
     );
 }
 
-export default function OrganizationStructure({ organizations }: PageProps) {
+function OrganizationTreeBranch({
+    node,
+    depth,
+    mayManage,
+    collapsed,
+    onToggle,
+    onAddChild,
+    onEdit,
+}: {
+    node: OrganizationNode;
+    depth: number;
+    mayManage: boolean;
+    collapsed: Set<string>;
+    onToggle: (id: string) => void;
+    onAddChild: (parent: OrganizationNode) => void;
+    onEdit: (organization: OrganizationNode) => void;
+}) {
+    const tier = tierFor(depth);
+    const hasChildren = node.children.length > 0;
+    const isCollapsed = collapsed.has(node.id);
+
+    return (
+        <li className={tier.gap}>
+            <div
+                className={cn(
+                    'group flex min-w-0 items-center gap-2.5 rounded-md border',
+                    tier.row,
+                    !node.is_active && 'opacity-70',
+                )}
+            >
+                {hasChildren ? (
+                    <button
+                        type="button"
+                        onClick={() => onToggle(node.id)}
+                        aria-expanded={!isCollapsed}
+                        aria-label={isCollapsed ? __('Expand') : __('Collapse')}
+                        className={cn(
+                            'flex size-5 shrink-0 cursor-pointer items-center justify-center rounded-sm',
+                            tier.muted,
+                        )}
+                    >
+                        {isCollapsed ? (
+                            <ChevronRight className="size-4" />
+                        ) : (
+                            <ChevronDown className="size-4" />
+                        )}
+                    </button>
+                ) : (
+                    <span aria-hidden className="size-5 shrink-0" />
+                )}
+
+                <span
+                    className={cn(
+                        'flex shrink-0 items-center justify-center rounded-md',
+                        tier.icon,
+                    )}
+                >
+                    <Building2 className={tier.iconSize} />
+                </span>
+
+                <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2 gap-y-1">
+                    <Link
+                        href={organizationShow.url(node.id)}
+                        className={cn('truncate hover:underline', tier.name)}
+                    >
+                        {node.name}
+                    </Link>
+                    <code
+                        className={cn(
+                            'rounded-sm border px-1.5 py-0.5 text-[11px] font-medium',
+                            tier.chip,
+                        )}
+                    >
+                        {node.code}
+                    </code>
+                    {node.organization_type && (
+                        <span
+                            className={cn(
+                                'hidden rounded-sm border px-1.5 py-0.5 text-[11px] sm:inline',
+                                tier.chip,
+                            )}
+                        >
+                            {node.organization_type.name}
+                        </span>
+                    )}
+                    {!node.is_active && (
+                        <span
+                            className={cn(
+                                'rounded-sm border px-1.5 py-0.5 text-[11px] font-medium',
+                                tier.chip,
+                            )}
+                        >
+                            {__('Inactive')}
+                        </span>
+                    )}
+                    {hasChildren && (
+                        <span
+                            className={cn('text-xs tabular-nums', tier.muted)}
+                        >
+                            {__(':count sub-organizations', {
+                                count: node.children.length,
+                            })}
+                        </span>
+                    )}
+                </div>
+
+                <div className="flex shrink-0 items-center gap-0.5 opacity-100 transition-opacity sm:opacity-0 sm:group-focus-within:opacity-100 sm:group-hover:opacity-100">
+                    <RowAction
+                        label={__('View')}
+                        href={organizationShow.url(node.id)}
+                        className={tier.action}
+                    >
+                        <Eye className="size-4" />
+                    </RowAction>
+                    {mayManage && (
+                        <>
+                            <RowAction
+                                label={__('Add sub-organization')}
+                                onClick={() => onAddChild(node)}
+                                className={tier.action}
+                            >
+                                <Plus className="size-4" />
+                            </RowAction>
+                            <RowAction
+                                label={__('Edit')}
+                                onClick={() => onEdit(node)}
+                                className={tier.action}
+                            >
+                                <Pencil className="size-4" />
+                            </RowAction>
+                        </>
+                    )}
+                </div>
+            </div>
+
+            {hasChildren && !isCollapsed && (
+                <ul
+                    className={cn(
+                        'ml-5 border-l pl-5',
+                        depth === 0 ? 'border-primary/40' : 'border-border',
+                        tierFor(depth + 1).gap,
+                    )}
+                >
+                    {node.children.map((child) => (
+                        <OrganizationTreeBranch
+                            key={child.id}
+                            node={child}
+                            depth={depth + 1}
+                            mayManage={mayManage}
+                            collapsed={collapsed}
+                            onToggle={onToggle}
+                            onAddChild={onAddChild}
+                            onEdit={onEdit}
+                        />
+                    ))}
+                </ul>
+            )}
+        </li>
+    );
+}
+
+export default function OrganizationStructure({
+    organizations,
+    organizationTypes,
+}: PageProps) {
     const { auth } = usePage<PageProps>().props;
-    const mayManage =
-        auth.roles.includes('super-admin') ||
-        auth.permissions.includes('organization.manage') ||
-        auth.permissions.includes('organizations.manage');
+    const mayManage = auth.permissions.includes('organization.manage');
+
     const organizationTree = buildOrganizationTree(organizations);
-    const rootOrganizations = organizationTree.length;
     const activeOrganizations = organizations.filter(
         (organization) => organization.is_active,
     ).length;
+    const parentOptions = organizations.map(({ id, name }) => ({ id, name }));
+
+    const [collapsed, setCollapsed] = useState<Set<string>>(
+        () => new Set(collectBranchIds(organizationTree, EXPANDED_DEPTH)),
+    );
+    const [form, setForm] = useState<FormState | null>(null);
+    const [formKey, setFormKey] = useState(0);
+
+    function toggle(id: string): void {
+        setCollapsed((current) => {
+            const next = new Set(current);
+
+            if (next.has(id)) {
+                next.delete(id);
+            } else {
+                next.add(id);
+            }
+
+            return next;
+        });
+    }
+
+    function openForm(state: FormState): void {
+        setForm(state);
+        setFormKey((key) => key + 1);
+    }
+
+    const isAllExpanded = collapsed.size === 0;
 
     return (
         <>
             <Head title={__('Organization Structure')} />
 
-            <div className="container mx-auto space-y-6 px-4 py-8">
-                <div className="flex flex-col gap-4 border-b pb-5 sm:flex-row sm:items-center sm:justify-between dark:border-zinc-800">
-                    <div className="flex items-center gap-3">
-                        <Link href={organizationsIndex()}>
-                            <Button
-                                variant="ghost"
-                                size="icon"
-                                className="cursor-pointer"
-                            >
-                                <ArrowLeft className="h-4 w-4" />
+            <div className="container mx-auto max-w-7xl space-y-6 px-4 py-8">
+                <PageHeader
+                    title={__('Organizations')}
+                    description={__(
+                        'The institutional hierarchy, from top-level units down to their sub-organizations.',
+                    )}
+                    actions={
+                        <>
+                            <Button asChild variant="outline">
+                                <Link
+                                    href={organizationsIndex()}
+                                    className="gap-2"
+                                >
+                                    <List className="size-4" />
+                                    {__('List Organizations')}
+                                </Link>
                             </Button>
-                        </Link>
-                        <div>
-                            <h1 className="text-3xl font-bold tracking-tight text-foreground">
-                                {__('Organization Structure')}
-                            </h1>
-                            <p className="mt-1 text-muted-foreground">
-                                {__(
-                                    'Browse the institutional hierarchy in a tree view.',
+                            {mayManage && (
+                                <Button
+                                    type="button"
+                                    onClick={() =>
+                                        openForm({
+                                            organization: null,
+                                            defaultParentId: null,
+                                        })
+                                    }
+                                    className="cursor-pointer gap-2"
+                                >
+                                    <Plus className="size-4" />
+                                    {__('Add Organization')}
+                                </Button>
+                            )}
+                        </>
+                    }
+                />
+
+                <StatGroup>
+                    <Stat
+                        label={__('Total organizations')}
+                        icon={<Building2 className="size-5" />}
+                        value={organizations.length}
+                    />
+                    <Stat
+                        label={__('Root organizations')}
+                        icon={<Network className="size-5" />}
+                        value={organizationTree.length}
+                    />
+                    <Stat
+                        label={__('Active organizations')}
+                        icon={<ShieldCheck className="size-5" />}
+                        value={activeOrganizations}
+                    />
+                </StatGroup>
+
+                <section className="overflow-hidden rounded-lg border bg-card shadow-xs">
+                    <header className="flex flex-col gap-3 border-b px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
+                        <h2 className="flex items-center gap-2.5 text-sm font-semibold text-foreground">
+                            <GitBranch className="size-4 text-primary" />
+                            {__('Organization Structure')}
+                        </h2>
+                        {organizationTree.length > 0 && (
+                            <Button
+                                type="button"
+                                size="sm"
+                                variant="outline"
+                                onClick={() =>
+                                    setCollapsed(
+                                        isAllExpanded
+                                            ? new Set(
+                                                  collectBranchIds(
+                                                      organizationTree,
+                                                      0,
+                                                  ),
+                                              )
+                                            : new Set(),
+                                    )
+                                }
+                                className="cursor-pointer gap-1.5 self-start sm:self-auto"
+                            >
+                                {isAllExpanded ? (
+                                    <ChevronsDownUp className="size-4" />
+                                ) : (
+                                    <ChevronsUpDown className="size-4" />
                                 )}
-                            </p>
-                        </div>
-                    </div>
+                                {isAllExpanded
+                                    ? __('Collapse all')
+                                    : __('Expand all')}
+                            </Button>
+                        )}
+                    </header>
 
-                    <Button asChild variant="outline">
-                        <Link href={organizationsIndex()}>
-                            <ChevronRight className="h-4 w-4 rotate-180" />
-                            {__('Back to List')}
-                        </Link>
-                    </Button>
-                </div>
-
-                <div className="grid gap-4 md:grid-cols-3">
-                    <div className="rounded-2xl border bg-white p-5 shadow-xs dark:border-zinc-800 dark:bg-zinc-900">
-                        <div className="flex items-center gap-3">
-                            <div className="rounded-xl bg-zinc-100 p-2.5 text-zinc-700 dark:bg-zinc-800 dark:text-zinc-200">
-                                <Building2 className="h-5 w-5" />
-                            </div>
-                            <div>
-                                <p className="text-sm text-muted-foreground">
-                                    {__('Total organizations')}
-                                </p>
-                                <p className="text-2xl font-semibold text-zinc-900 dark:text-zinc-50">
-                                    {organizations.length}
-                                </p>
-                            </div>
-                        </div>
-                    </div>
-
-                    <div className="rounded-2xl border bg-white p-5 shadow-xs dark:border-zinc-800 dark:bg-zinc-900">
-                        <div className="flex items-center gap-3">
-                            <div className="rounded-xl bg-zinc-100 p-2.5 text-zinc-700 dark:bg-zinc-800 dark:text-zinc-200">
-                                <Network className="h-5 w-5" />
-                            </div>
-                            <div>
-                                <p className="text-sm text-muted-foreground">
-                                    {__('Root organizations')}
-                                </p>
-                                <p className="text-2xl font-semibold text-zinc-900 dark:text-zinc-50">
-                                    {rootOrganizations}
-                                </p>
-                            </div>
-                        </div>
-                    </div>
-
-                    <div className="rounded-2xl border bg-white p-5 shadow-xs dark:border-zinc-800 dark:bg-zinc-900">
-                        <div className="flex items-center gap-3">
-                            <div className="rounded-xl bg-zinc-100 p-2.5 text-zinc-700 dark:bg-zinc-800 dark:text-zinc-200">
-                                <GitBranch className="h-5 w-5" />
-                            </div>
-                            <div>
-                                <p className="text-sm text-muted-foreground">
-                                    {__('Active organizations')}
-                                </p>
-                                <p className="text-2xl font-semibold text-zinc-900 dark:text-zinc-50">
-                                    {activeOrganizations}
-                                </p>
-                            </div>
-                        </div>
-                    </div>
-                </div>
-
-                <div className="space-y-4">
-                    {organizationTree.map((organization) => (
-                        <OrganizationTreeBranch
-                            key={organization.id}
-                            node={organization}
-                            mayManage={mayManage}
+                    {organizationTree.length === 0 ? (
+                        <EmptyState
+                            icon={<Network className="size-6" />}
+                            title={__('No organizations yet')}
+                            description={__(
+                                'Add the first organization to get started.',
+                            )}
                         />
-                    ))}
-                </div>
+                    ) : (
+                        <ul className="space-y-3 p-4">
+                            {organizationTree.map((organization) => (
+                                <OrganizationTreeBranch
+                                    key={organization.id}
+                                    node={organization}
+                                    depth={0}
+                                    mayManage={mayManage}
+                                    collapsed={collapsed}
+                                    onToggle={toggle}
+                                    onAddChild={(parent) =>
+                                        openForm({
+                                            organization: null,
+                                            defaultParentId: parent.id,
+                                        })
+                                    }
+                                    onEdit={(organization) =>
+                                        openForm({
+                                            organization,
+                                            defaultParentId: null,
+                                        })
+                                    }
+                                />
+                            ))}
+                        </ul>
+                    )}
+                </section>
             </div>
+
+            {mayManage && form && (
+                <OrganizationFormModal
+                    key={formKey}
+                    open
+                    onOpenChange={(open) => !open && setForm(null)}
+                    organization={form.organization}
+                    defaultParentId={form.defaultParentId}
+                    organizationTypes={organizationTypes}
+                    parentOptions={parentOptions}
+                />
+            )}
         </>
     );
 }
@@ -269,10 +542,6 @@ OrganizationStructure.layout = {
     breadcrumbs: [
         {
             title: __('Organizations'),
-            href: organizationsIndex(),
-        },
-        {
-            title: __('Structure'),
             href: organizationsStructure(),
         },
     ],

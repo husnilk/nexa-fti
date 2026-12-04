@@ -5,38 +5,68 @@ namespace App\Http\Controllers\Acl;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\StoreUserRequest;
 use App\Http\Requests\UpdateUserRequest;
+use App\Models\Role;
 use App\Models\User;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\RedirectResponse;
+use Illuminate\Http\Request;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Hash;
 use Inertia\Inertia;
 use Inertia\Response;
-use Spatie\Permission\Models\Role;
 
 class UserController extends Controller
 {
     public function __construct()
     {
-        $this->middleware('permission:account.view')->only(['index', 'show']);
+        $this->middleware('permission:account.view|account.manage')->only(['index', 'show']);
         $this->middleware('permission:account.manage')->only(['store', 'update', 'toggleStatus', 'destroy']);
     }
 
     /**
-     * Display a listing of the resource.
+     * The user list, a page at a time, searched and filtered by status on the server.
+     *
+     * The counts cover every user matching the search, whatever the status
+     * filter, so the status tabs keep their totals.
      */
-    public function index(): Response
+    public function index(Request $request): Response
     {
-        $search = request('search');
+        $search = $request->string('search')->trim()->value();
+        $status = in_array($request->input('status'), ['active', 'inactive'], true) ? $request->input('status') : 'all';
+        $perPage = $this->perPage($request);
+
+        $base = User::query()->when($search !== '', function (Builder $query) use ($search) {
+            $query->where(function (Builder $query) use ($search) {
+                $query->where('name', 'like', "%{$search}%")
+                    ->orWhere('email', 'like', "%{$search}%");
+            });
+        });
+
+        $users = (clone $base)
+            ->when($status !== 'all', fn (Builder $query) => $query->where('is_active', $status === 'active'))
+            ->with('roles:uuid,name')
+            ->latest()
+            ->paginate($perPage, ['id', 'name', 'email', 'is_active', 'created_at'])
+            ->withQueryString()
+            ->through(fn (User $user) => [
+                ...$user->only(['id', 'name', 'email', 'is_active', 'created_at']),
+                'roles' => $user->roles->map(fn (Role $role) => self::roleOption($role))->values(),
+            ]);
 
         return Inertia::render('users/index', [
-            'users' => User::with('roles')
-                ->when($search, function ($query, $search) {
-                    $query->where('name', 'like', "%{$search}%")
-                        ->orWhere('email', 'like', "%{$search}%");
-                })
-                ->latest()
-                ->get(),
-            'roles' => Role::all(),
-            'filters' => ['search' => $search],
+            'users' => $users,
+            'counts' => [
+                'total' => (clone $base)->count(),
+                'active' => (clone $base)->where('is_active', true)->count(),
+                'with_roles' => (clone $base)->whereHas('roles')->count(),
+            ],
+            'roles' => self::roleOptions(),
+            'perPageOptions' => self::PER_PAGE_OPTIONS,
+            'filters' => [
+                'search' => $search !== '' ? $search : null,
+                'status' => $status,
+                'per_page' => $perPage,
+            ],
         ]);
     }
 
@@ -46,7 +76,11 @@ class UserController extends Controller
     public function show(User $user): Response
     {
         return Inertia::render('users/show', [
-            'user' => $user->load('roles'),
+            'user' => [
+                ...$user->toArray(),
+                'roles' => $user->roles->map(fn (Role $role) => self::roleOption($role))->values(),
+            ],
+            'roles' => self::roleOptions(),
         ]);
     }
 
@@ -62,11 +96,9 @@ class UserController extends Controller
             'is_active' => $request->is_active,
         ]);
 
-        if ($request->has('roles')) {
-            $user->assignRole($request->roles);
-        }
+        $user->syncRoles($request->input('roles', []));
 
-        return redirect()->route('users.index');
+        return redirect()->back(fallback: route('users.index'));
     }
 
     /**
@@ -88,7 +120,7 @@ class UserController extends Controller
 
         $user->syncRoles($request->input('roles', []));
 
-        return redirect()->route('users.index');
+        return redirect()->back(fallback: route('users.index'));
     }
 
     /**
@@ -111,5 +143,26 @@ class UserController extends Controller
         ]);
 
         return redirect()->back();
+    }
+
+    /**
+     * Every role, as the user form lists them.
+     *
+     * @return Collection<int, array{id: string, name: string}>
+     */
+    private static function roleOptions(): Collection
+    {
+        return Role::query()->orderBy('name')->get(['uuid', 'name'])
+            ->map(fn (Role $role) => self::roleOption($role));
+    }
+
+    /**
+     * A role keyed by its uuid, the roles table's primary key.
+     *
+     * @return array{id: string, name: string}
+     */
+    private static function roleOption(Role $role): array
+    {
+        return ['id' => $role->uuid, 'name' => $role->name];
     }
 }

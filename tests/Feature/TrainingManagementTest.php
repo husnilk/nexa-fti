@@ -5,6 +5,7 @@ use App\Models\Role;
 use App\Models\Training;
 use App\Models\User;
 use Illuminate\Foundation\Http\Middleware\PreventRequestForgery;
+use Illuminate\Support\Facades\Storage;
 use Spatie\Permission\PermissionRegistrar;
 
 use function Pest\Laravel\actingAs;
@@ -105,4 +106,35 @@ test('unauthorized user cannot manage training', function () {
             'end_date' => '2026-07-05',
         ])
         ->assertForbidden();
+});
+
+test('updating a training without participants removes them all', function () {
+    $training = Training::factory()->create();
+    $training->employees()->attach($this->employees->pluck('id')->toArray());
+
+    actingAs($this->admin)
+        ->from(route('trainings.show', $training))
+        ->patch(route('trainings.update', $training), [
+            'title' => $training->title,
+            'provider' => $training->provider,
+            'start_date' => '2026-07-01',
+            'end_date' => '2026-07-05',
+        ])
+        ->assertRedirect(route('trainings.show', $training));
+
+    expect($training->refresh()->employees)->toHaveCount(0);
+});
+
+test('the list provides participant options and the detail page the certificate url', function () {
+    $training = Training::factory()->create(['certificate_file' => 'training/certificates/cert.pdf']);
+
+    actingAs($this->admin)
+        ->get(route('trainings.index'))
+        ->assertInertia(fn ($page) => $page->has('employees')->has('summary'));
+
+    actingAs($this->admin)
+        ->get(route('trainings.show', $training))
+        ->assertInertia(fn ($page) => $page
+            ->has('employees')
+            ->where('training.certificate_url', Storage::disk('public')->url('training/certificates/cert.pdf')));
 });

@@ -13,13 +13,19 @@ use Inertia\Response;
 
 class BuildingController extends Controller
 {
+    /**
+     * Every building with its room count and total capacity.
+     */
     public function index(Request $request): Response
     {
         Gate::authorize('building.view');
 
         return Inertia::render('buildings/index', [
-            'buildings' => Building::all(),
-            'filters' => $request->all('search'),
+            'buildings' => Building::query()
+                ->withCount('rooms')
+                ->withSum('rooms', 'capacity')
+                ->orderBy('name')
+                ->get(),
         ]);
     }
 
@@ -27,15 +33,26 @@ class BuildingController extends Controller
     {
         Building::create($request->validated());
 
-        return redirect()->route('buildings.index')->with('success', __('Building created successfully.'));
+        Inertia::flash('toast', ['type' => 'success', 'message' => __('Building created successfully.')]);
+
+        return back();
     }
 
+    /**
+     * A building with its rooms, floor by floor.
+     */
     public function show(Building $building): Response
     {
         Gate::authorize('building.view');
 
         return Inertia::render('buildings/show', [
-            'building' => $building->load('rooms'),
+            'building' => $building
+                ->load(['rooms' => fn ($query) => $query
+                    ->with(['asset:id,status', 'responsibleEmployee:id,name'])
+                    ->orderBy('floor')
+                    ->orderBy('name')])
+                ->loadCount('rooms')
+                ->loadSum('rooms', 'capacity'),
         ]);
     }
 
@@ -43,15 +60,29 @@ class BuildingController extends Controller
     {
         $building->update($request->validated());
 
-        return redirect()->route('buildings.index')->with('success', __('Building updated successfully.'));
+        Inertia::flash('toast', ['type' => 'success', 'message' => __('Building updated successfully.')]);
+
+        return back();
     }
 
+    /**
+     * Delete a building with no rooms. Deleting one with rooms would remove them
+     * and their bookings too, so it is refused.
+     */
     public function destroy(Building $building): RedirectResponse
     {
         Gate::authorize('building.manage');
 
+        if ($building->rooms()->exists()) {
+            Inertia::flash('toast', ['type' => 'error', 'message' => __('This building still has rooms and cannot be deleted.')]);
+
+            return back();
+        }
+
         $building->delete();
 
-        return redirect()->route('buildings.index')->with('success', __('Building deleted successfully.'));
+        Inertia::flash('toast', ['type' => 'success', 'message' => __('Building deleted successfully.')]);
+
+        return redirect()->route('buildings.index');
     }
 }

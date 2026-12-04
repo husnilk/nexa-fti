@@ -35,6 +35,7 @@ test('user can propose room usage for a public room', function () {
     ];
 
     $this->actingAs($this->user)
+        ->from(route('room-usages.index'))
         ->postJson(route('room-usages.store'), $data)
         ->assertRedirect(route('room-usages.index'));
 
@@ -57,9 +58,9 @@ test('user cannot propose room usage for a private room', function () {
     ];
 
     $this->actingAs($this->user)
-        ->from(route('room-usages.create'))
+        ->from(route('room-usages.index'))
         ->postJson(route('room-usages.store'), $data)
-        ->assertRedirect(route('room-usages.create'))
+        ->assertRedirect(route('room-usages.index'))
         ->assertSessionHasErrors(['room_id']);
 });
 
@@ -203,4 +204,78 @@ test('all users can view room usage report', function () {
         ->get(route('room-usages.report', ['room_id' => $room->id]))
         ->assertSuccessful()
         ->assertSee($room->name);
+});
+
+test('a booking that overlaps an approved one cannot be requested or approved', function () {
+    $manager = User::factory()->create();
+    Employee::factory()->create(['id' => $manager->id]);
+    $manager->givePermissionTo(['room.view', 'room.manage']);
+
+    $room = Room::factory()->create(['is_public' => true]);
+    $start = now()->addDays(2)->setTime(9, 0);
+    RoomUsage::factory()->create([
+        'room_id' => $room->id,
+        'start_time' => $start,
+        'end_time' => $start->copy()->addHours(2),
+        'status' => 'approved',
+    ]);
+    $pending = RoomUsage::factory()->create([
+        'room_id' => $room->id,
+        'user_id' => $this->user->id,
+        'start_time' => $start->copy()->addHour(),
+        'end_time' => $start->copy()->addHours(3),
+        'status' => 'requested',
+    ]);
+
+    $this->actingAs($this->user)
+        ->from(route('room-usages.index'))
+        ->post(route('room-usages.store'), [
+            'room_id' => $room->id,
+            'start_time' => $start->copy()->addMinutes(30)->format('Y-m-d\TH:i'),
+            'end_time' => $start->copy()->addHours(4)->format('Y-m-d\TH:i'),
+            'purpose' => 'Clashing meeting',
+        ])
+        ->assertSessionHasErrors('start_time');
+
+    $this->actingAs($manager)
+        ->from(route('room-usages.show', $pending))
+        ->post(route('room-usages.approve', $pending))
+        ->assertRedirect(route('room-usages.show', $pending));
+
+    expect($pending->refresh()->status)->toBe('requested');
+
+    $this->actingAs($manager)
+        ->get(route('room-usages.show', $pending))
+        ->assertInertia(fn ($page) => $page
+            ->has('conflicts', 1)
+            ->where('can.approve', true));
+});
+
+test('only pending bookings can be approved or rejected', function () {
+    $manager = User::factory()->create();
+    Employee::factory()->create(['id' => $manager->id]);
+    $manager->givePermissionTo(['room.view', 'room.manage']);
+
+    $rejected = RoomUsage::factory()->create(['status' => 'rejected']);
+
+    $this->actingAs($manager)->post(route('room-usages.approve', $rejected));
+
+    expect($rejected->refresh()->status)->toBe('rejected');
+});
+
+test('requesters see only their own bookings with the summary and status filter', function () {
+    $room = Room::factory()->create(['is_public' => true]);
+    RoomUsage::factory()->create(['room_id' => $room->id, 'user_id' => $this->user->id, 'status' => 'requested']);
+    RoomUsage::factory()->create(['room_id' => $room->id, 'user_id' => $this->user->id, 'status' => 'rejected']);
+    RoomUsage::factory()->create(['room_id' => $room->id, 'status' => 'requested']);
+
+    $this->actingAs($this->user)
+        ->get(route('room-usages.index', ['status' => 'requested']))
+        ->assertInertia(fn ($page) => $page
+            ->component('room-usages/index')
+            ->has('roomUsages.data', 1)
+            ->where('summary.pending', 1)
+            ->where('summary.rejected', 1)
+            ->where('canSeeAll', false)
+            ->where('canApprove', false));
 });

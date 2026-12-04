@@ -5,9 +5,9 @@ import {
     Building2,
     CalendarDays,
     ChevronRight,
-    Edit,
     FileText,
     GitBranch,
+    Hash,
     Network,
     Pencil,
     Plus,
@@ -21,7 +21,13 @@ import {
     update as updateOrganizationPositionAction,
 } from '@/actions/App/Http/Controllers/Acl/OrganizationPositionController';
 import InputError from '@/components/input-error';
-import { Badge } from '@/components/ui/badge';
+import {
+    EmptyState,
+    Metric,
+    SectionCard,
+    StatusPill,
+    tableHeadRowClass,
+} from '@/components/management-ui';
 import { Button } from '@/components/ui/button';
 import {
     Dialog,
@@ -42,6 +48,7 @@ import {
 } from '@/components/ui/select';
 import { Switch } from '@/components/ui/switch';
 import { __, intlLocale } from '@/lib/i18n';
+import { show as organizationPositionShow } from '@/routes/organization-positions';
 import {
     index as organizationsIndex,
     show as organizationShow,
@@ -127,10 +134,7 @@ export default function OrganizationShow({
     availablePositions,
 }: PageProps) {
     const { auth } = usePage<PageProps>().props;
-    const mayManage =
-        auth.roles.includes('super-admin') ||
-        auth.permissions.includes('organization.manage') ||
-        auth.permissions.includes('organizations.manage');
+    const mayManage = auth.permissions.includes('organization.manage');
 
     const [isCreatingPosition, setIsCreatingPosition] = useState(false);
     const [editingOrganizationPosition, setEditingOrganizationPosition] =
@@ -146,6 +150,7 @@ export default function OrganizationShow({
     );
 
     const organizationPositions = organization.organization_positions || [];
+    const children = organization.children || [];
     const assignedPositionIds = new Set(
         organizationPositions.map(
             (organizationPosition) => organizationPosition.position_id,
@@ -251,306 +256,383 @@ export default function OrganizationShow({
                 title={__('Organization: :name', { name: organization.name })}
             />
 
-            <div className="container mx-auto space-y-6 px-4 py-8">
-                <div className="flex items-center gap-3 border-b pb-5 dark:border-zinc-800">
-                    <Link href={organizationsIndex()}>
-                        <Button
-                            variant="ghost"
-                            size="icon"
-                            className="cursor-pointer"
-                        >
-                            <ArrowLeft className="h-4 w-4" />
-                        </Button>
-                    </Link>
-                    <div className="min-w-0 flex-1">
-                        <div className="flex flex-wrap items-center gap-2">
-                            <h1 className="text-3xl font-bold tracking-tight text-zinc-900 dark:text-zinc-50">
-                                {organization.name}
-                            </h1>
-                            <Badge
-                                variant={
-                                    organization.is_active
-                                        ? 'default'
-                                        : 'secondary'
-                                }
-                                className="rounded-full px-3 py-1 uppercase"
-                            >
-                                {organization.is_active
-                                    ? __('Active')
-                                    : __('Inactive')}
-                            </Badge>
-                        </div>
-                        <p className="mt-1 text-sm text-muted-foreground">
-                            {__(
-                                'Review hierarchy, metadata, linked positions, and sub-organizations.',
-                            )}
-                        </p>
-                    </div>
-                    <div className="flex flex-wrap items-center gap-2">
-                        <Button asChild variant="outline">
-                            <Link href={organizationsStructure()}>
-                                <Network className="h-4 w-4" />
-                                {__('Structure')}
-                            </Link>
-                        </Button>
-                        {mayManage && (
-                            <Button asChild>
-                                <Link
-                                    href={organizationsIndex.url({
-                                        query: { edit: organization.id },
-                                    })}
-                                >
-                                    <Edit className="h-4 w-4" />
-                                    {__('Edit Organization')}
-                                </Link>
-                            </Button>
-                        )}
-                    </div>
-                </div>
+            <div className="container mx-auto max-w-7xl space-y-6 px-4 py-8">
+                <Link
+                    href={organizationsStructure()}
+                    className="inline-flex items-center gap-2 text-sm text-muted-foreground transition-colors hover:text-foreground"
+                >
+                    <ArrowLeft className="size-4" />{' '}
+                    {__('Back to Organizations')}
+                </Link>
 
-                <div className="grid grid-cols-1 gap-6 lg:grid-cols-4">
-                    <div className="space-y-6 lg:col-span-1">
-                        <div className="space-y-4 rounded-2xl border bg-white p-6 shadow-xs dark:border-zinc-800 dark:bg-zinc-900">
-                            <h3 className="border-b pb-3 text-lg font-bold text-zinc-900 dark:border-zinc-800 dark:text-zinc-50">
-                                {__('Organization Details')}
-                            </h3>
-
-                            <div className="space-y-3 text-sm">
-                                <div className="flex items-center gap-2.5 text-zinc-700 dark:text-zinc-300">
-                                    <Building2 className="h-4 w-4 text-muted-foreground" />
-                                    <span className="font-mono">
-                                        {organization.code}
-                                    </span>
+                {/* Hero */}
+                <section className="overflow-hidden rounded-lg border border-t-4 border-t-primary bg-card shadow-xs">
+                    <div className="flex flex-col gap-6 p-6 lg:flex-row lg:items-start lg:justify-between">
+                        <div className="flex min-w-0 items-start gap-4">
+                            <span className="flex size-12 shrink-0 items-center justify-center rounded-md bg-primary text-primary-foreground">
+                                <Building2 className="size-6" />
+                            </span>
+                            <div className="min-w-0 space-y-1.5">
+                                <div className="flex flex-wrap items-center gap-2">
+                                    <h1 className="text-2xl font-semibold tracking-tight text-foreground">
+                                        {organization.name}
+                                    </h1>
+                                    <StatusPill
+                                        active={organization.is_active}
+                                    />
                                 </div>
-
-                                <div className="flex items-center gap-2.5 text-zinc-700 dark:text-zinc-300">
-                                    <Network className="h-4 w-4 text-muted-foreground" />
-                                    <span>
-                                        {organization.organization_type?.name ||
-                                            '-'}
-                                    </span>
-                                </div>
-
-                                <div className="flex items-center gap-2.5 text-zinc-700 dark:text-zinc-300">
-                                    <CalendarDays className="h-4 w-4 text-muted-foreground" />
-                                    <span>
-                                        {dateFormatter.format(
-                                            new Date(organization.created_at),
-                                        )}
-                                    </span>
-                                </div>
-
-                                <div className="flex items-start gap-2.5 text-zinc-700 dark:text-zinc-300">
-                                    <GitBranch className="mt-0.5 h-4 w-4 text-muted-foreground" />
-                                    <div className="flex flex-col">
-                                        <span className="text-xs tracking-wide text-muted-foreground uppercase">
-                                            {__('Parent')}
-                                        </span>
-                                        {organization.parent ? (
+                                <p className="flex items-center gap-2 text-sm text-muted-foreground">
+                                    <GitBranch className="size-4" />
+                                    {organization.parent ? (
+                                        <>
+                                            {__('Part of')}
                                             <Link
                                                 href={organizationShow.url(
                                                     organization.parent.id,
                                                 )}
-                                                className="font-medium text-indigo-600 hover:underline dark:text-indigo-400"
+                                                className="font-medium text-primary hover:underline"
                                             >
                                                 {organization.parent.name}
                                             </Link>
-                                        ) : (
-                                            <span>
-                                                {__('No parent organization')}
-                                            </span>
-                                        )}
-                                    </div>
-                                </div>
+                                        </>
+                                    ) : (
+                                        __('No parent organization')
+                                    )}
+                                </p>
                             </div>
+                        </div>
+
+                        <div className="flex shrink-0 flex-wrap items-center gap-2">
+                            <Button asChild variant="outline">
+                                <Link
+                                    href={organizationsStructure()}
+                                    className="gap-2"
+                                >
+                                    <Network className="size-4" />
+                                    {__('Structure')}
+                                </Link>
+                            </Button>
+                            {mayManage && (
+                                <Button asChild>
+                                    <Link
+                                        href={organizationsIndex.url({
+                                            query: { edit: organization.id },
+                                        })}
+                                        className="gap-2"
+                                    >
+                                        <Pencil className="size-4" />
+                                        {__('Edit Organization')}
+                                    </Link>
+                                </Button>
+                            )}
                         </div>
                     </div>
 
-                    <div className="space-y-6 lg:col-span-3">
-                        <div className="rounded-2xl border bg-white p-6 shadow-xs dark:border-zinc-800 dark:bg-zinc-900">
-                            <div className="flex items-center gap-2 border-b pb-3 dark:border-zinc-800">
-                                <FileText className="h-5 w-5 text-violet-600 dark:text-violet-400" />
-                                <h3 className="text-lg font-bold text-zinc-900 dark:text-zinc-50">
-                                    {__('Description')}
-                                </h3>
-                            </div>
+                    <div className="grid grid-cols-2 gap-px border-t bg-border lg:grid-cols-4">
+                        <Metric
+                            label={__('Code')}
+                            value={
+                                <span className="text-base">
+                                    {organization.code}
+                                </span>
+                            }
+                        />
+                        <Metric
+                            label={__('Positions')}
+                            value={organizationPositions.length}
+                        />
+                        <Metric
+                            label={__('Active Positions')}
+                            value={
+                                organizationPositions.filter(
+                                    (organizationPosition) =>
+                                        organizationPosition.is_active,
+                                ).length
+                            }
+                        />
+                        <Metric
+                            label={__('Sub-Organizations')}
+                            value={children.length}
+                        />
+                    </div>
+                </section>
 
-                            <p className="mt-4 leading-relaxed whitespace-pre-wrap text-zinc-700 dark:text-zinc-300">
-                                {organization.description ||
-                                    __('No description provided.')}
-                            </p>
-                        </div>
-
-                        <div className="rounded-2xl border bg-white p-6 shadow-xs dark:border-zinc-800 dark:bg-zinc-900">
-                            <div className="flex items-center justify-between gap-3 border-b pb-3 dark:border-zinc-800">
-                                <div className="flex items-center gap-2">
-                                    <Briefcase className="h-5 w-5 text-violet-600 dark:text-violet-400" />
-                                    <h3 className="text-lg font-bold text-zinc-900 dark:text-zinc-50">
-                                        {__('Positions in Organization')}
-                                    </h3>
-                                </div>
-                                <div className="flex items-center gap-2">
-                                    <span className="rounded-full bg-zinc-100 px-3 py-1 text-xs font-semibold tracking-wide text-zinc-700 uppercase dark:bg-zinc-800 dark:text-zinc-300">
-                                        {__(':count total', {
-                                            count: organizationPositions.length,
-                                        })}
-                                    </span>
-                                    {mayManage && (
-                                        <Button
-                                            size="sm"
-                                            onClick={() =>
-                                                setIsCreatingPosition(true)
-                                            }
-                                            disabled={
-                                                creatablePositions.length === 0
-                                            }
-                                        >
-                                            <Plus className="mr-1 h-4 w-4" />
-                                            {__('Add Position')}
-                                        </Button>
-                                    )}
-                                </div>
-                            </div>
-
-                            {organizationPositions.length > 0 ? (
-                                <div className="mt-4 divide-y divide-zinc-200 dark:divide-zinc-800">
-                                    {organizationPositions.map(
-                                        (organizationPosition) => (
-                                            <div
-                                                key={organizationPosition.id}
-                                                className="flex items-start justify-between gap-4 py-4"
-                                            >
-                                                <div className="space-y-1">
-                                                    <div className="flex flex-wrap items-center gap-2">
-                                                        <span className="font-semibold text-zinc-900 dark:text-zinc-50">
-                                                            {organizationPosition
-                                                                .position
-                                                                ?.name || '-'}
-                                                        </span>
-                                                        <Badge
-                                                            variant={
-                                                                organizationPosition.is_active
-                                                                    ? 'default'
-                                                                    : 'secondary'
-                                                            }
-                                                            className="rounded-full px-2.5 py-1 text-[10px] uppercase"
-                                                        >
-                                                            {organizationPosition.is_active
-                                                                ? __('Active')
-                                                                : __(
-                                                                      'Inactive',
-                                                                  )}
-                                                        </Badge>
-                                                    </div>
-                                                    <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground">
-                                                        <span>
-                                                            {__(
-                                                                'Grade: :value',
-                                                                {
-                                                                    value: organizationPosition.grade,
-                                                                },
-                                                            )}
-                                                        </span>
-                                                        <span>
-                                                            {__(
-                                                                'Job Value: :value',
-                                                                {
-                                                                    value: organizationPosition.job_value,
-                                                                },
-                                                            )}
-                                                        </span>
-                                                        <span>
-                                                            {__('CG: :value', {
-                                                                value: organizationPosition.cg,
-                                                            })}
-                                                        </span>
-                                                        {organizationPosition.position ? (
-                                                            <span>
-                                                                {__(
-                                                                    'Position SKP: :value',
-                                                                    {
-                                                                        value: organizationPosition
-                                                                            .position
-                                                                            .skp_point,
-                                                                    },
-                                                                )}
-                                                            </span>
-                                                        ) : null}
-                                                    </div>
-                                                </div>
-
-                                                {mayManage && (
-                                                    <div className="flex items-center gap-2">
-                                                        <Button
-                                                            type="button"
-                                                            variant="ghost"
-                                                            size="icon"
-                                                            onClick={() =>
-                                                                openEditOrganizationPosition(
-                                                                    organizationPosition,
-                                                                )
-                                                            }
-                                                            className="h-8 w-8 cursor-pointer text-indigo-600 hover:text-indigo-900 dark:text-indigo-400 dark:hover:text-indigo-300"
-                                                        >
-                                                            <Pencil className="h-4 w-4" />
-                                                        </Button>
-                                                        <Button
-                                                            type="button"
-                                                            variant="ghost"
-                                                            size="icon"
-                                                            onClick={() =>
-                                                                setDeletingOrganizationPosition(
-                                                                    organizationPosition,
-                                                                )
-                                                            }
-                                                            className="h-8 w-8 cursor-pointer text-rose-600 hover:text-rose-900 dark:text-rose-400 dark:hover:text-rose-300"
-                                                        >
-                                                            <Trash2 className="h-4 w-4" />
-                                                        </Button>
-                                                    </div>
-                                                )}
-                                            </div>
-                                        ),
-                                    )}
-                                </div>
-                            ) : (
-                                <p className="mt-4 text-sm text-muted-foreground">
-                                    {__(
+                <div className="grid gap-6 lg:grid-cols-12">
+                    <div className="space-y-6 lg:col-span-8">
+                        {/* Positions */}
+                        <SectionCard
+                            title={__('Positions in Organization')}
+                            icon={<Briefcase className="size-4" />}
+                            flush
+                            action={
+                                mayManage && (
+                                    <Button
+                                        size="sm"
+                                        variant="outline"
+                                        onClick={() =>
+                                            setIsCreatingPosition(true)
+                                        }
+                                        disabled={
+                                            creatablePositions.length === 0
+                                        }
+                                        className="cursor-pointer gap-1.5"
+                                    >
+                                        <Plus className="size-4" />
+                                        {__('Add Position')}
+                                    </Button>
+                                )
+                            }
+                        >
+                            {organizationPositions.length === 0 ? (
+                                <EmptyState
+                                    icon={<Briefcase className="size-6" />}
+                                    title={__(
                                         'No positions are currently assigned to this organization.',
                                     )}
-                                </p>
-                            )}
-                        </div>
-
-                        <div className="rounded-2xl border bg-white p-6 shadow-xs dark:border-zinc-800 dark:bg-zinc-900">
-                            <div className="flex items-center justify-between gap-3 border-b pb-3 dark:border-zinc-800">
-                                <div className="flex items-center gap-2">
-                                    <GitBranch className="h-5 w-5 text-violet-600 dark:text-violet-400" />
-                                    <h3 className="text-lg font-bold text-zinc-900 dark:text-zinc-50">
-                                        {__('Sub-Organizations')}
-                                    </h3>
+                                />
+                            ) : (
+                                <div className="overflow-x-auto">
+                                    <table className="w-full min-w-[640px] border-collapse text-left">
+                                        <thead>
+                                            <tr className={tableHeadRowClass}>
+                                                <th className="px-6 py-3">
+                                                    {__('Position')}
+                                                </th>
+                                                <th className="px-4 py-3 text-right">
+                                                    {__('Grade')}
+                                                </th>
+                                                <th className="px-4 py-3 text-right">
+                                                    {__('Job Value')}
+                                                </th>
+                                                <th className="px-4 py-3 text-right">
+                                                    CG
+                                                </th>
+                                                <th className="px-4 py-3 text-right">
+                                                    SKP
+                                                </th>
+                                                <th className="px-6 py-3">
+                                                    {__('Status')}
+                                                </th>
+                                                {mayManage && (
+                                                    <th className="px-6 py-3">
+                                                        <span className="sr-only">
+                                                            {__('Actions')}
+                                                        </span>
+                                                    </th>
+                                                )}
+                                            </tr>
+                                        </thead>
+                                        <tbody className="divide-y text-sm">
+                                            {organizationPositions.map(
+                                                (organizationPosition) => (
+                                                    <tr
+                                                        key={
+                                                            organizationPosition.id
+                                                        }
+                                                        className="group transition-colors hover:bg-muted/40"
+                                                    >
+                                                        <td className="px-6 py-3.5 font-medium">
+                                                            <Link
+                                                                href={organizationPositionShow.url(
+                                                                    organizationPosition.id,
+                                                                )}
+                                                                className="text-foreground hover:text-primary hover:underline"
+                                                            >
+                                                                {organizationPosition
+                                                                    .position
+                                                                    ?.name ||
+                                                                    '-'}
+                                                            </Link>
+                                                        </td>
+                                                        <td className="px-4 py-3.5 text-right font-semibold text-foreground tabular-nums">
+                                                            {
+                                                                organizationPosition.grade
+                                                            }
+                                                        </td>
+                                                        <td className="px-4 py-3.5 text-right text-foreground/80 tabular-nums">
+                                                            {
+                                                                organizationPosition.job_value
+                                                            }
+                                                        </td>
+                                                        <td className="px-4 py-3.5 text-right text-foreground/80 tabular-nums">
+                                                            {
+                                                                organizationPosition.cg
+                                                            }
+                                                        </td>
+                                                        <td className="px-4 py-3.5 text-right text-foreground/80 tabular-nums">
+                                                            {organizationPosition
+                                                                .position
+                                                                ?.skp_point ??
+                                                                '-'}
+                                                        </td>
+                                                        <td className="px-6 py-3.5">
+                                                            <StatusPill
+                                                                active={
+                                                                    organizationPosition.is_active
+                                                                }
+                                                            />
+                                                        </td>
+                                                        {mayManage && (
+                                                            <td className="px-6 py-3.5">
+                                                                <div className="flex items-center justify-end gap-0.5">
+                                                                    <Button
+                                                                        type="button"
+                                                                        variant="ghost"
+                                                                        size="icon"
+                                                                        aria-label={__(
+                                                                            'Edit',
+                                                                        )}
+                                                                        onClick={() =>
+                                                                            openEditOrganizationPosition(
+                                                                                organizationPosition,
+                                                                            )
+                                                                        }
+                                                                        className="size-8 cursor-pointer text-muted-foreground hover:text-primary"
+                                                                    >
+                                                                        <Pencil className="size-4" />
+                                                                    </Button>
+                                                                    <Button
+                                                                        type="button"
+                                                                        variant="ghost"
+                                                                        size="icon"
+                                                                        aria-label={__(
+                                                                            'Remove',
+                                                                        )}
+                                                                        onClick={() =>
+                                                                            setDeletingOrganizationPosition(
+                                                                                organizationPosition,
+                                                                            )
+                                                                        }
+                                                                        className="size-8 cursor-pointer text-muted-foreground hover:text-destructive"
+                                                                    >
+                                                                        <Trash2 className="size-4" />
+                                                                    </Button>
+                                                                </div>
+                                                            </td>
+                                                        )}
+                                                    </tr>
+                                                ),
+                                            )}
+                                        </tbody>
+                                    </table>
                                 </div>
-                                <span className="rounded-full bg-zinc-100 px-3 py-1 text-xs font-semibold tracking-wide text-zinc-700 uppercase dark:bg-zinc-800 dark:text-zinc-300">
-                                    {__(':count total', {
-                                        count:
-                                            organization.children?.length || 0,
-                                    })}
-                                </span>
-                            </div>
+                            )}
+                        </SectionCard>
 
-                            {organization.children &&
-                            organization.children.length > 0 ? (
-                                <div className="mt-4 divide-y divide-zinc-200 dark:divide-zinc-800">
-                                    {organization.children.map((child) => (
+                        {/* Description */}
+                        <SectionCard
+                            title={__('Description')}
+                            icon={<FileText className="size-4" />}
+                        >
+                            <p className="text-sm leading-relaxed whitespace-pre-wrap text-foreground/80">
+                                {organization.description || (
+                                    <span className="text-muted-foreground italic">
+                                        {__('No description provided.')}
+                                    </span>
+                                )}
+                            </p>
+                        </SectionCard>
+                    </div>
+
+                    <div className="space-y-6 lg:col-span-4">
+                        {/* Details */}
+                        <SectionCard
+                            title={__('Organization Details')}
+                            icon={<Building2 className="size-4" />}
+                        >
+                            <dl className="space-y-4 text-sm">
+                                <div className="flex items-start gap-3">
+                                    <Hash className="mt-0.5 size-4 text-muted-foreground" />
+                                    <div>
+                                        <dt className="text-xs text-muted-foreground">
+                                            {__('Code')}
+                                        </dt>
+                                        <dd className="font-medium text-foreground">
+                                            {organization.code}
+                                        </dd>
+                                    </div>
+                                </div>
+                                <div className="flex items-start gap-3">
+                                    <Network className="mt-0.5 size-4 text-muted-foreground" />
+                                    <div>
+                                        <dt className="text-xs text-muted-foreground">
+                                            {__('Type')}
+                                        </dt>
+                                        <dd className="font-medium text-foreground">
+                                            {organization.organization_type
+                                                ? __(':name (Level :level)', {
+                                                      name: organization
+                                                          .organization_type
+                                                          .name,
+                                                      level: organization
+                                                          .organization_type
+                                                          .level,
+                                                  })
+                                                : '-'}
+                                        </dd>
+                                    </div>
+                                </div>
+                                <div className="flex items-start gap-3">
+                                    <CalendarDays className="mt-0.5 size-4 text-muted-foreground" />
+                                    <div>
+                                        <dt className="text-xs text-muted-foreground">
+                                            {__('Created')}
+                                        </dt>
+                                        <dd className="font-medium text-foreground">
+                                            {dateFormatter.format(
+                                                new Date(
+                                                    organization.created_at,
+                                                ),
+                                            )}
+                                        </dd>
+                                    </div>
+                                </div>
+                            </dl>
+                        </SectionCard>
+
+                        {/* Hierarchy */}
+                        <SectionCard
+                            title={__('Sub-Organizations')}
+                            icon={<GitBranch className="size-4" />}
+                        >
+                            <ol className="space-y-1 text-sm">
+                                {organization.parent && (
+                                    <li>
                                         <Link
-                                            key={child.id}
+                                            href={organizationShow.url(
+                                                organization.parent.id,
+                                            )}
+                                            className="flex items-center justify-between rounded-md px-3 py-2 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+                                        >
+                                            {organization.parent.name}
+                                            <ChevronRight className="size-4 text-muted-foreground" />
+                                        </Link>
+                                    </li>
+                                )}
+                                <li
+                                    className={`rounded-md border-l-2 border-primary bg-primary/10 px-3 py-2 font-semibold text-primary ${
+                                        organization.parent ? 'ml-4' : ''
+                                    }`}
+                                >
+                                    {organization.name}
+                                </li>
+                                {children.map((child) => (
+                                    <li
+                                        key={child.id}
+                                        className={
+                                            organization.parent
+                                                ? 'ml-8'
+                                                : 'ml-4'
+                                        }
+                                    >
+                                        <Link
                                             href={organizationShow.url(
                                                 child.id,
                                             )}
-                                            className="group flex items-center justify-between gap-4 py-4 transition-colors hover:bg-zinc-50/70 dark:hover:bg-zinc-900/50"
+                                            className="group flex items-center justify-between gap-2 rounded-md px-3 py-2 transition-colors hover:bg-muted"
                                         >
-                                            <div className="flex flex-col gap-1">
-                                                <span className="font-semibold text-zinc-900 dark:text-zinc-50">
+                                            <span className="min-w-0">
+                                                <span className="block truncate text-foreground">
                                                     {child.name}
                                                 </span>
                                                 <span className="text-xs text-muted-foreground">
@@ -558,17 +640,18 @@ export default function OrganizationShow({
                                                     {child.organization_type
                                                         ?.name || '-'}
                                                 </span>
-                                            </div>
-                                            <ChevronRight className="h-4 w-4 text-muted-foreground transition-colors group-hover:text-foreground" />
+                                            </span>
+                                            <ChevronRight className="size-4 shrink-0 text-muted-foreground transition-transform group-hover:translate-x-0.5" />
                                         </Link>
-                                    ))}
-                                </div>
-                            ) : (
-                                <p className="mt-4 text-sm text-muted-foreground">
+                                    </li>
+                                ))}
+                            </ol>
+                            {children.length === 0 && (
+                                <p className="mt-3 text-xs text-muted-foreground">
                                     {__('No sub-organizations found.')}
                                 </p>
                             )}
-                        </div>
+                        </SectionCard>
                     </div>
                 </div>
             </div>
@@ -577,23 +660,21 @@ export default function OrganizationShow({
                 open={isCreatingPosition}
                 onOpenChange={setIsCreatingPosition}
             >
-                <DialogContent className="rounded-2xl border bg-white p-0 shadow-lg sm:max-w-2xl dark:border-zinc-800 dark:bg-zinc-900">
+                <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-2xl">
                     <DialogHeader>
-                        <div className="rounded-t-2xl border-b px-6 py-5 dark:border-zinc-800">
-                            <DialogTitle className="text-xl font-bold text-zinc-900 dark:text-zinc-50">
-                                {__('Add Position to Organization')}
-                            </DialogTitle>
-                            <DialogDescription className="mt-1">
-                                {__(
-                                    'Choose a position and adjust the organization-specific grade, job value, and CG values.',
-                                )}
-                            </DialogDescription>
-                        </div>
+                        <DialogTitle>
+                            {__('Add Position to Organization')}
+                        </DialogTitle>
+                        <DialogDescription>
+                            {__(
+                                'Choose a position and adjust the organization-specific grade, job value, and CG values.',
+                            )}
+                        </DialogDescription>
                     </DialogHeader>
 
                     <form
                         onSubmit={submitCreateOrganizationPosition}
-                        className="grid gap-5 p-6"
+                        className="grid gap-5"
                     >
                         <div className="grid gap-2">
                             <Label htmlFor="create_position_id">
@@ -692,7 +773,7 @@ export default function OrganizationShow({
                             </div>
                         </div>
 
-                        <div className="flex items-center gap-3 rounded-xl border bg-zinc-50 px-4 py-3 dark:border-zinc-800 dark:bg-zinc-950/30">
+                        <div className="flex items-center gap-3 rounded-md border bg-muted/40 px-4 py-3">
                             <Switch
                                 id="create_is_active"
                                 checked={createForm.data.is_active}
@@ -713,7 +794,7 @@ export default function OrganizationShow({
                         </div>
                         <InputError message={createForm.errors.is_active} />
 
-                        <DialogFooter className="border-t pt-4 dark:border-zinc-800">
+                        <DialogFooter>
                             <Button
                                 type="button"
                                 variant="outline"
@@ -741,23 +822,21 @@ export default function OrganizationShow({
                     !open && setEditingOrganizationPosition(null)
                 }
             >
-                <DialogContent className="rounded-2xl border bg-white p-0 shadow-lg sm:max-w-2xl dark:border-zinc-800 dark:bg-zinc-900">
+                <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-2xl">
                     <DialogHeader>
-                        <div className="rounded-t-2xl border-b px-6 py-5 dark:border-zinc-800">
-                            <DialogTitle className="text-xl font-bold text-zinc-900 dark:text-zinc-50">
-                                {__('Edit Organization Position')}
-                            </DialogTitle>
-                            <DialogDescription className="mt-1">
-                                {__(
-                                    'Update the position assignment values for this organization.',
-                                )}
-                            </DialogDescription>
-                        </div>
+                        <DialogTitle>
+                            {__('Edit Organization Position')}
+                        </DialogTitle>
+                        <DialogDescription>
+                            {__(
+                                'Update the position assignment values for this organization.',
+                            )}
+                        </DialogDescription>
                     </DialogHeader>
 
                     <form
                         onSubmit={submitEditOrganizationPosition}
-                        className="grid gap-5 p-6"
+                        className="grid gap-5"
                     >
                         <div className="grid gap-2">
                             <Label htmlFor="edit_position_id">
@@ -854,7 +933,7 @@ export default function OrganizationShow({
                             </div>
                         </div>
 
-                        <div className="flex items-center gap-3 rounded-xl border bg-zinc-50 px-4 py-3 dark:border-zinc-800 dark:bg-zinc-950/30">
+                        <div className="flex items-center gap-3 rounded-md border bg-muted/40 px-4 py-3">
                             <Switch
                                 id="edit_is_active"
                                 checked={editForm.data.is_active}
@@ -875,7 +954,7 @@ export default function OrganizationShow({
                         </div>
                         <InputError message={editForm.errors.is_active} />
 
-                        <DialogFooter className="border-t pt-4 dark:border-zinc-800">
+                        <DialogFooter>
                             <Button
                                 type="button"
                                 variant="outline"
@@ -902,7 +981,7 @@ export default function OrganizationShow({
                     !open && setDeletingOrganizationPosition(null)
                 }
             >
-                <DialogContent className="rounded-2xl border bg-white sm:max-w-md dark:border-zinc-800 dark:bg-zinc-900">
+                <DialogContent className="sm:max-w-md">
                     <DialogHeader>
                         <DialogTitle>
                             {__('Remove Position from Organization')}
@@ -946,7 +1025,7 @@ OrganizationShow.layout = {
     breadcrumbs: [
         {
             title: __('Organizations'),
-            href: organizationsIndex(),
+            href: organizationsStructure(),
         },
         {
             title: __('Detail'),
