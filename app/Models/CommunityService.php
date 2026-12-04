@@ -38,6 +38,8 @@ class CommunityService extends Model
         'end_date',
         'funding_source',
         'status',
+        'source',
+        'source_id',
     ];
 
     /**

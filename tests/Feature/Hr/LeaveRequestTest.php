@@ -48,91 +48,44 @@ test('can submit a leave request with two levels of approval', function () {
     expect($leaveRequest->leaveApprovals->where('level', 2)->first()->approver_id)->toBe($this->approver2->id);
 });
 
-test('can approve a leave request level 1', function () {
-    $leaveRequest = LeaveRequest::create([
-        'employee_id' => $this->employee->id,
-        'leave_type_id' => $this->leaveType->id,
-        'start_date' => now()->addDay(),
-        'end_date' => now()->addDays(3),
-        'total_days' => 3,
-        'reason' => 'Vacation',
-        'status' => 'pending',
-    ]);
+test('HR can no longer approve or reject a leave request', function () {
+    $leaveRequest = LeaveRequest::factory()->create(['status' => 'pending']);
 
-    $leaveRequest->leaveApprovals()->createMany([
-        ['approver_id' => $this->approver1->id, 'level' => 1, 'status' => 'pending'],
-        ['approver_id' => $this->approver2->id, 'level' => 2, 'status' => 'pending'],
-    ]);
+    $this->actingAs($this->user)
+        ->post("/leave-requests/{$leaveRequest->id}/approve")
+        ->assertNotFound();
 
-    $response = $this->actingAs($this->user)
-        ->post(route('leave-requests.approve', $leaveRequest), [
-            'notes' => 'Level 1 approved',
-        ]);
+    $this->actingAs($this->user)
+        ->post("/leave-requests/{$leaveRequest->id}/reject")
+        ->assertNotFound();
 
-    $response->assertRedirect();
-
-    $approval1 = $leaveRequest->leaveApprovals()->where('level', 1)->first();
-    expect($approval1->status)->toBe('approved');
-    expect($approval1->notes)->toBe('Level 1 approved');
-
-    $leaveRequest->refresh();
-    expect($leaveRequest->status)->toBe('pending'); // Still pending until level 2
+    expect($leaveRequest->refresh()->status)->toBe('pending');
 });
 
-test('can approve a leave request level 2 and finalize', function () {
-    $leaveRequest = LeaveRequest::create([
-        'employee_id' => $this->employee->id,
-        'leave_type_id' => $this->leaveType->id,
-        'start_date' => now()->addDay(),
-        'end_date' => now()->addDays(3),
-        'total_days' => 3,
-        'reason' => 'Vacation',
-        'status' => 'pending',
-    ]);
+test('HR can download a submitted leave request form but not a draft', function () {
+    $submitted = LeaveRequest::factory()->create(['leave_type_id' => $this->leaveType->id, 'status' => 'approved']);
+    $draft = LeaveRequest::factory()->create(['leave_type_id' => $this->leaveType->id, 'status' => 'draft']);
 
-    $leaveRequest->leaveApprovals()->createMany([
-        ['approver_id' => $this->approver1->id, 'level' => 1, 'status' => 'approved', 'action_date' => now()],
-        ['approver_id' => $this->approver2->id, 'level' => 2, 'status' => 'pending'],
-    ]);
+    $this->actingAs($this->user)
+        ->get(route('leave-requests.pdf', $submitted))
+        ->assertOk()
+        ->assertDownload();
 
-    $response = $this->actingAs($this->user)
-        ->post(route('leave-requests.approve', $leaveRequest), [
-            'notes' => 'Level 2 approved',
-        ]);
-
-    $response->assertRedirect();
-
-    $approval2 = $leaveRequest->leaveApprovals()->where('level', 2)->first();
-    expect($approval2->status)->toBe('approved');
-
-    $leaveRequest->refresh();
-    expect($leaveRequest->status)->toBe('approved');
-    expect($leaveRequest->approved_at)->not->toBeNull();
+    $this->actingAs($this->user)
+        ->get(route('leave-requests.pdf', $draft))
+        ->assertNotFound();
 });
 
-test('can reject a leave request', function () {
-    $leaveRequest = LeaveRequest::create([
-        'employee_id' => $this->employee->id,
-        'leave_type_id' => $this->leaveType->id,
-        'start_date' => now()->addDay(),
-        'end_date' => now()->addDays(3),
-        'total_days' => 3,
-        'reason' => 'Vacation',
-        'status' => 'pending',
-    ]);
+test('HR can delete an undecided leave request but not a processed one', function (string $status, bool $deleted) {
+    $leaveRequest = LeaveRequest::factory()->create(['leave_type_id' => $this->leaveType->id, 'status' => $status]);
 
-    $leaveRequest->leaveApprovals()->create([
-        'approver_id' => $this->approver1->id, 'level' => 1, 'status' => 'pending',
-    ]);
+    $this->actingAs($this->user)->delete(route('leave-requests.destroy', $leaveRequest));
 
-    $response = $this->actingAs($this->user)
-        ->post(route('leave-requests.reject', $leaveRequest), [
-            'notes' => 'Rejected reason',
-        ]);
-
-    $response->assertRedirect();
-
-    $leaveRequest->refresh();
-    expect($leaveRequest->status)->toBe('rejected');
-    expect($leaveRequest->leaveApprovals()->first()->status)->toBe('rejected');
-});
+    expect(LeaveRequest::whereKey($leaveRequest->id)->exists())->toBe(! $deleted);
+})->with([
+    'pending' => ['pending', true],
+    'cancelled' => ['cancelled', true],
+    'approved' => ['approved', false],
+    'rejected' => ['rejected', false],
+    'postponed' => ['postponed', false],
+]);

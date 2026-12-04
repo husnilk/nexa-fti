@@ -2,16 +2,20 @@
 
 namespace App\Http\Controllers;
 
+use App\Exports\BookExport;
 use App\Http\Controllers\Academic\Concerns\ListsPeople;
 use App\Http\Requests\BookStoreRequest;
 use App\Http\Requests\BookUpdateRequest;
 use App\Models\Book;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Inertia\Inertia;
 use Inertia\Response;
+use Maatwebsite\Excel\Facades\Excel;
+use Symfony\Component\HttpFoundation\BinaryFileResponse;
 
 class BookController extends Controller
 {
@@ -19,8 +23,8 @@ class BookController extends Controller
 
     public function __construct()
     {
-        $this->middleware('permission:book.view')->only(['index', 'show']);
-        $this->middleware('permission:book.manage')->except(['index', 'show']);
+        $this->middleware('permission:book.view')->only(['index', 'show', 'export']);
+        $this->middleware('permission:book.manage')->except(['index', 'show', 'export']);
     }
 
     /**
@@ -28,18 +32,12 @@ class BookController extends Controller
      */
     public function index(Request $request): Response
     {
-        $search = trim((string) $request->input('search', ''));
-        $type = trim((string) $request->input('type', ''));
+        $search = $request->string('search')->trim()->value();
+        $type = $request->string('type')->trim()->value();
         $perPage = $this->perPage($request);
 
-        $books = Book::query()
+        $books = $this->filteredBooks($search, $type)
             ->with('authors:id,name')
-            ->when($search !== '', fn ($query) => $query->where(fn ($query) => $query
-                ->where('title', 'like', "%{$search}%")
-                ->orWhere('publisher', 'like', "%{$search}%")
-                ->orWhere('isbn', 'like', "%{$search}%")
-                ->orWhereHas('authors', fn ($query) => $query->where('name', 'like', "%{$search}%"))))
-            ->when($type !== '', fn ($query) => $query->where('type', $type))
             ->orderByDesc('publication_year')
             ->latest()
             ->paginate($perPage)
@@ -61,6 +59,41 @@ class BookController extends Controller
                 'per_page' => $perPage,
             ],
         ]);
+    }
+
+    /**
+     * Download the authored books matching the list filters (search and type)
+     * as an Excel sheet.
+     */
+    public function export(Request $request): BinaryFileResponse
+    {
+        $search = $request->string('search')->trim()->value();
+        $type = $request->string('type')->trim()->value();
+
+        $books = $this->filteredBooks($search, $type)
+            ->orderByDesc('publication_year')
+            ->orderBy('title');
+
+        return Excel::download(
+            new BookExport($books),
+            str(__('Authored Books').' '.now()->format('Y-m-d'))->slug()->append('.xlsx')->toString(),
+        );
+    }
+
+    /**
+     * Scope the books query by search term and book type.
+     *
+     * @return Builder<Book>
+     */
+    private function filteredBooks(string $search, string $type): Builder
+    {
+        return Book::query()
+            ->when($search !== '', fn (Builder $query) => $query->where(fn (Builder $query) => $query
+                ->where('title', 'like', "%{$search}%")
+                ->orWhere('publisher', 'like', "%{$search}%")
+                ->orWhere('isbn', 'like', "%{$search}%")
+                ->orWhereHas('authors', fn (Builder $query) => $query->where('name', 'like', "%{$search}%"))))
+            ->when($type !== '', fn (Builder $query) => $query->where('type', $type));
     }
 
     public function store(BookStoreRequest $request): RedirectResponse

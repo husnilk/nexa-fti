@@ -3,8 +3,9 @@
 namespace Database\Factories;
 
 use App\Models\EmployeeType;
-use App\Models\EmploymentContract;
 use App\Models\EmploymentType;
+use Database\Seeders\EmployeeTypeSeeder;
+use Database\Seeders\EmploymentContractSeeder;
 use Illuminate\Database\Eloquent\Factories\Factory;
 
 /**
@@ -20,8 +21,13 @@ class EmploymentTypeFactory extends Factory
     public function definition(): array
     {
         return [
-            'employee_type_id' => EmployeeType::factory(),
-            'employment_contract_id' => EmploymentContract::factory(),
+            // Reuse the faculty's employee types (see EmployeeTypeSeeder) instead of inventing new ones.
+            'employee_type_id' => fn (): string => EmployeeType::query()->firstOrCreate([
+                'name' => fake()->randomElement(array_keys(EmployeeTypeSeeder::TYPES)),
+            ])->id,
+            'employment_contract_id' => fn (): int => EmploymentContractSeeder::findOrCreate(
+                fake()->randomElement(array_keys(EmploymentContractSeeder::CONTRACTS)),
+            )->id,
         ];
     }
 }

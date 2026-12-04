@@ -2,6 +2,7 @@ import { Head, router, usePage } from '@inertiajs/react';
 import {
     CircleCheck,
     CircleDashed,
+    Download,
     Eye,
     HeartHandshake,
     Loader,
@@ -11,7 +12,6 @@ import {
     Trash2,
 } from 'lucide-react';
 import { useEffect, useState } from 'react';
-import CommunityServiceController from '@/actions/App/Http/Controllers/Academic/CommunityServiceController';
 import type { Paginated } from '@/components/management-ui';
 import {
     EmptyState,
@@ -50,6 +50,8 @@ import {
     projectStatuses,
 } from '@/pages/research/components/academic-utils';
 import {
+    destroy as serviceDestroy,
+    exportMethod as serviceExport,
     index as serviceIndex,
     show as serviceShow,
 } from '@/routes/community-services';
@@ -126,7 +128,7 @@ export default function CommunityServiceIndex({
             return;
         }
 
-        router.delete(CommunityServiceController.destroy.url(deleting.id), {
+        router.delete(serviceDestroy.url(deleting.id), {
             preserveScroll: true,
             onStart: () => setIsDeleting(true),
             onFinish: () => {
@@ -150,15 +152,40 @@ export default function CommunityServiceIndex({
                     )}
                     icon={<HeartHandshake />}
                     actions={
-                        mayManage && (
+                        <>
                             <Button
-                                onClick={() => openForm(null)}
+                                variant="outline"
+                                asChild
                                 className="cursor-pointer gap-2"
                             >
-                                <Plus className="size-4" />
-                                {__('Add Community Service')}
+                                <a
+                                    href={
+                                        serviceExport({
+                                            query: {
+                                                search:
+                                                    search.trim() || undefined,
+                                                status:
+                                                    status === 'all'
+                                                        ? undefined
+                                                        : status,
+                                            },
+                                        }).url
+                                    }
+                                >
+                                    <Download className="size-4" />
+                                    {__('Download Excel')}
+                                </a>
                             </Button>
-                        )
+                            {mayManage && (
+                                <Button
+                                    onClick={() => openForm(null)}
+                                    className="cursor-pointer gap-2"
+                                >
+                                    <Plus className="size-4" />
+                                    {__('Add Community Service')}
+                                </Button>
+                            )}
+                        </>
                     }
                 />
 

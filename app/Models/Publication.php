@@ -39,6 +39,8 @@ class Publication extends Model
         'url',
         'abstract',
         'research_id',
+        'source',
+        'source_id',
     ];
 
     /**

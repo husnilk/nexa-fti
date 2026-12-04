@@ -21,6 +21,9 @@ import type { AccountEmployee } from '@/types/account';
 /**
  * Searchable employee picker; matches on name, employee number and organization.
  * With `clearLabel` it also offers an entry that clears the choice.
+ *
+ * The popover is modal so its list can be scrolled and clicked inside a
+ * dialog, whose scroll lock otherwise blocks it.
  */
 export function EmployeeCombobox({
     id,
@@ -41,7 +44,7 @@ export function EmployeeCombobox({
     const selected = employees.find((employee) => employee.id === value);
 
     return (
-        <Popover open={open} onOpenChange={setOpen}>
+        <Popover open={open} onOpenChange={setOpen} modal>
             <PopoverTrigger asChild>
                 <Button
                     id={id}

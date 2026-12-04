@@ -4,11 +4,9 @@ import {
     ClipboardCheck,
     Clock,
     FileText,
-    Hash,
     Hourglass,
     Pencil,
     Trash2,
-    User,
 } from 'lucide-react';
 import type { FormEvent } from 'react';
 import { useState } from 'react';
@@ -44,20 +42,21 @@ import type { OvertimeRequest } from '@/types';
 type PageProps = {
     overtimeRequest: OvertimeRequest;
     currentEmployeeId: string;
+    /** The requester may still edit or cancel: pending and no approver has decided yet. */
+    canModify: boolean;
 };
 
 export default function PersonalOvertimeRequestShow({
     overtimeRequest,
     currentEmployeeId,
+    canModify,
 }: PageProps) {
     const [cancelOpen, setCancelOpen] = useState(false);
     const [isCancelling, setIsCancelling] = useState(false);
     const [reportOpen, setReportOpen] = useState(false);
     const [viewReportOpen, setViewReportOpen] = useState(false);
 
-    const isSubmitter = currentEmployeeId === overtimeRequest.submitted_by;
     const isPending = overtimeRequest.status === 'pending';
-    const canModify = isSubmitter && isPending;
     const myMemberRecord = overtimeRequest.members?.find(
         (member) => member.employee_id === currentEmployeeId,
     );
@@ -130,27 +129,6 @@ export default function PersonalOvertimeRequestShow({
                             />
                         </div>
                         <div className="flex flex-wrap items-center gap-x-5 gap-y-1 text-sm text-muted-foreground">
-                            <span className="inline-flex items-center gap-1.5">
-                                <Hash className="size-3.5" />
-                                <span className="font-mono">
-                                    {overtimeRequest.request_number}
-                                </span>
-                            </span>
-                            {overtimeRequest.requester && (
-                                <span className="inline-flex items-center gap-1.5">
-                                    <User className="size-3.5" />
-                                    {overtimeRequest.requester.name}
-                                </span>
-                            )}
-                            {overtimeRequest.submitted_at && (
-                                <span>
-                                    {__('Submitted :date', {
-                                        date: formatDateTime(
-                                            overtimeRequest.submitted_at,
-                                        ),
-                                    })}
-                                </span>
-                            )}
                             {isPending && (
                                 <span className="inline-flex items-center gap-1.5 text-amber-700 dark:text-amber-400">
                                     <Hourglass className="size-3.5" />

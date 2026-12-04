@@ -35,6 +35,12 @@ type PageProps = {
 };
 
 /** How many leave requests and balances use a leave type. */
+function formatQuota(count: number, unit: LeaveType['unit_quota']): string {
+    return unit === 'MONTHS'
+        ? __(':count months', { count })
+        : __(':count days', { count });
+}
+
 function usageOf(type: LeaveType): number {
     return (type.leave_requests_count ?? 0) + (type.leave_balances_count ?? 0);
 }
@@ -157,8 +163,8 @@ export default function LeaveTypeIndex({ leaveTypes }: PageProps) {
                             <tr className={tableHeadRowClass}>
                                 <th className="w-28 px-6 py-3">{__('Code')}</th>
                                 <th className="px-6 py-3">{__('Name')}</th>
-                                <th className="w-36 px-6 py-3 text-right">
-                                    {__('Default Quota')}
+                                <th className="w-44 px-6 py-3 text-right">
+                                    {__('Quota')}
                                 </th>
                                 <th className="w-40 px-6 py-3">
                                     {__('Attachment')}
@@ -249,9 +255,31 @@ export default function LeaveTypeIndex({ leaveTypes }: PageProps) {
                                             )}
                                         </td>
                                         <td className="px-6 py-4 text-right text-foreground tabular-nums">
-                                            {__(':count days', {
-                                                count: type.default_quota,
-                                            })}
+                                            {formatQuota(
+                                                type.default_quota,
+                                                type.unit_quota,
+                                            )}
+                                            {type.max_quota >
+                                                type.default_quota && (
+                                                <p className="text-xs text-muted-foreground">
+                                                    {__('max :quota', {
+                                                        quota: formatQuota(
+                                                            type.max_quota,
+                                                            type.unit_quota,
+                                                        ),
+                                                    })}
+                                                </p>
+                                            )}
+                                            {type.rollover_quota > 0 && (
+                                                <p className="text-xs text-muted-foreground">
+                                                    {__('rollover :quota', {
+                                                        quota: formatQuota(
+                                                            type.rollover_quota,
+                                                            type.unit_quota,
+                                                        ),
+                                                    })}
+                                                </p>
+                                            )}
                                         </td>
                                         <td className="px-6 py-4">
                                             {type.requires_attachment ? (

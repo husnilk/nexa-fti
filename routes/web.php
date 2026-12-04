@@ -80,6 +80,7 @@ use App\Http\Controllers\Hr\HolidayController;
 use App\Http\Controllers\Hr\LeaveRequestController;
 use App\Http\Controllers\Hr\LeaveTypeController;
 use App\Http\Controllers\Hr\NomenclatureClassificationHistoryController;
+use App\Http\Controllers\Hr\OvertimeReportController;
 use App\Http\Controllers\Hr\OvertimeRequestController;
 use App\Http\Controllers\Hr\SisterAccountController;
 use App\Http\Controllers\Hr\StudentController;
@@ -102,6 +103,8 @@ use App\Http\Controllers\MeetingMinuteController;
 use App\Http\Controllers\MeetingParticipantController;
 use App\Http\Controllers\MeetingRefreshmentItemController;
 use App\Http\Controllers\MeetingRefreshmentRequestController;
+use App\Http\Controllers\MyAttendanceController;
+use App\Http\Controllers\MyProfileController;
 use App\Http\Controllers\OvertimeApprovalController;
 use App\Http\Controllers\PersonalLeaveRequestController;
 use App\Http\Controllers\PersonalOvertimeRequestController;
@@ -169,6 +172,8 @@ if (config('app.debug')) {
 
 Route::middleware(['auth', 'verified'])->group(function () {
     Route::get('dashboard', DashboardController::class)->middleware('permission:dashboard.view')->name('dashboard');
+    Route::get('my-profile', MyProfileController::class)->middleware('permission:personal.view')->name('my-profile');
+    Route::get('my-attendances', [MyAttendanceController::class, 'index'])->name('my-attendances.index');
 
     Route::resource('users', UserController::class);
     Route::patch('users/{user}/toggle-status', [UserController::class, 'toggleStatus'])
@@ -233,6 +238,7 @@ Route::middleware(['auth', 'verified'])->group(function () {
             ->scoped(['employee_account' => 'id']);
 
         Route::get('sister-accounts', [SisterAccountController::class, 'index'])->name('sister-accounts.index');
+        Route::get('sister-accounts/export', [SisterAccountController::class, 'export'])->name('sister-accounts.export');
         Route::post('sister-accounts/sync', [SisterAccountController::class, 'sync'])->name('sister-accounts.sync');
     });
     Route::resource('students', StudentController::class);
@@ -245,10 +251,11 @@ Route::middleware(['auth', 'verified'])->group(function () {
 
     Route::resource('leave-types', LeaveTypeController::class)->only(['index', 'store', 'update', 'destroy']);
     Route::resource('employee-ranks', EmployeeRankController::class);
+    Route::get('leave-requests/{leave_request}/pdf', [LeaveRequestController::class, 'pdf'])->name('leave-requests.pdf');
     Route::resource('leave-requests', LeaveRequestController::class)->only(['index', 'store', 'show', 'destroy']);
-    Route::post('leave-requests/{leave_request}/approve', [LeaveRequestController::class, 'approve'])->name('leave-requests.approve');
-    Route::post('leave-requests/{leave_request}/reject', [LeaveRequestController::class, 'reject'])->name('leave-requests.reject');
-    Route::resource('personal-leave-requests', PersonalLeaveRequestController::class)->only(['index', 'store', 'show']);
+    Route::resource('personal-leave-requests', PersonalLeaveRequestController::class)->only(['index', 'create', 'store', 'show', 'edit', 'update']);
+    Route::post('personal-leave-requests/{personal_leave_request}/cancel', [PersonalLeaveRequestController::class, 'cancel'])->name('personal-leave-requests.cancel');
+    Route::get('personal-leave-requests/{personal_leave_request}/pdf', [PersonalLeaveRequestController::class, 'pdf'])->name('personal-leave-requests.pdf');
     Route::resource('personal-overtime-requests', PersonalOvertimeRequestController::class);
     Route::get('personal-overtime-requests/{personal_overtime_request}/report', [PersonalOvertimeRequestController::class, 'report'])->name('personal-overtime-requests.report');
     Route::post('personal-overtime-requests/{personal_overtime_request}/complete', [PersonalOvertimeRequestController::class, 'complete'])->name('personal-overtime-requests.complete');
@@ -260,20 +267,22 @@ Route::middleware(['auth', 'verified'])->group(function () {
         Route::get('leave-approvals/{leave_request}', [LeaveApprovalController::class, 'show'])->name('leave-approvals.show');
         Route::post('leave-approvals/{leave_request}/approve', [LeaveApprovalController::class, 'approve'])->name('leave-approvals.approve');
         Route::post('leave-approvals/{leave_request}/reject', [LeaveApprovalController::class, 'reject'])->name('leave-approvals.reject');
+        Route::post('leave-approvals/{leave_request}/postpone', [LeaveApprovalController::class, 'postpone'])->name('leave-approvals.postpone');
+        Route::post('leave-approvals/{leave_request}/modify', [LeaveApprovalController::class, 'modify'])->name('leave-approvals.modify');
     });
 
-    Route::middleware('permission:overtime.approval')->group(function () {
+    Route::middleware('permission:personal.view|personal.manage|overtime.approval')->group(function () {
         Route::get('overtime-approvals', [OvertimeApprovalController::class, 'index'])->name('overtime-approvals.index');
         Route::get('overtime-approvals/{overtime_request}', [OvertimeApprovalController::class, 'show'])->name('overtime-approvals.show');
         Route::post('overtime-approvals/{overtime_request}/approve', [OvertimeApprovalController::class, 'approve'])->name('overtime-approvals.approve');
         Route::post('overtime-approvals/{overtime_request}/reject', [OvertimeApprovalController::class, 'reject'])->name('overtime-approvals.reject');
     });
 
+    Route::get('overtime-reports', [OvertimeReportController::class, 'index'])->name('overtime-reports.index');
+    Route::get('overtime-reports/export', [OvertimeReportController::class, 'export'])->name('overtime-reports.export');
     Route::resource('overtime-requests', OvertimeRequestController::class)->only(['index', 'store', 'show', 'destroy']);
     Route::resource('trainings', TrainingController::class)->except(['create', 'edit']);
     Route::resource('certifications', CertificationController::class)->except(['create', 'edit']);
-    Route::post('overtime-requests/{overtime_request}/approve', [OvertimeRequestController::class, 'approve'])->name('overtime-requests.approve');
-    Route::post('overtime-requests/{overtime_request}/reject', [OvertimeRequestController::class, 'reject'])->name('overtime-requests.reject');
 
     Route::post('employee-position-histories', [EmployeePositionHistoryController::class, 'store'])->name('employee-position-histories.store');
     Route::patch('employee-position-histories/{history}', [EmployeePositionHistoryController::class, 'update'])->name('employee-position-histories.update');
@@ -330,12 +339,17 @@ Route::middleware(['auth', 'verified'])->group(function () {
         ->middleware('permission:account.manage')
         ->name('permissions.destroy');
 
+    // Registered before the resource so 'export' is not read as a research id.
+    Route::get('research/export', [ResearchController::class, 'export'])->name('research.export');
     Route::resource('research', ResearchController::class)->except(['create', 'edit']);
     Route::resource('research-members', ResearchMemberController::class)->only(['store', 'update', 'destroy']);
+    Route::get('community-services/export', [CommunityServiceController::class, 'export'])->name('community-services.export');
     Route::resource('community-services', CommunityServiceController::class)->except(['create', 'edit']);
     Route::resource('community-service-members', CommunityServiceMemberController::class)->only(['store', 'update', 'destroy']);
+    Route::get('publications/export', [PublicationController::class, 'export'])->name('publications.export');
     Route::resource('publications', PublicationController::class)->except(['create', 'edit']);
     Route::resource('publication-authors', PublicationAuthorController::class)->only(['store', 'update', 'destroy']);
+    Route::get('books/export', [BookController::class, 'export'])->name('books.export');
     Route::resource('books', BookController::class)->except(['create', 'edit']);
 
     // Asset & Facilities Module

@@ -1,5 +1,7 @@
 import { Head, router } from '@inertiajs/react';
 import {
+    CalendarClock,
+    CalendarCog,
     CircleCheck,
     CircleX,
     ClipboardCheck,
@@ -9,9 +11,6 @@ import {
     MoreHorizontal,
 } from 'lucide-react';
 import { useEffect, useState } from 'react';
-import LeaveApprovalController from '@/actions/App/Http/Controllers/LeaveApprovalController';
-import type { ApprovalDecision } from '@/components/approval-decision-dialog';
-import { ApprovalDecisionDialog } from '@/components/approval-decision-dialog';
 import type { Paginated } from '@/components/management-ui';
 import {
     EmptyState,
@@ -50,6 +49,8 @@ import {
     isMyTurn,
     myApproval,
 } from '@/pages/leave-approvals/components/approval-utils';
+import type { LeaveDecision } from '@/pages/leave-approvals/components/leave-decision-dialog';
+import { LeaveDecisionDialog } from '@/pages/leave-approvals/components/leave-decision-dialog';
 import {
     index as leaveApprovalsIndex,
     show as leaveApprovalShow,
@@ -64,6 +65,7 @@ type PageProps = {
         awaiting: number;
         approved: number;
         rejected: number;
+        postponed: number;
         assigned: number;
     };
     currentEmployeeId: string;
@@ -86,7 +88,7 @@ export default function LeaveApprovalIndex({
 
     const [deciding, setDeciding] = useState<{
         request: LeaveRequest;
-        decision: ApprovalDecision;
+        decision: LeaveDecision;
     } | null>(null);
     const [decisionKey, setDecisionKey] = useState(0);
 
@@ -113,7 +115,7 @@ export default function LeaveApprovalIndex({
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [currentSearch, debouncedSearch]);
 
-    function decide(request: LeaveRequest, decision: ApprovalDecision): void {
+    function decide(request: LeaveRequest, decision: LeaveDecision): void {
         setDecisionKey((key) => key + 1);
         setDeciding({ request, decision });
     }
@@ -151,6 +153,13 @@ export default function LeaveApprovalIndex({
                         label={__('Rejected by Me')}
                         icon={<CircleX className="size-5" />}
                         value={summary.rejected}
+                        hint={
+                            summary.postponed > 0
+                                ? __(':count postponed', {
+                                      count: summary.postponed,
+                                  })
+                                : undefined
+                        }
                     />
                     <Stat
                         label={__('All Assigned')}
@@ -411,6 +420,34 @@ export default function LeaveApprovalIndex({
                                                                         onSelect={() =>
                                                                             decide(
                                                                                 request,
+                                                                                'modify',
+                                                                            )
+                                                                        }
+                                                                        className="cursor-pointer"
+                                                                    >
+                                                                        <CalendarCog className="size-4" />
+                                                                        {__(
+                                                                            'Modify',
+                                                                        )}
+                                                                    </DropdownMenuItem>
+                                                                    <DropdownMenuItem
+                                                                        onSelect={() =>
+                                                                            decide(
+                                                                                request,
+                                                                                'postpone',
+                                                                            )
+                                                                        }
+                                                                        className="cursor-pointer"
+                                                                    >
+                                                                        <CalendarClock className="size-4" />
+                                                                        {__(
+                                                                            'Postpone',
+                                                                        )}
+                                                                    </DropdownMenuItem>
+                                                                    <DropdownMenuItem
+                                                                        onSelect={() =>
+                                                                            decide(
+                                                                                request,
                                                                                 'reject',
                                                                             )
                                                                         }
@@ -436,21 +473,11 @@ export default function LeaveApprovalIndex({
                 </TableCard>
             </div>
 
-            <ApprovalDecisionDialog
+            <LeaveDecisionDialog
                 key={decisionKey}
-                decision={deciding?.decision ?? null}
+                leaveRequest={deciding?.request ?? null}
+                decision={deciding?.decision ?? 'approve'}
                 onOpenChange={(open) => !open && setDeciding(null)}
-                url={
-                    deciding
-                        ? deciding.decision === 'reject'
-                            ? LeaveApprovalController.reject.url(
-                                  deciding.request.id,
-                              )
-                            : LeaveApprovalController.approve.url(
-                                  deciding.request.id,
-                              )
-                        : ''
-                }
                 description={__(
                     ':name · :type · Acting as Level :level Approver',
                     {

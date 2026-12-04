@@ -9,6 +9,8 @@ export type RequestStatus =
     | 'approved'
     | 'rejected'
     | 'completed'
+    | 'postponed'
+    | 'modified'
     | 'cancelled';
 
 const styles: Record<RequestStatus, { badge: string; dot: string }> = {
@@ -32,6 +34,14 @@ const styles: Record<RequestStatus, { badge: string; dot: string }> = {
         badge: 'border-destructive/20 bg-destructive/10 text-destructive',
         dot: 'bg-destructive',
     },
+    postponed: {
+        badge: 'border-orange-200 bg-orange-50 text-orange-700 dark:border-orange-900 dark:bg-orange-950/40 dark:text-orange-400',
+        dot: 'bg-orange-500',
+    },
+    modified: {
+        badge: 'border-sky-200 bg-sky-50 text-sky-700 dark:border-sky-900 dark:bg-sky-950/40 dark:text-sky-400',
+        dot: 'bg-sky-500',
+    },
     cancelled: {
         badge: 'text-muted-foreground',
         dot: 'bg-muted-foreground/50',
@@ -45,6 +55,8 @@ export const requestStatusLabels: Record<RequestStatus, string> = {
     approved: 'Approved',
     rejected: 'Rejected',
     completed: 'Completed',
+    postponed: 'Postponed',
+    modified: 'Approved with Changes',
     cancelled: 'Cancelled',
 };
 

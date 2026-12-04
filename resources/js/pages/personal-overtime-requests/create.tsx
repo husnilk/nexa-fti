@@ -3,18 +3,26 @@ import { ArrowLeft, Clock } from 'lucide-react';
 import PersonalOvertimeRequestController from '@/actions/App/Http/Controllers/PersonalOvertimeRequestController';
 import { PageHeader } from '@/components/management-ui';
 import { __ } from '@/lib/i18n';
-import type { EmployeeOption } from '@/pages/personal-overtime-requests/components/overtime-request-form';
+import type {
+    ApprovalRoute,
+    EmployeeOption,
+    ScheduleRules,
+} from '@/pages/personal-overtime-requests/components/overtime-request-form';
 import { OvertimeRequestForm } from '@/pages/personal-overtime-requests/components/overtime-request-form';
 import { index as personalOvertimeIndex } from '@/routes/personal-overtime-requests';
 
 type PageProps = {
     employees: EmployeeOption[];
     currentEmployeeId: string;
+    approvalRoute: ApprovalRoute;
+    scheduleRules: ScheduleRules;
 };
 
 export default function PersonalOvertimeRequestCreate({
     employees,
     currentEmployeeId,
+    approvalRoute,
+    scheduleRules,
 }: PageProps) {
     return (
         <>
@@ -40,6 +48,8 @@ export default function PersonalOvertimeRequestCreate({
                 <OvertimeRequestForm
                     employees={employees}
                     currentEmployeeId={currentEmployeeId}
+                    approvalRoute={approvalRoute}
+                    scheduleRules={scheduleRules}
                     submitUrl={PersonalOvertimeRequestController.store.url()}
                     cancelUrl={personalOvertimeIndex.url()}
                 />

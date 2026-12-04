@@ -128,7 +128,11 @@ class DashboardController extends Controller
     {
         $queues = [
             'leave' => fn (): int => $employee
-                ? LeaveApproval::query()->where('approver_id', $employee->id)->where('status', 'pending')->count()
+                ? LeaveApproval::query()
+                    ->where('approver_id', $employee->id)
+                    ->where('status', 'pending')
+                    ->whereHas('leaveRequest', fn ($query) => $query->where('status', LeaveRequest::STATUS_PENDING))
+                    ->count()
                 : 0,
             'overtime' => fn (): int => OvertimeRequest::query()->where('status', 'pending')->count(),
             'room-bookings' => fn (): int => RoomUsage::query()->where('status', 'requested')->count(),

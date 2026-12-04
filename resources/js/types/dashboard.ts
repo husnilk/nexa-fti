@@ -1,3 +1,4 @@
+import type { EmployeeActivities, EmployeeDetail } from '@/types/hr';
 /** The signed-in employee's attendance, leave and own requests. */
 export interface DashboardMyDay {
     attendance: {
@@ -127,4 +128,10 @@ export interface DashboardAcademic {
     publicationsByYear: { year: number; count: number }[] | null;
     research: DashboardStatusCounts | null;
     communityService: DashboardStatusCounts | null;
+}
+
+/** The signed-in employee's own profile, as on their employee page. */
+export interface DashboardMyProfile {
+    employee: EmployeeDetail;
+    activities: EmployeeActivities;
 }

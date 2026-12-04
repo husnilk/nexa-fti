@@ -18,6 +18,7 @@ class Holiday extends Model
     protected $fillable = [
         'date',
         'name',
+        'is_collective_leave',
     ];
 
     /**
@@ -29,6 +30,7 @@ class Holiday extends Model
     {
         return [
             'date' => 'date:Y-m-d',
+            'is_collective_leave' => 'boolean',
         ];
     }
 }

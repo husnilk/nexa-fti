@@ -4,6 +4,7 @@ import {
     BookOpen,
     Building2,
     Calendar,
+    CalendarCheck,
     ClipboardCheck,
     Clock,
     FileText,
@@ -22,6 +23,7 @@ import {
     Tags,
     Users,
     Wrench,
+    UserRound,
 } from 'lucide-react';
 import { Fragment } from 'react';
 import AppLogo from '@/components/app-logo';
@@ -39,7 +41,7 @@ import {
     SidebarSeparator,
 } from '@/components/ui/sidebar';
 import { __ } from '@/lib/i18n';
-import { dashboard } from '@/routes';
+import { dashboard, myProfile } from '@/routes';
 import { index as assignmentsIndex } from '@/routes/assignments';
 import { index as booksIndex } from '@/routes/books';
 import { index as certificationsIndex } from '@/routes/certifications';
@@ -62,6 +64,7 @@ import { index as requestIndex } from '@/routes/inventory-requests';
 import { index as leaveApprovalsIndex } from '@/routes/leave-approvals';
 import { index as leaveRequestsIndex } from '@/routes/leave-requests';
 import { index as meetingsIndex } from '@/routes/meetings';
+import { index as myAttendancesIndex } from '@/routes/my-attendances';
 import { index as organizationPositionsIndex } from '@/routes/organization-positions';
 import { structure as organizationsStructure } from '@/routes/organizations';
 import { index as overtimeApprovalsIndex } from '@/routes/overtime-approvals';
@@ -108,6 +111,12 @@ const navGroups: NavGroup[] = [
                 href: dashboard(),
                 icon: LayoutGrid,
                 permissions: ['dashboard.view'],
+            },
+            {
+                title: __('My Profile'),
+                href: myProfile(),
+                icon: UserRound,
+                permissions: ['personal.view'],
             },
         ],
     },
@@ -314,6 +323,12 @@ const navGroups: NavGroup[] = [
         label: __('Self-Service'),
         items: [
             {
+                title: __('My Attendance'),
+                href: myAttendancesIndex(),
+                icon: CalendarCheck,
+                permissions: ['personal.view', 'personal.manage'],
+            },
+            {
                 title: __('My Leave Requests'),
                 href: personalLeaveRequestsIndex(),
                 icon: FileText,
@@ -335,7 +350,11 @@ const navGroups: NavGroup[] = [
                 title: __('Overtime Approvals'),
                 href: overtimeApprovalsIndex(),
                 icon: ClipboardCheck,
-                permissions: ['overtime.approval'],
+                permissions: [
+                    'personal.view',
+                    'personal.manage',
+                    'overtime.approval',
+                ],
             },
         ],
     },

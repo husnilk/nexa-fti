@@ -5,6 +5,8 @@ import {
     CalendarX,
     ClipboardList,
     Eye,
+    FileDown,
+    FileText,
     MoreHorizontal,
     Plane,
     Plus,
@@ -50,8 +52,10 @@ import { __ } from '@/lib/i18n';
 import { formatAttendanceDate } from '@/pages/employee-attendances/components/attendance-utils';
 import { can } from '@/pages/employees/components/employee-utils';
 import { ConfirmDeleteDialog } from '@/pages/employees/components/record-ui';
+import { isDeletable } from '@/pages/leave-requests/components/leave-request-details';
 import {
     index as leaveRequestsIndex,
+    pdf as leaveRequestPdf,
     show as leaveRequestShow,
 } from '@/routes/leave-requests';
 import { index as leaveTypesIndex } from '@/routes/leave-types';
@@ -78,6 +82,7 @@ const statusOptions: LeaveStatus[] = [
     'pending',
     'approved',
     'rejected',
+    'postponed',
     'cancelled',
 ];
 
@@ -155,6 +160,7 @@ export default function LeaveRequestIndex({
 
             <div className="container mx-auto max-w-7xl space-y-6 px-4 py-8">
                 <PageHeader
+                    icon={<FileText />}
                     title={__('Leave Requests')}
                     description={__(
                         'Manage employee leave requests and approvals workflow.',
@@ -401,24 +407,42 @@ export default function LeaveRequestIndex({
                                                             <Eye className="size-4" />
                                                             {__('View')}
                                                         </DropdownMenuItem>
-                                                        {canManage && (
-                                                            <>
-                                                                <DropdownMenuSeparator />
-                                                                <DropdownMenuItem
-                                                                    onSelect={() =>
-                                                                        setDeleting(
-                                                                            request,
-                                                                        )
-                                                                    }
-                                                                    className="cursor-pointer text-destructive focus:text-destructive"
-                                                                >
-                                                                    <Trash2 className="size-4" />
-                                                                    {__(
-                                                                        'Delete',
-                                                                    )}
-                                                                </DropdownMenuItem>
-                                                            </>
-                                                        )}
+                                                        <DropdownMenuItem
+                                                            asChild
+                                                            className="cursor-pointer"
+                                                        >
+                                                            <a
+                                                                href={leaveRequestPdf.url(
+                                                                    request.id,
+                                                                )}
+                                                            >
+                                                                <FileDown className="size-4" />
+                                                                {__(
+                                                                    'Download PDF',
+                                                                )}
+                                                            </a>
+                                                        </DropdownMenuItem>
+                                                        {canManage &&
+                                                            isDeletable(
+                                                                request,
+                                                            ) && (
+                                                                <>
+                                                                    <DropdownMenuSeparator />
+                                                                    <DropdownMenuItem
+                                                                        onSelect={() =>
+                                                                            setDeleting(
+                                                                                request,
+                                                                            )
+                                                                        }
+                                                                        className="cursor-pointer text-destructive focus:text-destructive"
+                                                                    >
+                                                                        <Trash2 className="size-4" />
+                                                                        {__(
+                                                                            'Delete',
+                                                                        )}
+                                                                    </DropdownMenuItem>
+                                                                </>
+                                                            )}
                                                     </DropdownMenuContent>
                                                 </DropdownMenu>
                                             </div>

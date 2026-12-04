@@ -1,5 +1,6 @@
 <?php
 
+use App\Models\Lecturer;
 use App\Models\Organization;
 use App\Models\OrganizationType;
 use App\Models\Role;
@@ -17,9 +18,7 @@ beforeEach(function () {
     $this->admin = User::factory()->create();
     $this->admin->assignRole(Role::findOrCreate('super-admin', 'web'));
 
-    $departmentType = OrganizationType::query()
-        ->where('name', 'Departemen')
-        ->firstOrFail();
+    $departmentType = OrganizationType::query()->firstOrCreate(['name' => 'Departemen'], ['level' => 3]);
 
     $this->dept = Organization::create([
         'organization_type_id' => $departmentType->id,
@@ -32,6 +31,28 @@ test('authorized user can view student list', function () {
     actingAs($this->admin)
         ->get(route('students.index'))
         ->assertOk();
+});
+
+test('student list and profile offer the departments and advisors for the student form', function () {
+    $lecturer = Lecturer::factory()->create();
+    $student = Student::factory()->create(['department_id' => $this->dept->id, 'advisor_id' => $lecturer->id]);
+
+    actingAs($this->admin)
+        ->get(route('students.index'))
+        ->assertInertia(fn ($page) => $page
+            ->component('students/index')
+            ->where('departments', fn ($departments) => collect($departments)->contains('id', $this->dept->id))
+            ->where('advisors', fn ($advisors) => collect($advisors)->contains(fn ($advisor) => $advisor['id'] === $lecturer->id && $advisor['name'] === $lecturer->employee->name))
+        );
+
+    actingAs($this->admin)
+        ->get(route('students.show', $student))
+        ->assertInertia(fn ($page) => $page
+            ->component('students/show')
+            ->where('student.advisor.employee.name', $lecturer->employee->name)
+            ->has('departments')
+            ->has('advisors')
+        );
 });
 
 test('authorized user can create student', function () {
@@ -73,6 +94,7 @@ test('authorized user can update student', function () {
     ]);
 
     actingAs($this->admin)
+        ->from(route('students.show', $student))
         ->patchJson(route('students.update', $student), [
             'name' => 'New Name',
             'reg_no' => 'ST-OLD',
@@ -86,7 +108,7 @@ test('authorized user can update student', function () {
             'year' => 2020,
             'status' => 'inactive',
         ])
-        ->assertRedirect(route('students.index'));
+        ->assertRedirect(route('students.show', $student));
 
     $this->assertDatabaseHas('students', ['id' => $user->id, 'name' => 'New Name', 'status' => 'inactive']);
     $this->assertDatabaseHas('users', ['id' => $user->id, 'email' => 'new-email@example.com']);

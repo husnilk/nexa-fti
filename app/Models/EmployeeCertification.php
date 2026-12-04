@@ -12,7 +12,7 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Support\Facades\Storage;
 
-#[Fillable(['employee_id', 'name', 'institution', 'certification_number', 'issue_date', 'expiry_date', 'certificate_file'])]
+#[Fillable(['employee_id', 'name', 'institution', 'certification_number', 'issue_date', 'expiry_date', 'certificate_file', 'source', 'source_id'])]
 #[Appends(['certificate_url'])]
 class EmployeeCertification extends Model
 {

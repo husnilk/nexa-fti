@@ -39,6 +39,49 @@ export interface Warehouse {
     is_active?: boolean;
 }
 
+/** A warehouse in the warehouse list, with what it holds. */
+export interface WarehouseListEntry {
+    id: string;
+    name: string;
+    code: string;
+    organization_id: string;
+    description?: string | null;
+    is_active: boolean;
+    organization?: { id: string; name: string } | null;
+    /** Distinct items stocked here. */
+    inventories_count: number;
+    /** Units of every item stocked here; null when there is no stock. */
+    inventories_sum_quantity: number | string | null;
+}
+
+/** An item's stock in the warehouse shown on the warehouse page. */
+export interface WarehouseStockLine {
+    id: string;
+    item_id: string;
+    quantity: number;
+    updated_at: string;
+    item?: {
+        id: string;
+        name: string;
+        code: string;
+        unit: string;
+        minimal_quantity: number;
+    } | null;
+}
+
+/** A stock movement in the warehouse shown on the warehouse page. */
+export interface WarehouseTransaction {
+    id: string;
+    item_id: string;
+    type: 'in' | 'out' | 'adjustment';
+    quantity: number;
+    balance_after: number;
+    transaction_date: string;
+    reference?: string | null;
+    notes?: string | null;
+    item?: { id: string; name: string; code: string; unit: string } | null;
+}
+
 /** An item's stock in one warehouse. */
 export interface Inventory {
     id: string;

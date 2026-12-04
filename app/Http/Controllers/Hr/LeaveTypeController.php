@@ -70,7 +70,11 @@ class LeaveTypeController extends Controller
     }
 
     /**
-     * @return array{name: string, code: string, description: ?string, default_quota: int, requires_attachment: bool}
+     * The maximum quota, e.g. annual leave carried over from earlier years,
+     * may not be below the default quota. The rollover quota is how much of an
+     * unused quota may be carried over to the next year.
+     *
+     * @return array{name: string, code: string, description: ?string, default_quota: int, unit_quota: string, max_quota: int, rollover_quota: int, requires_attachment: bool}
      */
     private function validated(Request $request, ?LeaveType $leaveType = null): array
     {
@@ -79,6 +83,9 @@ class LeaveTypeController extends Controller
             'code' => ['required', 'string', 'max:50', Rule::unique('leave_types', 'code')->ignore($leaveType)],
             'description' => ['nullable', 'string'],
             'default_quota' => ['required', 'integer', 'min:0'],
+            'unit_quota' => ['required', Rule::in(LeaveType::QUOTA_UNITS)],
+            'max_quota' => ['required', 'integer', 'gte:default_quota'],
+            'rollover_quota' => ['required', 'integer', 'min:0'],
             'requires_attachment' => ['boolean'],
         ]);
 

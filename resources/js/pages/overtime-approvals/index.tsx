@@ -127,14 +127,14 @@ export default function OvertimeApprovalIndex({
                 <PageHeader
                     title={__('Overtime Approvals')}
                     description={__(
-                        'Review and process employee overtime requests and reports.',
+                        "Overtime requests you approve as the requester's supervisor or as the final approver.",
                     )}
                     icon={<ClipboardCheck />}
                 />
 
                 <StatGroup columns={4}>
                     <Stat
-                        label={__('Awaiting Approval')}
+                        label={__('Awaiting Your Decision')}
                         icon={<Inbox className="size-5" />}
                         value={summary.pending}
                     />
@@ -182,7 +182,7 @@ export default function OvertimeApprovalIndex({
                                 </SelectTrigger>
                                 <SelectContent>
                                     <SelectItem value="pending">
-                                        {__('Awaiting Approval')}
+                                        {__('Awaiting Your Decision')}
                                     </SelectItem>
                                     <SelectItem value="approved">
                                         {__('Approved')}
@@ -194,7 +194,7 @@ export default function OvertimeApprovalIndex({
                                         {__('Completed')}
                                     </SelectItem>
                                     <SelectItem value="all">
-                                        {__('All Requests')}
+                                        {__('All Assigned to Me')}
                                     </SelectItem>
                                 </SelectContent>
                             </Select>
@@ -256,8 +256,8 @@ export default function OvertimeApprovalIndex({
                                 </tr>
                             ) : (
                                 overtimeRequests.data.map((request) => {
-                                    const isPending =
-                                        request.status === 'pending';
+                                    const canDecide =
+                                        request.can_decide === true;
 
                                     return (
                                         <tr
@@ -369,7 +369,7 @@ export default function OvertimeApprovalIndex({
                                                                 <Eye className="size-4" />
                                                                 {__('View')}
                                                             </DropdownMenuItem>
-                                                            {isPending && (
+                                                            {canDecide && (
                                                                 <>
                                                                     <DropdownMenuSeparator />
                                                                     <DropdownMenuItem

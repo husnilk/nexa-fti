@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Hr;
 
+use App\Actions\MakeLeaveRequestForm;
 use App\Http\Controllers\Controller;
 use App\Models\Employee;
 use App\Models\LeaveRequest;
@@ -9,6 +10,7 @@ use App\Models\LeaveType;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Http\Response as HttpResponse;
 use Illuminate\Support\Facades\DB;
 use Inertia\Inertia;
 use Inertia\Response;
@@ -17,12 +19,12 @@ class LeaveRequestController extends Controller
 {
     public function __construct()
     {
-        $this->middleware('permission:leave.view')->only(['index', 'show']);
-        $this->middleware('permission:leave.manage')->only(['store', 'approve', 'reject', 'destroy']);
+        $this->middleware('permission:leave.view')->only(['index', 'show', 'pdf']);
+        $this->middleware('permission:leave.manage')->only(['store', 'destroy']);
     }
 
     /** The statuses a leave request can have, in the order the filter lists them. */
-    private const STATUSES = ['pending', 'approved', 'rejected', 'cancelled'];
+    private const STATUSES = ['pending', 'approved', 'rejected', 'postponed', 'cancelled'];
 
     /**
      * Leave requests, newest first, searchable by employee or leave type and
@@ -35,7 +37,9 @@ class LeaveRequestController extends Controller
         $status = in_array($request->query('status'), self::STATUSES, true) ? $request->query('status') : '';
         $today = today();
 
+        // Drafts are private to the employee until they are submitted.
         $leaveRequests = LeaveRequest::query()
+            ->where('status', '!=', LeaveRequest::STATUS_DRAFT)
             ->with(['employee:id,name,emp_number', 'leaveType:id,name'])
             ->when($search !== '', fn (Builder $query) => $query->where(fn (Builder $query) => $query
                 ->whereHas('employee', fn (Builder $query) => $query
@@ -126,6 +130,8 @@ class LeaveRequestController extends Controller
 
     public function show(LeaveRequest $leaveRequest): Response
     {
+        abort_if($leaveRequest->status === LeaveRequest::STATUS_DRAFT, 404);
+
         $leaveRequest->load(['employee', 'leaveType', 'leaveApprovals.approver']);
 
         return Inertia::render('leave-requests/show', [
@@ -133,90 +139,23 @@ class LeaveRequestController extends Controller
         ]);
     }
 
-    public function approve(Request $request, LeaveRequest $leaveRequest): RedirectResponse
+    /** Download the leave request as the official leave form. */
+    public function pdf(LeaveRequest $leaveRequest, MakeLeaveRequestForm $form): HttpResponse
     {
-        $validated = $request->validate([
-            'notes' => 'nullable|string',
-        ]);
+        abort_if($leaveRequest->status === LeaveRequest::STATUS_DRAFT, 404);
 
-        // In a real app, we'd check if the current user is the actual approver for the current level
-        // For now, we'll assume the managing user is acting on behalf of the approver or is an admin
-
-        $currentApproval = $leaveRequest->leaveApprovals()
-            ->where('status', 'pending')
-            ->orderBy('level')
-            ->first();
-
-        if (! $currentApproval) {
-            Inertia::flash('toast', ['type' => 'error', 'message' => __('No pending approval found.')]);
-
-            return back();
-        }
-
-        DB::transaction(function () use ($leaveRequest, $currentApproval, $validated) {
-            $currentApproval->update([
-                'status' => 'approved',
-                'notes' => $validated['notes'] ?? null,
-                'action_date' => now(),
-            ]);
-
-            // If it's the last level, mark the request as approved
-            $nextApproval = $leaveRequest->leaveApprovals()
-                ->where('status', 'pending')
-                ->where('level', '>', $currentApproval->level)
-                ->first();
-
-            if (! $nextApproval) {
-                $leaveRequest->update([
-                    'status' => 'approved',
-                    'approved_at' => now(),
-                ]);
-            }
-        });
-
-        Inertia::flash('toast', ['type' => 'success', 'message' => __('Leave request approved for level :level', ['level' => $currentApproval->level])]);
-
-        return back();
+        return $form->download($leaveRequest);
     }
 
-    public function reject(Request $request, LeaveRequest $leaveRequest): RedirectResponse
-    {
-        $validated = $request->validate([
-            'notes' => 'required|string',
-        ]);
-
-        $currentApproval = $leaveRequest->leaveApprovals()
-            ->where('status', 'pending')
-            ->orderBy('level')
-            ->first();
-
-        if (! $currentApproval) {
-            Inertia::flash('toast', ['type' => 'error', 'message' => __('No pending approval found.')]);
-
-            return back();
-        }
-
-        DB::transaction(function () use ($leaveRequest, $currentApproval, $validated) {
-            $currentApproval->update([
-                'status' => 'rejected',
-                'notes' => $validated['notes'] ?? null,
-                'action_date' => now(),
-            ]);
-
-            $leaveRequest->update([
-                'status' => 'rejected',
-            ]);
-
-            // Any remaining levels are also marked as rejected (implicit) or stayed pending
-        });
-
-        Inertia::flash('toast', ['type' => 'success', 'message' => __('Leave request rejected.')]);
-
-        return back();
-    }
-
+    /** Delete a request no approver has decided on; a processed request is kept as a record. */
     public function destroy(LeaveRequest $leaveRequest): RedirectResponse
     {
+        if ($leaveRequest->isProcessed()) {
+            Inertia::flash('toast', ['type' => 'error', 'message' => __('A processed leave request cannot be deleted.')]);
+
+            return back();
+        }
+
         $leaveRequest->delete();
 
         Inertia::flash('toast', ['type' => 'success', 'message' => __('Leave request deleted.')]);

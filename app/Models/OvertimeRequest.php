@@ -62,8 +62,9 @@ class OvertimeRequest extends Model
         return $this->hasMany(OvertimeRequestMember::class);
     }
 
+    /** The approval route, one row per level, lowest level first. */
     public function approvalLogs(): HasMany
     {
-        return $this->hasMany(OvertimeApprovalLog::class);
+        return $this->hasMany(OvertimeApprovalLog::class)->orderBy('level');
     }
 }

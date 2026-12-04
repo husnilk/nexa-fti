@@ -38,6 +38,8 @@ class Research extends Model
         'funding_source',
         'budget',
         'status',
+        'source',
+        'source_id',
     ];
 
     /**

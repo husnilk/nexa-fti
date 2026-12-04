@@ -1,6 +1,7 @@
 import { Head, router, usePage } from '@inertiajs/react';
 import {
     CalendarDays,
+    Download,
     Eye,
     Library,
     MoreHorizontal,
@@ -10,7 +11,6 @@ import {
     Users,
 } from 'lucide-react';
 import { useEffect, useState } from 'react';
-import BookController from '@/actions/App/Http/Controllers/BookController';
 import type { Paginated } from '@/components/management-ui';
 import {
     EmptyState,
@@ -43,7 +43,12 @@ import { useDebounce } from '@/hooks/use-debounce';
 import { __ } from '@/lib/i18n';
 import { can } from '@/pages/employees/components/employee-utils';
 import { ConfirmDeleteDialog } from '@/pages/employees/components/record-ui';
-import { index as booksIndex, show as bookShow } from '@/routes/books';
+import {
+    destroy as bookDestroy,
+    exportMethod as booksExport,
+    index as booksIndex,
+    show as bookShow,
+} from '@/routes/books';
 import type { AcademicPerson, Auth, Book } from '@/types';
 import { BookFormModal } from './components/book-form-modal';
 
@@ -117,7 +122,7 @@ export default function BooksIndex({
             return;
         }
 
-        router.delete(BookController.destroy.url(deleting.id), {
+        router.delete(bookDestroy.url(deleting.id), {
             preserveScroll: true,
             onStart: () => setIsDeleting(true),
             onFinish: () => {
@@ -141,15 +146,40 @@ export default function BooksIndex({
                     )}
                     icon={<Library />}
                     actions={
-                        mayManage && (
+                        <>
                             <Button
-                                onClick={() => openForm(null)}
+                                variant="outline"
+                                asChild
                                 className="cursor-pointer gap-2"
                             >
-                                <Plus className="size-4" />
-                                {__('Add Book')}
+                                <a
+                                    href={
+                                        booksExport({
+                                            query: {
+                                                search:
+                                                    search.trim() || undefined,
+                                                type:
+                                                    type === 'all'
+                                                        ? undefined
+                                                        : type,
+                                            },
+                                        }).url
+                                    }
+                                >
+                                    <Download className="size-4" />
+                                    {__('Download Excel')}
+                                </a>
                             </Button>
-                        )
+                            {mayManage && (
+                                <Button
+                                    onClick={() => openForm(null)}
+                                    className="cursor-pointer gap-2"
+                                >
+                                    <Plus className="size-4" />
+                                    {__('Add Book')}
+                                </Button>
+                            )}
+                        </>
                     }
                 />
 

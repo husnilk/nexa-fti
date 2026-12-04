@@ -1,16 +1,18 @@
-import { Head, router } from '@inertiajs/react';
+import { Head, Link, router } from '@inertiajs/react';
 import {
     CalendarCheck,
     CalendarClock,
     CalendarDays,
     CalendarX,
     Eye,
+    FileDown,
     FileText,
     MoreHorizontal,
+    Pencil,
     Plus,
+    XCircle,
 } from 'lucide-react';
 import { useEffect, useState } from 'react';
-import PersonalLeaveRequestController from '@/actions/App/Http/Controllers/PersonalLeaveRequestController';
 import type { Paginated } from '@/components/management-ui';
 import {
     EmptyState,
@@ -32,6 +34,7 @@ import {
     DropdownMenu,
     DropdownMenuContent,
     DropdownMenuItem,
+    DropdownMenuSeparator,
     DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
 import {
@@ -45,10 +48,12 @@ import { useDebounce } from '@/hooks/use-debounce';
 import { __ } from '@/lib/i18n';
 import { formatAttendanceDate } from '@/pages/employee-attendances/components/attendance-utils';
 import { nextPendingApproval } from '@/pages/leave-requests/components/leave-request-details';
-import type { EmployeeOption } from '@/pages/leave-requests/components/leave-request-form-modal';
-import { LeaveRequestFormModal } from '@/pages/leave-requests/components/leave-request-form-modal';
+import { CancelLeaveRequestDialog } from '@/pages/personal-leave-requests/components/cancel-leave-request-dialog';
 import {
+    create as personalLeaveCreate,
+    edit as personalLeaveEdit,
     index as personalLeaveIndex,
+    pdf as personalLeavePdf,
     show as personalLeaveShow,
 } from '@/routes/personal-leave-requests';
 import type { LeaveRequest, LeaveStatus } from '@/types';
@@ -56,39 +61,36 @@ import type { LeaveRequest, LeaveStatus } from '@/types';
 type PageProps = {
     leaveRequests: Paginated<LeaveRequest>;
     summary: {
+        draft: number;
         pending: number;
         approved: number;
         rejected: number;
         days_taken_this_year: number;
     };
-    leaveTypes: { id: number; name: string }[];
-    approvers: EmployeeOption[];
     perPageOptions: number[];
     filters: { search: string; status: string; per_page: number };
 };
 
 const statusOptions: LeaveStatus[] = [
+    'draft',
     'pending',
     'approved',
     'rejected',
+    'postponed',
     'cancelled',
 ];
 
 export default function PersonalLeaveRequestIndex({
     leaveRequests,
     summary,
-    leaveTypes,
-    approvers,
     perPageOptions,
     filters,
 }: PageProps) {
     const [search, setSearch] = useState(filters.search || '');
+    const [cancelling, setCancelling] = useState<LeaveRequest | null>(null);
     const debouncedSearch = useDebounce(search, 400);
     const currentSearch = filters.search || '';
     const status = filters.status || 'all';
-
-    const [formOpen, setFormOpen] = useState(false);
-    const [formKey, setFormKey] = useState(0);
 
     /** Reload the list with changed filters, back on the first page. */
     function applyFilters(changes: Partial<PageProps['filters']>): void {
@@ -116,11 +118,6 @@ export default function PersonalLeaveRequestIndex({
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [currentSearch, debouncedSearch]);
 
-    function openForm(): void {
-        setFormKey((key) => key + 1);
-        setFormOpen(true);
-    }
-
     const isFiltered = currentSearch !== '' || status !== 'all';
 
     return (
@@ -135,12 +132,11 @@ export default function PersonalLeaveRequestIndex({
                     )}
                     icon={<FileText />}
                     actions={
-                        <Button
-                            onClick={openForm}
-                            className="cursor-pointer gap-2"
-                        >
-                            <Plus className="size-4" />
-                            {__('New Request')}
+                        <Button asChild className="gap-2">
+                            <Link href={personalLeaveCreate()}>
+                                <Plus className="size-4" />
+                                {__('New Request')}
+                            </Link>
                         </Button>
                     }
                 />
@@ -150,7 +146,13 @@ export default function PersonalLeaveRequestIndex({
                         label={__('Pending')}
                         icon={<CalendarClock className="size-5" />}
                         value={summary.pending}
-                        hint={__('Waiting for approval')}
+                        hint={
+                            summary.draft > 0
+                                ? __('Waiting for approval · :count drafts', {
+                                      count: summary.draft,
+                                  })
+                                : __('Waiting for approval')
+                        }
                     />
                     <Stat
                         label={__('Approved')}
@@ -256,11 +258,15 @@ export default function PersonalLeaveRequestIndex({
                                                 !isFiltered && (
                                                     <Button
                                                         variant="outline"
-                                                        onClick={openForm}
-                                                        className="cursor-pointer gap-2"
+                                                        asChild
+                                                        className="gap-2"
                                                     >
-                                                        <Plus className="size-4" />
-                                                        {__('New Request')}
+                                                        <Link
+                                                            href={personalLeaveCreate()}
+                                                        >
+                                                            <Plus className="size-4" />
+                                                            {__('New Request')}
+                                                        </Link>
                                                     </Button>
                                                 )
                                             }
@@ -373,6 +379,63 @@ export default function PersonalLeaveRequestIndex({
                                                                 <Eye className="size-4" />
                                                                 {__('View')}
                                                             </DropdownMenuItem>
+                                                            <DropdownMenuItem
+                                                                asChild
+                                                                className="cursor-pointer"
+                                                            >
+                                                                <a
+                                                                    href={personalLeavePdf.url(
+                                                                        request.id,
+                                                                    )}
+                                                                >
+                                                                    <FileDown className="size-4" />
+                                                                    {__(
+                                                                        'Download PDF',
+                                                                    )}
+                                                                </a>
+                                                            </DropdownMenuItem>
+                                                            {request.can
+                                                                ?.edit && (
+                                                                <DropdownMenuItem
+                                                                    onSelect={() =>
+                                                                        router.visit(
+                                                                            personalLeaveEdit.url(
+                                                                                request.id,
+                                                                            ),
+                                                                        )
+                                                                    }
+                                                                    className="cursor-pointer"
+                                                                >
+                                                                    <Pencil className="size-4" />
+                                                                    {request.status ===
+                                                                    'draft'
+                                                                        ? __(
+                                                                              'Continue Draft',
+                                                                          )
+                                                                        : __(
+                                                                              'Edit',
+                                                                          )}
+                                                                </DropdownMenuItem>
+                                                            )}
+                                                            {request.can
+                                                                ?.cancel && (
+                                                                <>
+                                                                    <DropdownMenuSeparator />
+                                                                    <DropdownMenuItem
+                                                                        onSelect={() =>
+                                                                            setCancelling(
+                                                                                request,
+                                                                            )
+                                                                        }
+                                                                        className="cursor-pointer text-destructive focus:text-destructive"
+                                                                    >
+                                                                        <XCircle className="size-4" />
+                                                                        {__(
+                                                                            'Cancel Request',
+                                                                        )}
+                                                                    </DropdownMenuItem>
+                                                                </>
+                                                            )}
                                                         </DropdownMenuContent>
                                                     </DropdownMenu>
                                                 </div>
@@ -386,14 +449,10 @@ export default function PersonalLeaveRequestIndex({
                 </TableCard>
             </div>
 
-            <LeaveRequestFormModal
-                key={formKey}
-                open={formOpen}
-                onOpenChange={setFormOpen}
-                url={PersonalLeaveRequestController.store.url()}
-                approvers={approvers}
-                leaveTypes={leaveTypes}
-                description={__('Submit a new leave request for approval.')}
+            <CancelLeaveRequestDialog
+                leaveRequestId={cancelling?.id ?? null}
+                isDraft={cancelling?.status === 'draft'}
+                onClose={() => setCancelling(null)}
             />
         </>
     );

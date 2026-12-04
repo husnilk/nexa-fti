@@ -2,15 +2,19 @@
 
 namespace App\Http\Controllers\Academic;
 
+use App\Exports\CommunityServiceExport;
 use App\Http\Controllers\Academic\Concerns\ListsPeople;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\CommunityServiceStoreRequest;
 use App\Http\Requests\CommunityServiceUpdateRequest;
 use App\Models\CommunityService;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Inertia\Inertia;
 use Inertia\Response;
+use Maatwebsite\Excel\Facades\Excel;
+use Symfony\Component\HttpFoundation\BinaryFileResponse;
 
 class CommunityServiceController extends Controller
 {
@@ -23,7 +27,7 @@ class CommunityServiceController extends Controller
 
     public function __construct()
     {
-        $this->middleware('permission:community_service.view')->only(['index', 'show']);
+        $this->middleware('permission:community_service.view')->only(['index', 'show', 'export']);
         $this->middleware('permission:community_service.manage')->only(['store', 'update', 'destroy']);
     }
 
@@ -32,17 +36,12 @@ class CommunityServiceController extends Controller
      */
     public function index(Request $request): Response
     {
-        $search = trim((string) $request->input('search', ''));
+        $search = $request->string('search')->trim()->value();
         $status = in_array($request->input('status'), self::STATUSES, true) ? $request->input('status') : '';
         $perPage = $this->perPage($request);
 
-        $communityServices = CommunityService::query()
+        $communityServices = $this->filteredCommunityServices($search, $status)
             ->withCount('communityServiceMembers')
-            ->when($search !== '', fn ($query) => $query->where(fn ($query) => $query
-                ->where('title', 'like', "%{$search}%")
-                ->orWhere('location', 'like', "%{$search}%")
-                ->orWhere('funding_source', 'like', "%{$search}%")))
-            ->when($status !== '', fn ($query) => $query->where('status', $status))
             ->orderByDesc('start_date')
             ->paginate($perPage)
             ->withQueryString();
@@ -67,6 +66,40 @@ class CommunityServiceController extends Controller
                 'per_page' => $perPage,
             ],
         ]);
+    }
+
+    /**
+     * Download the community service projects matching the list filters
+     * (search and status) as an Excel sheet.
+     */
+    public function export(Request $request): BinaryFileResponse
+    {
+        $search = $request->string('search')->trim()->value();
+        $status = in_array($request->input('status'), self::STATUSES, true) ? $request->input('status') : '';
+
+        $communityServices = $this->filteredCommunityServices($search, $status)
+            ->orderByDesc('start_date')
+            ->orderBy('title');
+
+        return Excel::download(
+            new CommunityServiceExport($communityServices),
+            str(__('Community Service').' '.now()->format('Y-m-d'))->slug()->append('.xlsx')->toString(),
+        );
+    }
+
+    /**
+     * Scope the community service query by search term and status.
+     *
+     * @return Builder<CommunityService>
+     */
+    private function filteredCommunityServices(string $search, string $status): Builder
+    {
+        return CommunityService::query()
+            ->when($search !== '', fn (Builder $query) => $query->where(fn (Builder $query) => $query
+                ->where('title', 'like', "%{$search}%")
+                ->orWhere('location', 'like', "%{$search}%")
+                ->orWhere('funding_source', 'like', "%{$search}%")))
+            ->when($status !== '', fn (Builder $query) => $query->where('status', $status));
     }
 
     public function store(CommunityServiceStoreRequest $request): RedirectResponse

@@ -1,9 +1,12 @@
 import {
+    CalendarCog,
     CalendarDays,
     ClipboardList,
     ListChecks,
     MapPin,
+    Paperclip,
     Phone,
+    Plane,
 } from 'lucide-react';
 import { Metric, SectionCard } from '@/components/management-ui';
 import { RequestStatusBadge } from '@/components/request-status-badge';
@@ -21,6 +24,11 @@ const dateTimeFormatter = new Intl.DateTimeFormat(intlLocale(), {
 /** Format a timestamp as a medium date and short time in the current locale. */
 export function formatDateTime(value: string): string {
     return dateTimeFormatter.format(new Date(value));
+}
+
+/** HR may delete a request until an approver has made the final decision on it. */
+export function isDeletable(leaveRequest: LeaveRequest): boolean {
+    return !['approved', 'rejected', 'postponed'].includes(leaveRequest.status);
 }
 
 /** A request's approvals, lowest level first. */
@@ -44,14 +52,66 @@ export function nextPendingApproval(
 }
 
 /**
+ * A banner naming the leave type, so the kind of leave is the first thing read
+ * on the page, with its code and how its days are counted.
+ */
+export function LeaveTypeBanner({
+    leaveRequest,
+}: {
+    leaveRequest: LeaveRequest;
+}) {
+    const leaveType = leaveRequest.leave_type;
+    const countsCalendarDays = leaveType?.unit_quota === 'MONTHS';
+
+    return (
+        <section className="flex flex-col gap-4 rounded-lg border border-primary/25 bg-primary/5 p-5 sm:flex-row sm:items-center">
+            <span className="flex size-12 shrink-0 items-center justify-center rounded-lg bg-primary text-primary-foreground shadow-sm">
+                <Plane className="size-6" />
+            </span>
+            <div className="min-w-0 flex-1">
+                <p className="text-xs font-medium tracking-wide text-primary uppercase">
+                    {__('Leave Type')}
+                </p>
+                <div className="mt-0.5 flex flex-wrap items-center gap-2">
+                    <p className="text-xl font-semibold tracking-tight text-foreground">
+                        {leaveType?.name ?? '—'}
+                    </p>
+                    {leaveType?.code && (
+                        <Badge
+                            variant="outline"
+                            className="border-primary/30 font-mono text-primary"
+                        >
+                            {leaveType.code}
+                        </Badge>
+                    )}
+                </div>
+            </div>
+            <div className="shrink-0 sm:border-l sm:border-primary/20 sm:pl-5 sm:text-right">
+                <p className="text-2xl font-semibold text-foreground tabular-nums">
+                    {leaveRequest.total_days}
+                </p>
+                <p className="text-xs text-muted-foreground">
+                    {countsCalendarDays
+                        ? __('calendar days')
+                        : __('working days')}
+                </p>
+            </div>
+        </section>
+    );
+}
+
+/**
  * The body of a leave request's detail page: its period, reason and contact
  * details, and the approval workflow with the current level highlighted.
  */
 export function LeaveRequestDetails({
     leaveRequest,
     currentEmployeeId,
+    showLeaveType = true,
 }: {
     leaveRequest: LeaveRequest;
+    /** Leave out the leave type banner when the page header already names it. */
+    showLeaveType?: boolean;
     /** Marks the approval levels assigned to this employee with "You". */
     currentEmployeeId?: string;
 }) {
@@ -61,6 +121,9 @@ export function LeaveRequestDetails({
     return (
         <div className="grid gap-6 lg:grid-cols-3">
             <div className="space-y-6 lg:col-span-2">
+                {showLeaveType && (
+                    <LeaveTypeBanner leaveRequest={leaveRequest} />
+                )}
                 <SectionCard
                     title={__('Leave Period')}
                     icon={<CalendarDays className="size-4" />}
@@ -82,6 +145,23 @@ export function LeaveRequestDetails({
                             value={leaveRequest.total_days}
                         />
                     </div>
+                    {leaveRequest.original_start_date &&
+                        leaveRequest.original_end_date && (
+                            <p className="flex items-center gap-2 border-t bg-sky-50/60 px-6 py-3 text-sm text-sky-800 dark:bg-sky-950/30 dark:text-sky-300">
+                                <CalendarCog className="size-4 shrink-0" />
+                                {__(
+                                    'Dates changed by an approver. Originally requested: :start – :end.',
+                                    {
+                                        start: formatAttendanceDate(
+                                            leaveRequest.original_start_date,
+                                        ),
+                                        end: formatAttendanceDate(
+                                            leaveRequest.original_end_date,
+                                        ),
+                                    },
+                                )}
+                            </p>
+                        )}
                 </SectionCard>
 
                 <SectionCard
@@ -117,6 +197,17 @@ export function LeaveRequestDetails({
                                 </dd>
                             </div>
                         </dl>
+                    )}
+                    {leaveRequest.attachment && (
+                        <a
+                            href={`/storage/${leaveRequest.attachment}`}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="mt-4 inline-flex items-center gap-1.5 text-sm font-medium text-primary hover:underline"
+                        >
+                            <Paperclip className="size-4" />
+                            {__('View supporting document')}
+                        </a>
                     )}
                 </SectionCard>
             </div>

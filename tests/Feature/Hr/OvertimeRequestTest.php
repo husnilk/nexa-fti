@@ -19,9 +19,12 @@ beforeEach(function () {
     Permission::findOrCreate('overtime.manage', 'web');
     $this->user->givePermissionTo(['overtime.view', 'overtime.manage', 'overtime.manage']);
 
-    $this->employee1 = Employee::factory()->create();
-    $this->employee2 = Employee::factory()->create();
+    Permission::findOrCreate('overtime.approval', 'web');
     $this->approver = Employee::factory()->create();
+    User::find($this->approver->id)->givePermissionTo('overtime.approval');
+    $supervisor = Employee::factory()->create(['supervisor_id' => $this->approver->id]);
+    $this->employee1 = Employee::factory()->create(['supervisor_id' => $supervisor->id]);
+    $this->employee2 = Employee::factory()->create();
 });
 
 test('can submit an overtime request with multiple members', function () {
@@ -30,9 +33,9 @@ test('can submit an overtime request with multiple members', function () {
             'request_number' => 'OT-001',
             'title' => 'Urgent Project',
             'description' => 'Working late for project deadline',
-            'request_date' => now()->format('Y-m-d'),
-            'planned_start_time' => now()->addHours(1)->format('Y-m-d H:i:s'),
-            'planned_end_time' => now()->addHours(4)->format('Y-m-d H:i:s'),
+            'request_date' => '2026-12-03',
+            'planned_start_time' => '2026-12-03 17:00:00',
+            'planned_end_time' => '2026-12-03 20:00:00',
             'submitted_by' => $this->employee1->id,
             'members' => [
                 [
@@ -56,44 +59,4 @@ test('can submit an overtime request with multiple members', function () {
     expect($overtimeRequest->status)->toBe('pending');
     expect($overtimeRequest->members)->toHaveCount(2);
     expect($overtimeRequest->members->pluck('employee_id')->toArray())->toContain($this->employee1->id, $this->employee2->id);
-});
-
-test('can approve an overtime request', function () {
-    $overtimeRequest = OvertimeRequest::factory()->create([
-        'status' => 'pending',
-    ]);
-
-    $response = $this->actingAs($this->user)
-        ->post(route('overtime-requests.approve', $overtimeRequest), [
-            'approver_id' => $this->approver->id,
-            'notes' => 'Approved for overtime',
-        ]);
-
-    $response->assertRedirect();
-
-    $overtimeRequest->refresh();
-    expect($overtimeRequest->status)->toBe('approved');
-    expect($overtimeRequest->approved_by)->toBe($this->approver->id);
-    expect($overtimeRequest->approvalLogs)->toHaveCount(1);
-    expect($overtimeRequest->approvalLogs->first()->status)->toBe('approved');
-});
-
-test('can reject an overtime request', function () {
-    $overtimeRequest = OvertimeRequest::factory()->create([
-        'status' => 'pending',
-    ]);
-
-    $response = $this->actingAs($this->user)
-        ->post(route('overtime-requests.reject', $overtimeRequest), [
-            'approver_id' => $this->approver->id,
-            'notes' => 'No budget for overtime',
-        ]);
-
-    $response->assertRedirect();
-
-    $overtimeRequest->refresh();
-    expect($overtimeRequest->status)->toBe('rejected');
-    expect($overtimeRequest->approvalLogs)->toHaveCount(1);
-    expect($overtimeRequest->approvalLogs->first()->status)->toBe('rejected');
-    expect($overtimeRequest->approvalLogs->first()->notes)->toBe('No budget for overtime');
 });

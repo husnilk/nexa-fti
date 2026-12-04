@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Hr;
 
+use App\Actions\SyncEmployeeActivitiesFromSister;
 use App\Actions\SyncEmployeeFromSister;
 use App\Http\Controllers\Controller;
 use App\Models\Account;
@@ -25,8 +26,18 @@ class EmployeeSyncController extends Controller
      */
     public const SYNCABLE = [Account::SISTER];
 
-    public function store(Employee $employee, Account $account, SyncEmployeeFromSister $syncFromSister): RedirectResponse
-    {
+    /**
+     * Seconds a synchronization may run: SISTER is asked for the detail of
+     * every training, research, community service and publication.
+     */
+    private const TIME_LIMIT = 600;
+
+    public function store(
+        Employee $employee,
+        Account $account,
+        SyncEmployeeFromSister $syncFromSister,
+        SyncEmployeeActivitiesFromSister $syncActivitiesFromSister,
+    ): RedirectResponse {
         abort_unless(
             EmployeeAccount::query()->where('employee_id', $employee->id)->where('account_id', $account->id)->exists(),
             404,
@@ -38,8 +49,11 @@ class EmployeeSyncController extends Controller
             return back();
         }
 
+        set_time_limit(self::TIME_LIMIT);
+
         try {
             $result = $syncFromSister->handle($employee);
+            $activities = $syncActivitiesFromSister->handle($employee);
         } catch (QueryException $exception) {
             throw $exception;
         } catch (RuntimeException $exception) {
@@ -48,12 +62,22 @@ class EmployeeSyncController extends Controller
             return back();
         }
 
-        $message = __('Synchronized :name with SISTER: :education education, :functional functional position, :ranks rank and :positions additional assignment records.', [
+        $message = __('Synchronized :name with SISTER: :education education, :functional functional position, :ranks rank, :positions additional assignment and :family family member records.', [
             'name' => $employee->name,
             'education' => $result['education'],
             'functional' => $result['functional_positions'],
             'ranks' => $result['ranks'],
             'positions' => $result['positions'],
+            'family' => $result['family'],
+        ]);
+
+        $message .= ' '.__('Activities: :trainings training, :certifications certification, :research research, :community community service, :books book and :publications publication records.', [
+            'trainings' => $activities['trainings'],
+            'certifications' => $activities['certifications'],
+            'research' => $activities['research'],
+            'community' => $activities['community_services'],
+            'books' => $activities['books'],
+            'publications' => $activities['publications'],
         ]);
 
         if ($result['skipped'] !== []) {

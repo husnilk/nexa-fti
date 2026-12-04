@@ -25,6 +25,7 @@ class EmployeeFamilyMember extends Model
         'phone',
         'is_dependent',
         'notes',
+        'source',
     ];
 
     /**

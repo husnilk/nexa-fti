@@ -129,6 +129,7 @@ export default function AttendanceIndex({
 
             <div className="container mx-auto max-w-7xl space-y-6 px-4 py-8">
                 <PageHeader
+                    icon={<ClipboardCheck />}
                     title={__('Employee Attendance')}
                     description={__(
                         'Monitor and manage daily employee attendance records, statuses, work hours, and breaks.',

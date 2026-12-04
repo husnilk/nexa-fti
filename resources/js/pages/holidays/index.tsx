@@ -23,6 +23,7 @@ import {
     tableHeadRowClass,
     tableRowClass,
 } from '@/components/management-ui';
+import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import {
     DropdownMenu,
@@ -318,6 +319,14 @@ export default function HolidaysIndex({ holidays = [], filters }: PageProps) {
                                                 )}
                                             >
                                                 {holiday.name}
+                                                {holiday.is_collective_leave && (
+                                                    <Badge
+                                                        variant="outline"
+                                                        className="ml-2 font-normal"
+                                                    >
+                                                        {__('Cuti Bersama')}
+                                                    </Badge>
+                                                )}
                                             </td>
                                             <td className="px-6 py-4">
                                                 <HolidayTiming

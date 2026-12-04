@@ -1,4 +1,4 @@
-import { Head, router, usePage } from '@inertiajs/react';
+import { Head, Link, router, usePage } from '@inertiajs/react';
 import {
     BookOpen,
     Briefcase,
@@ -40,12 +40,13 @@ import {
 } from '@/components/ui/select';
 import { useInitials } from '@/hooks/use-initials';
 import { __ } from '@/lib/i18n';
-import { EmployeeFormModal } from '@/pages/employees/components/employee-form-modal';
 import { EmployeeStatusBadge } from '@/pages/employees/components/employee-status-badge';
 import { can, formatDate } from '@/pages/employees/components/employee-utils';
 import { HrConfigurationMenu } from '@/pages/employees/components/hr-configuration-menu';
 import { ConfirmDeleteDialog } from '@/pages/employees/components/record-ui';
 import {
+    create as employeeCreate,
+    edit as employeeEdit,
     exportMethod as employeesExport,
     index as employeesIndex,
     show as employeeShow,
@@ -59,35 +60,18 @@ type PageProps = {
     filters: {
         search?: string;
     };
-    employmentTypes?: any[];
-    functionalPositions?: any[];
-    positions?: any[];
-    supervisors?: any[];
-    organizations?: { id: string; name: string }[];
 };
 
 type TypeFilter = 'all' | 'lecturer' | 'staff';
 type StatusFilter = 'all' | 'active' | 'inactive';
 
-export default function EmployeesIndex({
-    employees,
-    filters,
-    employmentTypes = [],
-    functionalPositions = [],
-    positions = [],
-    supervisors = [],
-    organizations = [],
-}: PageProps) {
+export default function EmployeesIndex({ employees, filters }: PageProps) {
     const { auth } = usePage<PageProps>().props;
     const getInitials = useInitials();
 
     const [search, setSearch] = useState(filters.search || '');
     const [typeFilter, setTypeFilter] = useState<TypeFilter>('all');
     const [statusFilter, setStatusFilter] = useState<StatusFilter>('all');
-    const [isCreateOpen, setIsCreateOpen] = useState(false);
-    const [editingEmployee, setEditingEmployee] = useState<Employee | null>(
-        null,
-    );
     const [deletingEmployee, setDeletingEmployee] = useState<Employee | null>(
         null,
     );
@@ -142,6 +126,7 @@ export default function EmployeesIndex({
 
             <div className="container mx-auto max-w-7xl space-y-6 px-4 py-8">
                 <PageHeader
+                    icon={<Users />}
                     title={__('Employees')}
                     description={__(
                         'Manage all university employees — Lecturers & Staff.',
@@ -177,12 +162,11 @@ export default function EmployeesIndex({
                                 </a>
                             </Button>
                             {canManage && (
-                                <Button
-                                    onClick={() => setIsCreateOpen(true)}
-                                    className="cursor-pointer gap-2"
-                                >
-                                    <Plus className="size-4" />
-                                    {__('Add Employee')}
+                                <Button asChild className="gap-2">
+                                    <Link href={employeeCreate()}>
+                                        <Plus className="size-4" />
+                                        {__('Add Employee')}
+                                    </Link>
                                 </Button>
                             )}
                         </>
@@ -322,15 +306,17 @@ export default function EmployeesIndex({
                                                     canManage && (
                                                         <Button
                                                             variant="outline"
-                                                            onClick={() =>
-                                                                setIsCreateOpen(
-                                                                    true,
-                                                                )
-                                                            }
-                                                            className="cursor-pointer gap-2"
+                                                            asChild
+                                                            className="gap-2"
                                                         >
-                                                            <Plus className="size-4" />
-                                                            {__('Add Employee')}
+                                                            <Link
+                                                                href={employeeCreate()}
+                                                            >
+                                                                <Plus className="size-4" />
+                                                                {__(
+                                                                    'Add Employee',
+                                                                )}
+                                                            </Link>
                                                         </Button>
                                                     )
                                                 }
@@ -459,8 +445,10 @@ export default function EmployeesIndex({
                                                             <>
                                                                 <DropdownMenuItem
                                                                     onSelect={() =>
-                                                                        setEditingEmployee(
-                                                                            employee,
+                                                                        router.visit(
+                                                                            employeeEdit.url(
+                                                                                employee.id,
+                                                                            ),
                                                                         )
                                                                     }
                                                                     className="cursor-pointer"
@@ -495,34 +483,6 @@ export default function EmployeesIndex({
                     </table>
                 </TableCard>
             </div>
-
-            <EmployeeFormModal
-                open={isCreateOpen}
-                onOpenChange={setIsCreateOpen}
-                employee={null}
-                employmentTypes={employmentTypes}
-                functionalPositions={functionalPositions}
-                positions={positions}
-                supervisors={supervisors}
-                organizations={organizations}
-                onSuccess={resetFilters}
-            />
-
-            <EmployeeFormModal
-                open={!!editingEmployee}
-                onOpenChange={(open) => {
-                    if (!open) {
-                        setEditingEmployee(null);
-                    }
-                }}
-                employee={editingEmployee}
-                employmentTypes={employmentTypes}
-                functionalPositions={functionalPositions}
-                positions={positions}
-                supervisors={supervisors}
-                organizations={organizations}
-                onSuccess={() => setEditingEmployee(null)}
-            />
 
             <ConfirmDeleteDialog
                 open={deletingEmployee !== null}

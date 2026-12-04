@@ -1,7 +1,9 @@
-import { Head, router, usePage } from '@inertiajs/react';
+import { Head, Link, router, usePage } from '@inertiajs/react';
 import {
     BadgeCheck,
+    ChartColumn,
     CircleX,
+    Clock,
     Eye,
     Hourglass,
     MoreHorizontal,
@@ -50,6 +52,7 @@ import {
 } from '@/pages/employee-attendances/components/attendance-utils';
 import { can } from '@/pages/employees/components/employee-utils';
 import { ConfirmDeleteDialog } from '@/pages/employees/components/record-ui';
+import { index as overtimeReportsIndex } from '@/routes/overtime-reports';
 import {
     index as overtimeRequestsIndex,
     show as overtimeRequestShow,
@@ -153,19 +156,32 @@ export default function OvertimeRequestIndex({
 
             <div className="container mx-auto max-w-7xl space-y-6 px-4 py-8">
                 <PageHeader
+                    icon={<Clock />}
                     title={__('Overtime Requests')}
                     description={__(
                         'Manage employee overtime requests and their approval.',
                     )}
                     actions={
                         canManage && (
-                            <Button
-                                onClick={openForm}
-                                className="cursor-pointer gap-2"
-                            >
-                                <Plus className="size-4" />
-                                {__('New Request')}
-                            </Button>
+                            <>
+                                <Button
+                                    variant="outline"
+                                    asChild
+                                    className="gap-2"
+                                >
+                                    <Link href={overtimeReportsIndex()}>
+                                        <ChartColumn className="size-4" />
+                                        {__('Overtime Report')}
+                                    </Link>
+                                </Button>
+                                <Button
+                                    onClick={openForm}
+                                    className="cursor-pointer gap-2"
+                                >
+                                    <Plus className="size-4" />
+                                    {__('New Request')}
+                                </Button>
+                            </>
                         )
                     }
                 />

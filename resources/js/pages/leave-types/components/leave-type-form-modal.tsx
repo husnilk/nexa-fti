@@ -15,9 +15,17 @@ import {
 } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import {
+    Select,
+    SelectContent,
+    SelectItem,
+    SelectTrigger,
+    SelectValue,
+} from '@/components/ui/select';
 import { Textarea } from '@/components/ui/textarea';
 import { __ } from '@/lib/i18n';
 import type { LeaveType } from '@/types';
+import type { LeaveQuotaUnit } from '@/types/leave';
 
 /** Add or edit a leave type. Mount with a fresh `key` per open. */
 export function LeaveTypeFormModal({
@@ -34,6 +42,9 @@ export function LeaveTypeFormModal({
         code: leaveType?.code ?? '',
         name: leaveType?.name ?? '',
         default_quota: String(leaveType?.default_quota ?? 12),
+        unit_quota: (leaveType?.unit_quota ?? 'DAYS') as LeaveQuotaUnit,
+        max_quota: String(leaveType?.max_quota ?? 12),
+        rollover_quota: String(leaveType?.rollover_quota ?? 0),
         description: leaveType?.description ?? '',
         requires_attachment: leaveType?.requires_attachment ?? false,
     });
@@ -91,6 +102,31 @@ export function LeaveTypeFormModal({
                         </div>
 
                         <div className="grid gap-2">
+                            <Label htmlFor="leave-type-unit">
+                                {__('Quota Unit')}
+                            </Label>
+                            <Select
+                                value={data.unit_quota}
+                                onValueChange={(value: LeaveQuotaUnit) =>
+                                    setData('unit_quota', value)
+                                }
+                            >
+                                <SelectTrigger id="leave-type-unit">
+                                    <SelectValue />
+                                </SelectTrigger>
+                                <SelectContent>
+                                    <SelectItem value="DAYS">
+                                        {__('Days')}
+                                    </SelectItem>
+                                    <SelectItem value="MONTHS">
+                                        {__('Months')}
+                                    </SelectItem>
+                                </SelectContent>
+                            </Select>
+                            <InputError message={errors.unit_quota} />
+                        </div>
+
+                        <div className="grid gap-2">
                             <Label htmlFor="leave-type-quota">
                                 {__('Default Quota')}
                             </Label>
@@ -106,9 +142,53 @@ export function LeaveTypeFormModal({
                                 required
                             />
                             <p className="text-xs text-muted-foreground">
-                                {__('Days per year.')}
+                                {__('The length granted by the regulation.')}
                             </p>
                             <InputError message={errors.default_quota} />
+                        </div>
+
+                        <div className="grid gap-2">
+                            <Label htmlFor="leave-type-max-quota">
+                                {__('Maximum Quota')}
+                            </Label>
+                            <Input
+                                id="leave-type-max-quota"
+                                type="number"
+                                min={0}
+                                inputMode="numeric"
+                                value={data.max_quota}
+                                onChange={(e) =>
+                                    setData('max_quota', e.target.value)
+                                }
+                                required
+                            />
+                            <p className="text-xs text-muted-foreground">
+                                {__('Including carry-over or extension.')}
+                            </p>
+                            <InputError message={errors.max_quota} />
+                        </div>
+
+                        <div className="grid gap-2">
+                            <Label htmlFor="leave-type-rollover-quota">
+                                {__('Rollover Quota')}
+                            </Label>
+                            <Input
+                                id="leave-type-rollover-quota"
+                                type="number"
+                                min={0}
+                                inputMode="numeric"
+                                value={data.rollover_quota}
+                                onChange={(e) =>
+                                    setData('rollover_quota', e.target.value)
+                                }
+                                required
+                            />
+                            <p className="text-xs text-muted-foreground">
+                                {__(
+                                    'Unused quota that may be carried over to the next year.',
+                                )}
+                            </p>
+                            <InputError message={errors.rollover_quota} />
                         </div>
                     </div>
 
@@ -182,7 +262,9 @@ export function LeaveTypeFormModal({
                                 processing ||
                                 data.code.trim() === '' ||
                                 data.name.trim() === '' ||
-                                data.default_quota === ''
+                                data.default_quota === '' ||
+                                data.max_quota === '' ||
+                                data.rollover_quota === ''
                             }
                             className="cursor-pointer gap-2"
                         >

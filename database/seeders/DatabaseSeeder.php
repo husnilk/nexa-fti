@@ -61,11 +61,11 @@ class DatabaseSeeder extends Seeder
         $superAdminRole = Role::findOrCreate('administrator', 'web');
         $superAdminRole->givePermissionTo(Permission::all());
 
-        // $user = User::factory()->create([
-        //     'name' => 'Test User',
-        //     'email' => 'test@example.com',
-        // ]);
-        //
-        // $user->assignRole($superAdminRole);
+        $user = User::factory()->create([
+            'name' => 'Test User',
+            'email' => 'test@example.com',
+        ]);
+
+        $user->assignRole($superAdminRole);
     }
 }

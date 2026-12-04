@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Hr;
 
 use App\Actions\SyncSisterAccounts;
+use App\Exports\SisterAccountExport;
 use App\Http\Controllers\Controller;
 use App\Models\SisterAccount;
 use Illuminate\Database\Eloquent\Builder;
@@ -11,7 +12,9 @@ use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Inertia\Inertia;
 use Inertia\Response;
+use Maatwebsite\Excel\Facades\Excel;
 use RuntimeException;
+use Symfony\Component\HttpFoundation\BinaryFileResponse;
 
 /**
  * The employees (SDM) downloaded from SISTER, and the download itself
@@ -25,19 +28,12 @@ class SisterAccountController extends Controller
      */
     public function index(Request $request): Response
     {
-        $search = trim((string) $request->query('search', ''));
-        $jenisSdm = trim((string) $request->query('jenis_sdm', ''));
+        $search = $request->string('search')->trim()->value();
+        $jenisSdm = $request->string('jenis_sdm')->trim()->value();
 
         $base = SisterAccount::query()->where('source', SisterAccount::SOURCE_SISTER);
 
-        $accounts = (clone $base)
-            ->when($search !== '', fn (Builder $query) => $query->where(fn (Builder $query) => $query
-                ->where('nama_sdm', 'like', "%{$search}%")
-                ->orWhere('id_sdm', 'like', "%{$search}%")
-                ->orWhere('nidn', 'like', "%{$search}%")
-                ->orWhere('nip', 'like', "%{$search}%")
-                ->orWhere('nuptk', 'like', "%{$search}%")))
-            ->when($jenisSdm !== '', fn (Builder $query) => $query->where('jenis_sdm', $jenisSdm))
+        $accounts = $this->filteredAccounts(clone $base, $search, $jenisSdm)
             ->orderBy('nama_sdm')
             ->paginate(25)
             ->withQueryString();
@@ -57,6 +53,45 @@ class SisterAccountController extends Controller
             'isConfigured' => SyncSisterAccounts::isConfigured(),
             'filters' => ['search' => $search, 'jenis_sdm' => $jenisSdm],
         ]);
+    }
+
+    /**
+     * Download the SISTER accounts matching the list filters (search and SDM
+     * type) as an Excel sheet.
+     */
+    public function export(Request $request): BinaryFileResponse
+    {
+        $search = $request->string('search')->trim()->value();
+        $jenisSdm = $request->string('jenis_sdm')->trim()->value();
+
+        $accounts = $this->filteredAccounts(
+            SisterAccount::query()->where('source', SisterAccount::SOURCE_SISTER),
+            $search,
+            $jenisSdm,
+        )->orderBy('nama_sdm');
+
+        return Excel::download(
+            new SisterAccountExport($accounts),
+            str(__('SISTER Accounts').' '.now()->format('Y-m-d'))->slug()->append('.xlsx')->toString(),
+        );
+    }
+
+    /**
+     * Scope the SISTER accounts query by search term and SDM type.
+     *
+     * @param  Builder<SisterAccount>  $query
+     * @return Builder<SisterAccount>
+     */
+    private function filteredAccounts(Builder $query, string $search, string $jenisSdm): Builder
+    {
+        return $query
+            ->when($search !== '', fn (Builder $query) => $query->where(fn (Builder $query) => $query
+                ->where('nama_sdm', 'like', "%{$search}%")
+                ->orWhere('id_sdm', 'like', "%{$search}%")
+                ->orWhere('nidn', 'like', "%{$search}%")
+                ->orWhere('nip', 'like', "%{$search}%")
+                ->orWhere('nuptk', 'like', "%{$search}%")))
+            ->when($jenisSdm !== '', fn (Builder $query) => $query->where('jenis_sdm', $jenisSdm));
     }
 
     /**

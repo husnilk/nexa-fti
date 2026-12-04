@@ -16,6 +16,7 @@ beforeEach(function () {
     app()[PermissionRegistrar::class]->forgetCachedPermissions();
     Permission::findOrCreate('overtime.view', 'web');
     Permission::findOrCreate('overtime.manage', 'web');
+    Permission::findOrCreate('overtime.approval', 'web');
 
     // The manager has an employee profile so they can approve; EmployeeFactory
     // makes its own throwaway user a super-admin, not this one.
@@ -31,7 +32,6 @@ test('the overtime pages need overtime.view and the actions overtime.manage', fu
 
     actingAs(User::factory()->create())->get(route('overtime-requests.index'))->assertForbidden();
     actingAs($viewer)->get(route('overtime-requests.index'))->assertOk();
-    actingAs($viewer)->post(route('overtime-requests.approve', $overtimeRequest))->assertForbidden();
     actingAs($viewer)->delete(route('overtime-requests.destroy', $overtimeRequest))->assertForbidden();
 });
 
@@ -52,8 +52,11 @@ test('lists requests filtered by search and status, with counts and the form opt
             ->where('filters.status', 'pending'));
 });
 
-test('stores a request with its members and returns to the list', function () {
-    $requester = Employee::factory()->create();
+test('stores a request with its members and its approval route, and returns to the list', function () {
+    $dean = Employee::factory()->create();
+    User::find($dean->id)->givePermissionTo('overtime.approval');
+    $supervisor = Employee::factory()->create(['supervisor_id' => $dean->id]);
+    $requester = Employee::factory()->create(['supervisor_id' => $supervisor->id]);
     $member = Employee::factory()->create();
 
     actingAs($this->manager)
@@ -77,7 +80,53 @@ test('stores a request with its members and returns to the list', function () {
 
     expect($overtimeRequest->status)->toBe('pending')
         ->and($overtimeRequest->submitted_by)->toBe($requester->id)
-        ->and($overtimeRequest->members()->pluck('employee_id')->all())->toBe([$member->id]);
+        ->and($overtimeRequest->members()->pluck('employee_id')->all())->toBe([$member->id])
+        ->and($overtimeRequest->approvalLogs()->get(['approver_id', 'level', 'status'])->toArray())->toBe([
+            ['approver_id' => $supervisor->id, 'level' => 1, 'status' => 'pending'],
+            ['approver_id' => $dean->id, 'level' => 2, 'status' => 'pending'],
+        ]);
+});
+
+test('does not store a request for an employee without a supervisor', function () {
+    $requester = Employee::factory()->create();
+
+    actingAs($this->manager)
+        ->post(route('overtime-requests.store'), [
+            'request_number' => 'OT-20261130-0002',
+            'title' => 'Server migration weekend',
+            'request_date' => '2026-12-05',
+            'planned_start_time' => '2026-12-05T17:00',
+            'planned_end_time' => '2026-12-05T21:00',
+            'submitted_by' => $requester->id,
+            'members' => [
+                ['employee_id' => $requester->id, 'planned_hours' => 4],
+            ],
+        ])
+        ->assertSessionHasErrors('submitted_by');
+
+    expect(OvertimeRequest::count())->toBe(0);
+});
+
+test('applies the overtime schedule rules to requests HR submits', function () {
+    $dean = Employee::factory()->create();
+    User::find($dean->id)->givePermissionTo('overtime.approval');
+    $requester = Employee::factory()->create(['supervisor_id' => Employee::factory()->create(['supervisor_id' => $dean->id])->id]);
+
+    actingAs($this->manager)
+        ->post(route('overtime-requests.store'), [
+            'request_number' => 'OT-20261130-0003',
+            'title' => 'Server migration',
+            'request_date' => '2026-12-03',
+            'planned_start_time' => '2026-12-03T14:00',
+            'planned_end_time' => '2026-12-03T20:00',
+            'submitted_by' => $requester->id,
+            'members' => [
+                ['employee_id' => $requester->id, 'planned_hours' => 6],
+            ],
+        ])
+        ->assertSessionHasErrors(['planned_start_time', 'planned_end_time']);
+
+    expect(OvertimeRequest::count())->toBe(0);
 });
 
 test('rejects a request without members or with the end before the start', function () {
@@ -109,50 +158,13 @@ test('shows a request with its members and approval log', function () {
             ->has('overtimeRequest.approval_logs', 0));
 });
 
-test('approving records the signed-in employee as the approver', function () {
+test('HR can no longer approve or reject a request directly', function () {
     $overtimeRequest = OvertimeRequest::factory()->pending()->create();
 
-    actingAs($this->manager)
-        ->from(route('overtime-requests.show', $overtimeRequest))
-        ->post(route('overtime-requests.approve', $overtimeRequest), ['notes' => 'Go ahead'])
-        ->assertSessionHasNoErrors()
-        ->assertRedirect(route('overtime-requests.show', $overtimeRequest));
+    actingAs($this->manager)->post("/overtime-requests/{$overtimeRequest->id}/approve")->assertNotFound();
+    actingAs($this->manager)->post("/overtime-requests/{$overtimeRequest->id}/reject", ['notes' => 'No'])->assertNotFound();
 
-    $overtimeRequest->refresh();
-
-    expect($overtimeRequest->status)->toBe('approved')
-        ->and($overtimeRequest->approved_by)->toBe($this->managerEmployee->id)
-        ->and($overtimeRequest->approvalLogs()->first()->only(['approver_id', 'status', 'notes']))
-        ->toBe(['approver_id' => $this->managerEmployee->id, 'status' => 'approved', 'notes' => 'Go ahead']);
-});
-
-test('rejecting needs notes and records the signed-in employee', function () {
-    $overtimeRequest = OvertimeRequest::factory()->pending()->create();
-
-    actingAs($this->manager)
-        ->post(route('overtime-requests.reject', $overtimeRequest), ['notes' => ''])
-        ->assertSessionHasErrors('notes');
-
-    actingAs($this->manager)
-        ->post(route('overtime-requests.reject', $overtimeRequest), ['notes' => 'No budget'])
-        ->assertSessionHasNoErrors();
-
-    expect($overtimeRequest->refresh()->status)->toBe('rejected')
-        ->and($overtimeRequest->approvalLogs()->value('approver_id'))->toBe($this->managerEmployee->id);
-});
-
-test('does not decide a request that is not pending or without an employee profile', function () {
-    $approved = OvertimeRequest::factory()->create(['status' => 'approved']);
-    $pending = OvertimeRequest::factory()->pending()->create();
-    $managerWithoutProfile = User::factory()->create();
-    $managerWithoutProfile->givePermissionTo(['overtime.view', 'overtime.manage']);
-
-    actingAs($this->manager)->post(route('overtime-requests.reject', $approved), ['notes' => 'Too late']);
-    actingAs($managerWithoutProfile)->post(route('overtime-requests.approve', $pending));
-
-    expect($approved->refresh()->status)->toBe('approved')
-        ->and($pending->refresh()->status)->toBe('pending')
-        ->and($approved->approvalLogs()->count() + $pending->approvalLogs()->count())->toBe(0);
+    expect($overtimeRequest->refresh()->status)->toBe('pending');
 });
 
 test('deletes a request together with its members', function () {

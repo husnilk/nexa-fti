@@ -113,6 +113,7 @@ export default function CertificationsIndex({
 
             <div className="container mx-auto max-w-7xl space-y-6 px-4 py-8">
                 <PageHeader
+                    icon={<Award />}
                     title={__('Certifications')}
                     description={__(
                         'Professional certifications employees hold, soonest to expire first.',

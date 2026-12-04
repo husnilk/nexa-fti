@@ -66,6 +66,8 @@ export interface Holiday {
     id: string;
     date: string;
     name: string;
+    /** A cuti bersama day set by Presidential decree rather than a public holiday. */
+    is_collective_leave: boolean;
 }
 
 /** An employee offered in the attendance form. */
@@ -300,4 +302,63 @@ export interface Certification {
     certificate_file: string | null;
     certificate_url: string | null;
     employee?: { id: string; name: string; emp_number: string } | null;
+}
+
+/** Where a record came from: null when entered by hand, e.g. 'SISTER'. */
+type RecordSource = string | null;
+
+/** The employee's trainings, research, community services, publications and books. */
+export interface EmployeeActivities {
+    trainings: {
+        id: string;
+        title: string;
+        provider: string;
+        location?: string | null;
+        start_date: string;
+        end_date: string;
+        hours?: number | null;
+        source: RecordSource;
+    }[];
+    research: {
+        id: string;
+        title: string;
+        start_date: string;
+        end_date?: string | null;
+        funding_source?: string | null;
+        status: 'proposed' | 'ongoing' | 'completed';
+        source: RecordSource;
+        research_members: { id: string; role?: string | null }[];
+    }[];
+    community_services: {
+        id: string;
+        title: string;
+        location: string;
+        start_date: string;
+        end_date?: string | null;
+        funding_source?: string | null;
+        status: 'proposed' | 'ongoing' | 'completed';
+        source: RecordSource;
+        community_service_members: { id: string; role?: string | null }[];
+    }[];
+    publications: {
+        id: string;
+        title: string;
+        publication_date: string;
+        doi?: string | null;
+        source: RecordSource;
+        journal_publication?: {
+            journal_name: string;
+            quartile?: string | null;
+        } | null;
+        conference_proceeding?: { conference_name: string } | null;
+    }[];
+    books: {
+        id: string;
+        title: string;
+        type: string;
+        publisher?: string | null;
+        publication_year?: number | null;
+        isbn?: string | null;
+        source: RecordSource;
+    }[];
 }

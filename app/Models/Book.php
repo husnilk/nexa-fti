@@ -22,6 +22,8 @@ class Book extends Model
         'publication_year',
         'isbn',
         'description',
+        'source',
+        'source_id',
     ];
 
     protected function casts(): array
