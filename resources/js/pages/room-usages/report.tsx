@@ -40,6 +40,8 @@ import {
     BookingStatusBadge,
     formatBookingDay,
     formatBookingTime,
+    formatClock,
+    parseBookingDate,
 } from './components/booking-utils';
 
 type PageProps = {
@@ -55,10 +57,6 @@ const monthFormatter = new Intl.DateTimeFormat(intlLocale(), {
 });
 const weekdayFormatter = new Intl.DateTimeFormat(intlLocale(), {
     weekday: 'short',
-});
-const timeFormatter = new Intl.DateTimeFormat(intlLocale(), {
-    hour: '2-digit',
-    minute: '2-digit',
 });
 
 /** Sunday-first short weekday names in the current locale. */
@@ -100,16 +98,12 @@ export default function RoomUsageReport({
         const day = startOfDay(date);
 
         return usages
-            .filter(
-                (usage) =>
-                    day >= startOfDay(new Date(usage.start_time)) &&
-                    day <= startOfDay(new Date(usage.end_time)),
-            )
+            .filter((usage) => startOfDay(parseBookingDate(usage.date)) === day)
             .sort((a, b) => a.start_time.localeCompare(b.start_time));
     }
 
     const bookingsThisMonth = usages.filter((usage) => {
-        const start = new Date(usage.start_time);
+        const start = parseBookingDate(usage.date);
 
         return start.getFullYear() === year && start.getMonth() === month;
     }).length;
@@ -280,10 +274,8 @@ export default function RoomUsageReport({
                                                     title={usage.purpose ?? ''}
                                                 >
                                                     <span className="tabular-nums">
-                                                        {timeFormatter.format(
-                                                            new Date(
-                                                                usage.start_time,
-                                                            ),
+                                                        {formatClock(
+                                                            usage.start_time,
                                                         )}
                                                     </span>{' '}
                                                     {usage.purpose}
@@ -316,7 +308,7 @@ export default function RoomUsageReport({
                             <dl className="space-y-3 text-sm">
                                 <div className="flex items-center gap-2">
                                     <CalendarDays className="size-4 text-muted-foreground" />
-                                    {formatBookingDay(selected.start_time)}
+                                    {formatBookingDay(selected.date)}
                                 </div>
                                 <div className="flex items-center gap-2 tabular-nums">
                                     <Clock className="size-4 text-muted-foreground" />
@@ -344,6 +336,7 @@ export default function RoomUsageReport({
                             </dl>
                             {(can(auth, 'room.view') ||
                                 can(auth, 'room.manage') ||
+                                can(auth, 'room.approval') ||
                                 String(selected.user_id) ===
                                     String(auth.user.id)) && (
                                 <Button

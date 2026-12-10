@@ -31,7 +31,7 @@ export type ManagedRoom = {
     floor: string | null;
     capacity: number;
     is_public: boolean;
-    responsible_employee_id: string;
+    responsible_employee_id: string | null;
     building?: { id: string; name: string; code: string };
     responsible_employee?: {
         id: string;
@@ -67,14 +67,24 @@ export type RoomBooking = {
     id: string;
     room_id: string;
     user_id: string;
+    /** "YYYY-MM-DD" */
+    date: string;
+    /** "HH:MM" */
     start_time: string;
+    /** "HH:MM" */
     end_time: string;
     purpose: string | null;
     status: RoomUsageStatus;
     approved_by_id: string | null;
     created_at: string;
+    /** Whether the signed-in user may approve or reject it; set on lists. */
+    can_approve?: boolean;
     room?:
-        | (BookableRoom & { building?: { id: string; name: string } | null })
+        | (BookableRoom & {
+              building?: { id: string; name: string } | null;
+              responsible_employee_id?: string | null;
+              responsible_employee?: { id: string; name: string } | null;
+          })
         | null;
     user?: { id: string; name: string; email?: string } | null;
     approved_by?: { id: string; name: string } | null;

@@ -133,7 +133,6 @@ export function RoomFormModal({
         data.code.trim() !== '' &&
         data.building_id !== '' &&
         data.capacity !== '' &&
-        data.responsible_employee_id !== '' &&
         data.asset_name.trim() !== '' &&
         data.asset_code.trim() !== '' &&
         data.acquisition_date !== '';
@@ -269,8 +268,14 @@ export function RoomFormModal({
                                 onChange={(id) =>
                                     setData('responsible_employee_id', id)
                                 }
-                                placeholder={__('Select employee')}
+                                placeholder={__('No responsible employee')}
+                                clearLabel={__('No responsible employee')}
                             />
+                            <p className="text-xs text-muted-foreground">
+                                {__(
+                                    'Approves the bookings of this room. Without one, anyone with room approval authority does.',
+                                )}
+                            </p>
                             <InputError
                                 message={errors.responsible_employee_id}
                             />

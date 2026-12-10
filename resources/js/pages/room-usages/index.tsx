@@ -51,6 +51,7 @@ import {
     show as roomUsageShow,
 } from '@/routes/room-usages';
 import type { Auth, BookableRoom, RoomBooking, RoomUsageStatus } from '@/types';
+import type { AccountEmployee } from '@/types/account';
 import { BookingFormModal } from './components/booking-form-modal';
 import {
     BookingStatusBadge,
@@ -67,10 +68,12 @@ type PageProps = {
         upcoming: number;
         today: number;
         rejected: number;
+        awaiting: number;
     };
     rooms: BookableRoom[];
+    requesters: AccountEmployee[];
     canSeeAll: boolean;
-    canApprove: boolean;
+    isApprover: boolean;
     perPageOptions: number[];
     filters: { search: string; status: string; room: string; per_page: number };
 };
@@ -81,8 +84,9 @@ export default function RoomUsagesIndex({
     roomUsages,
     summary,
     rooms,
+    requesters,
     canSeeAll,
-    canApprove,
+    isApprover,
     perPageOptions,
     filters,
 }: PageProps) {
@@ -214,7 +218,13 @@ export default function RoomUsagesIndex({
                         label={__('Pending')}
                         icon={<CalendarClock className="size-5" />}
                         value={summary.pending}
-                        hint={__('Waiting for approval')}
+                        hint={
+                            isApprover
+                                ? __(':count awaiting your approval', {
+                                      count: summary.awaiting,
+                                  })
+                                : __('Waiting for approval')
+                        }
                     />
                     <Stat
                         label={__('Today')}
@@ -282,7 +292,7 @@ export default function RoomUsagesIndex({
                                 }
                             >
                                 <SelectTrigger
-                                    className="w-40 bg-background"
+                                    className="w-48 bg-background"
                                     aria-label={__('Status')}
                                 >
                                     <SelectValue />
@@ -291,6 +301,11 @@ export default function RoomUsagesIndex({
                                     <SelectItem value="all">
                                         {__('All Statuses')}
                                     </SelectItem>
+                                    {isApprover && (
+                                        <SelectItem value="awaiting">
+                                            {__('Awaiting My Approval')}
+                                        </SelectItem>
+                                    )}
                                     {statusOptions.map((option) => (
                                         <SelectItem key={option} value={option}>
                                             {__(bookingStatusLabels[option])}
@@ -366,8 +381,7 @@ export default function RoomUsagesIndex({
                             ) : (
                                 roomUsages.data.map((booking) => {
                                     const canDecide =
-                                        canApprove &&
-                                        booking.status === 'requested';
+                                        booking.can_approve === true;
                                     const canDelete = mayDelete(booking);
 
                                     return (
@@ -393,7 +407,7 @@ export default function RoomUsagesIndex({
                                             <td className="px-6 py-4 whitespace-nowrap">
                                                 <p className="text-foreground">
                                                     {formatBookingDay(
-                                                        booking.start_time,
+                                                        booking.date,
                                                     )}
                                                 </p>
                                                 <p className="text-xs text-muted-foreground tabular-nums">
@@ -526,6 +540,7 @@ export default function RoomUsagesIndex({
                 open={formOpen}
                 onOpenChange={setFormOpen}
                 rooms={rooms}
+                requesters={mayManage ? requesters : null}
             />
 
             <ConfirmDeleteDialog

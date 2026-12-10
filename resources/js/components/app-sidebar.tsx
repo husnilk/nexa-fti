@@ -371,7 +371,12 @@ const navGroups: NavGroup[] = [
                 title: __('Room Usages'),
                 href: roomUsagesIndex(),
                 icon: Calendar,
-                permissions: ['room.request', 'room.view', 'room.manage'],
+                permissions: [
+                    'room.request',
+                    'room.view',
+                    'room.manage',
+                    'room.approval',
+                ],
             },
             // Open to everyone: users see and report their own maintenance requests.
             {

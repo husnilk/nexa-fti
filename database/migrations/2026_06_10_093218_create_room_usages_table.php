@@ -17,8 +17,9 @@ return new class extends Migration
             $table->uuid('id')->primary();
             $table->foreignUuid('room_id')->constrained('rooms')->cascadeOnDelete();
             $table->foreignUuid('user_id')->constrained('users')->cascadeOnDelete();
-            $table->dateTime('start_time');
-            $table->dateTime('end_time');
+            $table->date('date');
+            $table->time('start_time');
+            $table->time('end_time');
             $table->string('purpose')->nullable();
             $table->string('status')->default('requested'); // requested, approved, rejected, completed
             $table->foreignUuid('approved_by_id')->nullable()->constrained('employees')->nullOnDelete();

@@ -10,6 +10,7 @@ import {
     DoorOpen,
     Hash,
     Mail,
+    ShieldCheck,
     Trash2,
     User,
     Users,
@@ -91,7 +92,7 @@ export default function RoomUsageShow({
                         <div className="flex flex-wrap items-center gap-x-5 gap-y-1 text-sm text-muted-foreground">
                             <span className="inline-flex items-center gap-1.5">
                                 <CalendarRange className="size-3.5" />
-                                {formatBookingDay(roomUsage.start_time)}
+                                {formatBookingDay(roomUsage.date)}
                             </span>
                             <span className="inline-flex items-center gap-1.5 tabular-nums">
                                 <Clock className="size-3.5" />
@@ -196,9 +197,7 @@ export default function RoomUsageShow({
                             <div className="grid grid-cols-3 gap-px bg-border">
                                 <Metric
                                     label={__('Date')}
-                                    value={formatBookingDay(
-                                        roomUsage.start_time,
-                                    )}
+                                    value={formatBookingDay(roomUsage.date)}
                                 />
                                 <Metric
                                     label={__('Time')}
@@ -280,6 +279,30 @@ export default function RoomUsageShow({
                             ) : (
                                 <p className="text-sm text-muted-foreground">
                                     —
+                                </p>
+                            )}
+                        </SectionCard>
+
+                        <SectionCard
+                            title={__('Approver')}
+                            icon={<ShieldCheck className="size-4" />}
+                        >
+                            {room?.responsible_employee ? (
+                                <div className="space-y-1 text-sm">
+                                    <p className="font-medium text-foreground">
+                                        {room.responsible_employee.name}
+                                    </p>
+                                    <p className="text-muted-foreground">
+                                        {__(
+                                            'Responsible for this room, so they approve its bookings.',
+                                        )}
+                                    </p>
+                                </div>
+                            ) : (
+                                <p className="text-sm text-muted-foreground">
+                                    {__(
+                                        'This room has no responsible employee, so anyone with room approval authority approves its bookings.',
+                                    )}
                                 </p>
                             )}
                         </SectionCard>

@@ -22,8 +22,9 @@ class RoomUsageUpdateRequest extends FormRequest
         return [
             'room_id' => ['required', 'integer', 'exists:rooms.id,id'],
             'user_id' => ['required', 'integer', 'exists:users.id,id'],
-            'start_time' => ['required'],
-            'end_time' => ['required'],
+            'date' => ['required', 'date_format:Y-m-d'],
+            'start_time' => ['required', 'date_format:H:i'],
+            'end_time' => ['required', 'date_format:H:i', 'after:start_time'],
             'purpose' => ['nullable', 'string'],
             'status' => ['required', 'in:requested,approved,rejected,completed'],
             'approved_by' => ['nullable'],

@@ -20,6 +20,7 @@ use App\Models\MeetingActionItem;
 use App\Models\OvertimeRequest;
 use App\Models\Publication;
 use App\Models\Research;
+use App\Models\Room;
 use App\Models\RoomMaintenanceRequest;
 use App\Models\RoomUsage;
 use App\Models\User;
@@ -135,7 +136,7 @@ class DashboardController extends Controller
                     ->count()
                 : 0,
             'overtime' => fn (): int => OvertimeRequest::query()->where('status', 'pending')->count(),
-            'room-bookings' => fn (): int => RoomUsage::query()->where('status', 'requested')->count(),
+            'room-bookings' => fn (): int => RoomUsage::query()->awaitingApprovalFrom($user)->count(),
             'inventory-requests' => fn (): int => InventoryRequest::query()->where('status', 'pending')->count(),
             'equipment-loans' => fn (): int => EquipmentUsage::query()->where('status', 'requested')->count(),
             'room-maintenance' => fn (): int => RoomMaintenanceRequest::query()->where('status', 'reported')->count(),
@@ -155,12 +156,17 @@ class DashboardController extends Controller
         $actions = [];
 
         foreach ($queues as $key => $count) {
-            if ($user->can($permissions[$key])) {
+            if ($user->can($permissions[$key]) || ($key === 'room-bookings' && $this->isResponsibleForARoom($user))) {
                 $actions[] = ['key' => $key, 'count' => $count()];
             }
         }
 
         return $actions === [] ? null : $actions;
+    }
+
+    private function isResponsibleForARoom(User $user): bool
+    {
+        return Room::query()->where('responsible_employee_id', $user->id)->exists();
     }
 
     /**
@@ -317,15 +323,15 @@ class DashboardController extends Controller
             'roomBookings' => $user->can('room.view')
                 ? RoomUsage::query()
                     ->where('status', 'approved')
-                    ->whereDate('start_time', $today)
+                    ->whereDate('date', $today)
                     ->with('room:id,name')
                     ->orderBy('start_time')
-                    ->get(['id', 'room_id', 'start_time', 'end_time', 'purpose'])
+                    ->get(['id', 'room_id', 'date', 'start_time', 'end_time', 'purpose'])
                     ->map(fn (RoomUsage $usage): array => [
                         'id' => $usage->id,
                         'room' => $usage->room?->name,
-                        'start' => Carbon::parse($usage->start_time)->format('H:i'),
-                        'end' => Carbon::parse($usage->end_time)->format('H:i'),
+                        'start' => $usage->start_time,
+                        'end' => $usage->end_time,
                         'purpose' => $usage->purpose,
                     ])
                 : null,
