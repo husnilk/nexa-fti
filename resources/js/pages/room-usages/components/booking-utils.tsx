@@ -55,38 +55,48 @@ const dayFormatter = new Intl.DateTimeFormat(intlLocale(), {
     month: 'short',
     year: 'numeric',
 });
-const timeFormatter = new Intl.DateTimeFormat(intlLocale(), {
-    hour: '2-digit',
-    minute: '2-digit',
-});
 
-/** "Mon, 1 Dec 2026" for a booking's start. */
+/** A "YYYY-MM-DD" date as a local date, not shifted by the time zone. */
+export function parseBookingDate(value: string): Date {
+    const [year, month, day] = value.slice(0, 10).split('-').map(Number);
+
+    return new Date(year, month - 1, day);
+}
+
+/** "Mon, 1 Dec 2026" for a booking's date. */
 export function formatBookingDay(value: string): string {
-    return dayFormatter.format(new Date(value));
+    return dayFormatter.format(parseBookingDate(value));
 }
 
-/**
- * "09:00 – 11:00" for a booking on one day, or the end's date as well when it
- * runs past midnight.
- */
+/** "09:00" from a stored "09:00" or "09:00:00". */
+export function formatClock(value: string): string {
+    return value.slice(0, 5);
+}
+
+/** "09:00 – 11:00" for a booking's hours. */
 export function formatBookingTime(start: string, end: string): string {
-    const from = new Date(start);
-    const to = new Date(end);
-    const sameDay = from.toDateString() === to.toDateString();
-
-    return sameDay
-        ? `${timeFormatter.format(from)} – ${timeFormatter.format(to)}`
-        : `${timeFormatter.format(from)} – ${dayFormatter.format(to)} ${timeFormatter.format(to)}`;
+    return `${formatClock(start)} – ${formatClock(end)}`;
 }
 
-/** Length of a booking, e.g. "2h 30m". */
+/** Minutes since midnight of an "HH:MM" time, or null when it is empty. */
+export function clockMinutes(value: string): number | null {
+    const match = /^(\d{2}):(\d{2})/.exec(value);
+
+    return match ? Number(match[1]) * 60 + Number(match[2]) : null;
+}
+
+/** Length of a booking, e.g. "2 hr 30 min". */
 export function formatBookingLength(start: string, end: string): string {
     const minutes = Math.max(
         0,
-        Math.round(
-            (new Date(end).getTime() - new Date(start).getTime()) / 60000,
-        ),
+        (clockMinutes(end) ?? 0) - (clockMinutes(start) ?? 0),
     );
+
+    return formatMinutes(minutes);
+}
+
+/** A number of minutes as "45 min", "2 hr" or "2 hr 30 min". */
+export function formatMinutes(minutes: number): string {
     const hours = Math.floor(minutes / 60);
     const rest = minutes % 60;
 

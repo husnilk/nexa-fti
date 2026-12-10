@@ -6,6 +6,7 @@ use App\Models\Employee;
 use App\Models\Room;
 use App\Models\User;
 use Illuminate\Database\Eloquent\Factories\Factory;
+use Illuminate\Support\Carbon;
 
 class RoomUsageFactory extends Factory
 {
@@ -14,11 +15,14 @@ class RoomUsageFactory extends Factory
      */
     public function definition(): array
     {
+        $start = fake()->randomElement(['08:00', '09:30', '13:00', '15:00']);
+
         return [
             'room_id' => Room::factory(),
             'user_id' => User::factory(),
-            'start_time' => fake()->dateTime(),
-            'end_time' => fake()->dateTime(),
+            'date' => fake()->dateTimeBetween('-1 month', '+1 month')->format('Y-m-d'),
+            'start_time' => $start,
+            'end_time' => Carbon::parse($start)->addHours(2)->format('H:i'),
             'purpose' => fake()->word(),
             'status' => fake()->randomElement(['requested', 'approved', 'rejected', 'completed']),
             'approved_by_id' => Employee::factory(),

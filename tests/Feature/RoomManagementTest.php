@@ -218,3 +218,18 @@ test('viewers cannot change rooms or buildings', function () {
 
     $this->assertModelExists($room);
 });
+
+test('a room may have no responsible employee, and losing one keeps the room', function () {
+    $building = Building::factory()->create();
+    $employee = Employee::factory()->create();
+
+    actingAs($this->manager)
+        ->post(route('rooms.store'), roomPayload($building, $employee, ['responsible_employee_id' => null]))
+        ->assertSessionHasNoErrors();
+
+    $room = Room::factory()->create(['responsible_employee_id' => $employee->id]);
+    User::find($employee->id)->delete();
+
+    expect(Room::where('code', 'R-101')->value('responsible_employee_id'))->toBeNull()
+        ->and($room->refresh()->responsible_employee_id)->toBeNull();
+});

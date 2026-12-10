@@ -40,7 +40,7 @@ class RoomUpdateRequest extends FormRequest
             'floor' => ['nullable', 'string'],
             'capacity' => ['required', 'integer', 'min:1'],
             'is_public' => ['required', 'boolean'],
-            'responsible_employee_id' => ['required', 'uuid', 'exists:employees,id'],
+            'responsible_employee_id' => ['nullable', 'uuid', 'exists:employees,id'],
         ];
     }
 }
